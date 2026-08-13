@@ -30,43 +30,53 @@ con cables sueltos vale, y así se pueden probar altavoces distintos.
 
 ## Qué hace
 
-Un **la de 440 Hz continuo**, y nada más. Es la prueba más dura que se le
-puede hacer al audio: una senoidal pura no tiene transitorios donde esconderse,
-así que un zumbido, un raspado o un chisporroteo se oyen enseguida — y
-cualquiera de los tres apunta al hardware, no al código.
+Reproduce en bucle **un chirp sintetizado y luego un WAV** embebido en el
+binario, con una pausa entre medias.
 
-El detalle que lo hace exacto: a 16 kHz, 440 Hz son 36,3636… muestras por
-ciclo, que no cae redondo. Pero **once ciclos son exactamente 400 muestras**
-(440 × 400 = 11 × 16000). Así que un buffer de 400 tramas contiene un número
-entero de periodos y se puede repetir para siempre: sin acumulador de fase, y
-por tanto sin deriva a las horas, y sin discontinuidad en la costura del
-bucle. Medido: el salto entre la última muestra y la primera es 1203, y el
-salto máximo *dentro* del buffer es 1207 — la costura es indistinguible de
-cualquier otro par de muestras.
+Ese A/B es el diagnóstico: el chirp lo genera el chip con matemáticas puras;
+el WAV viene de un portátil. Si el chirp suena limpio y el archivo áspero, el
+problema es el archivo o su conversión. Si los dos suenan igual de ásperos, es
+el hardware, y no hay reconversión que lo arregle.
 
-Reconstruir la onda en cada buffer desde una fase en coma flotante dejaría un
-error diminuto en cada costura, y un error diminuto y periódico es
-exactamente lo que un oído reconoce como zumbido.
+### Por qué WAV y no MP3
 
-Arranca con una rampa de ~250 ms para que no dé un golpe, y a partir de ahí no
-para. Cada 10 s escribe un latido en el log, para poder distinguir «el
-altavoz no suena» de «la placa se colgó».
+El MP3 necesita un decodificador (un componente más y CPU para moverlo); un
+WAV que ya es PCM necesita leer la cabecera y nada más. Lo único que aporta el
+MP3 es tamaño, y el tamaño no es nuestro problema: 16 kHz mono 16 bits son
+32 kB por segundo, y al buddy le sobran los sonidos cortos. Este de 2,4 s son
+76 kB dentro de una partición de app de 3 MB.
 
-### Qué escuchar
+Si algún día hace falta MP3 —el TTS de la nube suele devolverlo— ese será el
+momento de añadir el decodificador. Y puede que ni entonces: varias APIs de
+TTS devuelven PCM directamente si se lo pides, y eso ahorra el decodificador
+entero.
 
-| lo que oyes | qué es |
-|---|---|
-| un la limpio, tipo diapasón | correcto |
-| zumbido o raspado | probablemente BCLK y LRC cambiados (15 ↔ 16) |
-| flojo y delgado | `Vin` en 3V3 en vez de 5V |
-| un zumbido *por debajo* de la nota | alimentación, no datos |
+### Poner tu propio audio
 
-### Lo que ya no está
+```bash
+ffmpeg -i lo-que-sea.mp3 -ac 1 -ar 16000 -sample_fmt s16 \
+  spikes/i2s-audio/sounds/sample.wav
+idf.py build flash
+```
 
-La prueba de mute por hardware (nota → `SD` a nivel bajo → nota) se quitó
-porque interrumpía el tono. Sigue siendo el único resultado de este spike que
-puede cambiar el diseño, así que hay que recuperarla antes de dar el audio por
-bueno: está en el historial de `spike/i2s-audio`.
+- `-ac 1` mono, `-ar 16000` 16 kHz, `-sample_fmt s16` 16 bits PCM.
+- **16 kHz no es por capricho**: es lo que espera el speech-to-text de la
+  nube, así que el bucle de voz nunca tendrá que remuestrear.
+- El reloj I2S **sigue al archivo**: la cabecera manda. Un archivo a 44,1 kHz
+  suena a su ritmo, no lento — pero es el doble de RAM y de flash por segundo.
+- Estéreo también vale; el mono se duplica en los dos slots a propósito,
+  porque el pin `SD` del ampli selecciona canal y un mono en un solo slot
+  podría caer justo en el que no escucha.
+
+El parser recorre los *chunks* RIFF en vez de saltar 44 bytes fijos: ffmpeg
+mete bloques `LIST`/`INFO` sin avisar, y un salto fijo acabaría reproduciendo
+metadatos como si fueran audio — que suena exactamente igual que la aspereza
+que estamos intentando diagnosticar.
+
+`make_sample.py` regenera el sonido de ejemplo: notas con seis armónicos y
+caída rápida, no una senoidal. Un tono puro es la mejor prueba para problemas
+de reloj y la peor para todo lo demás — tiene una sola frecuencia, así que la
+distorsión casi no tiene dónde notarse.
 
 ## Probarlo
 

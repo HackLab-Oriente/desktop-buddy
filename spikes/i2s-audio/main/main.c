@@ -2,31 +2,23 @@
 //
 // Isolated on purpose — this is the whole app. When I2S goes into the real
 // firmware, a failure is ambiguous (bus? task priority? PSRAM?); here it can
-// only be the wiring or the I2S config.
+// only be the wiring, the file, or the I2S config.
 //
 // ---------------------------------------------------------------------------
-// CURRENT JOB: find out why it buzzes.
+// Now plays a real WAV file, embedded in the binary.
 //
-// The pins are confirmed correct, so the next suspect is the I2S *format*, and
-// the specific number that matters is BCLK. It is not something you choose
-// directly — it falls out of the slot width:
+// WAV rather than MP3 on purpose. MP3 needs a decoder component and CPU to run
+// it; WAV that is already PCM needs a header parse and nothing else. The only
+// thing MP3 buys is size, and size is not our problem: 16 kHz mono 16-bit is
+// 32 kB per second, and short sounds are all the buddy needs. If the voice
+// loop ever wants MP3, that is the moment to add a decoder — and even then it
+// may not need one, since the TTS APIs can return PCM directly.
 //
-//     BCLK = sample_rate x slot_bits x 2 slots
-//
-// The first version of this spike ran 16 kHz with 16-bit slots, which is only
-// 512 kHz of bit clock. The MAX98357A recovers its internal clock from that
-// signal, and every working configuration people publish for this part runs
-// 32-bit slots at 44.1 or 48 kHz — around 3 MHz. A part whose clock recovery
-// is starved produces exactly what you are describing: the note is there, but
-// it rasps.
-//
-// So rather than guess, this plays the same phrase under four configurations
-// in turn and announces each one. Whichever sounds clean IS the answer, and it
-// goes straight into hardware/buddy-s3-audio.md and the firmware.
-//
-// Each config also ends with one quiet note, which separates the two families
-// of cause: if the rasp is there loud but gone quiet, it is clipping or the
-// speaker running out of excursion, not the data format.
+// Each loop plays a synthesised chirp FIRST and then the file. That A/B is the
+// diagnostic: the chirp is generated on-device from pure maths, so if the
+// chirp is clean and the file rasps, the problem is the file or its
+// conversion. If both rasp equally, it is the hardware, and no amount of
+// resampling will help.
 // ---------------------------------------------------------------------------
 #include <math.h>
 #include <string.h>
@@ -45,32 +37,109 @@ static const char *TAG = "i2s-out";
 #define PIN_DOUT 18
 #define PIN_MUTE 2      // MAX98357A SD: low = output stage off, high = on
 
+// 32-bit slots: of the four formats swept earlier these were the ones that
+// sounded no worse and are what every published MAX98357A setup uses. The
+// sample rate now comes from the WAV header instead of being hardcoded.
+#define SLOT_BITS I2S_SLOT_BIT_WIDTH_32BIT
+
 #define CHUNK 256
-#define PEAK  7000.0f   // of 32767 — raise once it sounds right
+#define PEAK  7000.0f
+
+extern const uint8_t sample_wav_start[] asm("_binary_sample_wav_start");
+extern const uint8_t sample_wav_end[]   asm("_binary_sample_wav_end");
 
 static i2s_chan_handle_t s_tx;
 static int s_rate = 16000;
 
 static void amp_enabled(bool on) { gpio_set_level(PIN_MUTE, on ? 1 : 0); }
 
-// One chirp: an exponential glide from f0 to f1, with a raised-cosine fade at
-// each end so it neither clicks on nor clicks off. f0 == f1 gives a steady
-// note. `gain` is a fraction of PEAK.
+// ===== WAV =================================================================
+
+typedef struct {
+  const int16_t *pcm;
+  size_t frames;
+  int rate;
+  int channels;
+} wav_t;
+
+static uint32_t le32(const uint8_t *p) {
+  return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) |
+         ((uint32_t)p[3] << 24);
+}
+static uint16_t le16(const uint8_t *p) {
+  return (uint16_t)((uint32_t)p[0] | ((uint32_t)p[1] << 8));
+}
+
+// Walk the RIFF chunk list rather than assuming a 44-byte header. ffmpeg and
+// most editors happily insert LIST/INFO chunks before `data`, and a fixed skip
+// then plays metadata as audio — which sounds exactly like the rasp we are
+// trying to diagnose. Worth the twenty lines.
+static bool wav_parse(const uint8_t *p, size_t len, wav_t *out) {
+  if (len < 12 || memcmp(p, "RIFF", 4) || memcmp(p + 8, "WAVE", 4)) {
+    ESP_LOGE(TAG, "not a RIFF/WAVE file");
+    return false;
+  }
+  size_t i = 12;
+  bool have_fmt = false;
+  int bits = 0;
+  while (i + 8 <= len) {
+    const uint8_t *id = p + i;
+    const uint32_t sz = le32(p + i + 4);
+    const size_t body = i + 8;
+    if (body + sz > len) break;
+
+    if (!memcmp(id, "fmt ", 4) && sz >= 16) {
+      const uint16_t fmt = le16(p + body);
+      out->channels = le16(p + body + 2);
+      out->rate = (int)le32(p + body + 4);
+      bits = le16(p + body + 14);
+      if (fmt != 1) { ESP_LOGE(TAG, "not PCM (format %u)", fmt); return false; }
+      have_fmt = true;
+    } else if (!memcmp(id, "data", 4)) {
+      if (!have_fmt) { ESP_LOGE(TAG, "data before fmt"); return false; }
+      if (bits != 16) { ESP_LOGE(TAG, "need 16-bit, got %d", bits); return false; }
+      out->pcm = (const int16_t *)(p + body);
+      out->frames = sz / (size_t)(2 * out->channels);
+      return true;
+    }
+    i = body + sz + (sz & 1);                // chunks are word-aligned
+  }
+  ESP_LOGE(TAG, "no data chunk");
+  return false;
+}
+
+static void play_wav(const wav_t *w) {
+  int16_t buf[CHUNK * 2];
+  for (size_t done = 0; done < w->frames; done += CHUNK) {
+    const size_t n = (w->frames - done < CHUNK) ? (w->frames - done) : CHUNK;
+    for (size_t i = 0; i < n; i++) {
+      // Mono is duplicated into both slots: the amp's SD pin selects a channel,
+      // and a mono file in one slot could land in the one it is not listening to.
+      const int16_t l = w->pcm[(done + i) * w->channels];
+      const int16_t r = (w->channels > 1) ? w->pcm[(done + i) * w->channels + 1] : l;
+      buf[i * 2] = l;
+      buf[i * 2 + 1] = r;
+    }
+    size_t written = 0;
+    i2s_channel_write(s_tx, buf, n * 2 * sizeof(int16_t), &written, 1000);
+  }
+}
+
+// ===== synthesised reference ==============================================
+
 static void chirp(float f0, float f1, int ms, float gain) {
   const int total = s_rate * ms / 1000;
-  int attack = s_rate * 8 / 1000;
-  int release = s_rate * 25 / 1000;
+  int attack = s_rate * 8 / 1000, release = s_rate * 25 / 1000;
   if (attack + release > total) { attack = total / 3; release = total / 3; }
   const float ratio = f1 / f0;
   float phase = 0.0f;
   int16_t buf[CHUNK * 2];
-
   for (int done = 0; done < total; done += CHUNK) {
     const int n = (total - done < CHUNK) ? (total - done) : CHUNK;
     for (int i = 0; i < n; i++) {
       const int k = done + i;
-      const float t = (float)k / (float)total;
-      phase += 2.0f * (float)M_PI * (f0 * powf(ratio, t)) / s_rate;
+      phase += 2.0f * (float)M_PI *
+               (f0 * powf(ratio, (float)k / (float)total)) / s_rate;
       if (phase > 2.0f * (float)M_PI) phase -= 2.0f * (float)M_PI;
       float env = 1.0f;
       if (k < attack) env = 0.5f * (1.0f - cosf((float)M_PI * k / attack));
@@ -78,8 +147,8 @@ static void chirp(float f0, float f1, int ms, float gain) {
         env = 0.5f * (1.0f - cosf((float)M_PI * (total - k) / release));
       const int16_t s = (int16_t)(sinf(phase) * PEAK * gain * env);
       buf[i * 2] = s;
-      buf[i * 2 + 1] = s;                    // both slots: the SD-pin channel
-    }                                        // select cannot pick a silent one
+      buf[i * 2 + 1] = s;
+    }
     size_t written = 0;
     i2s_channel_write(s_tx, buf, (size_t)n * 2 * sizeof(int16_t), &written, 1000);
   }
@@ -95,97 +164,67 @@ static void rest(int ms) {
   }
 }
 
-#define C5 523.25f
-#define D5 587.33f
-#define E5 659.25f
-#define G5 783.99f
-#define A5 880.00f
-
-static void phrase(void) {
-  chirp(E5, G5, 150, 0.9f);                  // hello — a rising third
-  rest(300);
-  chirp(C5, C5, 110, 0.8f);                  // happy — little arpeggio
-  chirp(E5, E5, 110, 0.8f);
-  chirp(G5, G5, 190, 0.9f);
-  rest(300);
-  chirp(G5, A5, 260, 0.85f);                 // curious — bending up
-  rest(300);
-  chirp(G5, D5, 320, 0.6f);                  // settle — down and soft
-}
-
-struct audio_cfg {
-  int rate;
-  i2s_slot_bit_width_t slot;
-  const char *note;
-};
-
-// Worst to best guess, so the difference is obvious as it walks up.
-static const struct audio_cfg kConfigs[] = {
-    {16000, I2S_SLOT_BIT_WIDTH_16BIT, "what we had — suspect"},
-    {16000, I2S_SLOT_BIT_WIDTH_32BIT, "same rate, wider slots"},
-    {44100, I2S_SLOT_BIT_WIDTH_32BIT, "cd rate"},
-    {48000, I2S_SLOT_BIT_WIDTH_32BIT, "the usual known-good"},
-};
-
-static void start_i2s(const struct audio_cfg *c) {
-  s_rate = c->rate;
-  i2s_chan_config_t chan_cfg = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_AUTO, I2S_ROLE_MASTER);
-  ESP_ERROR_CHECK(i2s_new_channel(&chan_cfg, &s_tx, NULL));
-
-  i2s_std_config_t std_cfg = {
-      .clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(c->rate),
-      .slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT,
-                                                      I2S_SLOT_MODE_STEREO),
-      .gpio_cfg = {
-          .mclk = I2S_GPIO_UNUSED,           // the MAX98357A makes its own
-          .bclk = PIN_BCLK,
-          .ws = PIN_WS,
-          .dout = PIN_DOUT,
-          .din = I2S_GPIO_UNUSED,
-      },
-  };
-  std_cfg.slot_cfg.slot_bit_width = c->slot;  // the variable under test
-  ESP_ERROR_CHECK(i2s_channel_init_std_mode(s_tx, &std_cfg));
-  ESP_ERROR_CHECK(i2s_channel_enable(s_tx));
-}
-
-static void stop_i2s(void) {
-  ESP_ERROR_CHECK(i2s_channel_disable(s_tx));
-  ESP_ERROR_CHECK(i2s_del_channel(s_tx));
-  s_tx = NULL;
-}
+// ===========================================================================
 
 void app_main(void) {
   gpio_config_t mute = {.pin_bit_mask = 1ULL << PIN_MUTE, .mode = GPIO_MODE_OUTPUT};
   ESP_ERROR_CHECK(gpio_config(&mute));
   amp_enabled(false);
 
-  ESP_LOGI(TAG, "pins: bclk=%d ws=%d dout=%d mute=%d", PIN_BCLK, PIN_WS, PIN_DOUT, PIN_MUTE);
-  ESP_LOGW(TAG, "listening test: which of the four sounds CLEAN? that config wins.");
+  wav_t wav = {0};
+  const size_t wav_len = (size_t)(sample_wav_end - sample_wav_start);
+  if (!wav_parse(sample_wav_start, wav_len, &wav)) {
+    ESP_LOGE(TAG, "cannot play the embedded file — stopping");
+    return;
+  }
+  ESP_LOGI(TAG, "wav: %d Hz, %d ch, %u frames (%.2f s), %u B embedded",
+           wav.rate, wav.channels, (unsigned)wav.frames,
+           (double)wav.frames / wav.rate, (unsigned)wav_len);
 
-  const int n = sizeof(kConfigs) / sizeof(kConfigs[0]);
+  // The I2S rate follows the FILE. Resampling on-device would be work, and
+  // playing a 44.1 kHz file through a 16 kHz clock just plays it slow — which
+  // is an easy thing to misdiagnose as a bad amplifier.
+  s_rate = wav.rate;
+
+  i2s_chan_config_t chan_cfg = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_AUTO, I2S_ROLE_MASTER);
+  ESP_ERROR_CHECK(i2s_new_channel(&chan_cfg, &s_tx, NULL));
+  i2s_std_config_t std_cfg = {
+      .clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(s_rate),
+      .slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT,
+                                                      I2S_SLOT_MODE_STEREO),
+      .gpio_cfg = {
+          .mclk = I2S_GPIO_UNUSED,
+          .bclk = PIN_BCLK,
+          .ws = PIN_WS,
+          .dout = PIN_DOUT,
+          .din = I2S_GPIO_UNUSED,
+      },
+  };
+  std_cfg.slot_cfg.slot_bit_width = SLOT_BITS;
+  ESP_ERROR_CHECK(i2s_channel_init_std_mode(s_tx, &std_cfg));
+  ESP_ERROR_CHECK(i2s_channel_enable(s_tx));
+
+  ESP_LOGI(TAG, "i2s: bclk=%d ws=%d dout=%d mute=%d, %d Hz, %d-bit slots -> "
+                "BCLK %d.%03d MHz",
+           PIN_BCLK, PIN_WS, PIN_DOUT, PIN_MUTE, s_rate, (int)SLOT_BITS,
+           (s_rate * (int)SLOT_BITS * 2) / 1000000,
+           ((s_rate * (int)SLOT_BITS * 2) / 1000) % 1000);
+  ESP_LOGW(TAG, "A/B: the chirp is generated on-chip, the file came off a "
+                "laptop. Chirp clean + file rough => the file. Both rough => "
+                "the hardware.");
+
+  rest(60);
+  amp_enabled(true);
+
   for (;;) {
-    for (int i = 0; i < n; i++) {
-      const struct audio_cfg *c = &kConfigs[i];
-      const int bclk = c->rate * (int)c->slot * 2;
-      ESP_LOGI(TAG, "=== %d/%d  %d Hz, %d-bit slots -> BCLK %d.%03d MHz  (%s)",
-               i + 1, n, c->rate, (int)c->slot, bclk / 1000000,
-               (bclk / 1000) % 1000, c->note);
+    ESP_LOGI(TAG, "A · synthesised chirp (reference)");
+    chirp(659.25f, 783.99f, 220, 0.9f);
+    rest(700);
 
-      start_i2s(c);
-      rest(60);                              // clock running before the amp
-      amp_enabled(true);
-      phrase();
-      rest(400);
-      ESP_LOGI(TAG, "      ...and the same thing quiet");
-      chirp(G5, G5, 300, 0.15f);             // rasp here too? then it is not
-      rest(200);                             // clipping — it is the format
-      amp_enabled(false);
-      stop_i2s();
+    ESP_LOGI(TAG, "B · the WAV file");
+    play_wav(&wav);
 
-      vTaskDelay(pdMS_TO_TICKS(900));        // gap so the boundary is obvious
-    }
-    ESP_LOGI(TAG, "---- all four done, looping ----");
-    vTaskDelay(pdMS_TO_TICKS(1500));
+    ESP_LOGI(TAG, "---- loop ----");
+    rest(1200);
   }
 }
