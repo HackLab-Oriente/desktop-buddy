@@ -18,7 +18,7 @@ import wave
 from pathlib import Path
 
 RATE = 16000
-OUT = Path(__file__).parent / "sounds" / "sample.wav"
+SOUNDS = Path(__file__).parent / "sounds"
 
 # A short phrase, (frequency Hz, duration s). Do-mi-sol-do, then back down.
 NOTES = [(523.25, 0.32), (659.25, 0.32), (783.99, 0.32), (1046.50, 0.45),
@@ -48,6 +48,36 @@ def note(freq, secs):
     return out
 
 
+def write(path, samples):
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(RATE)
+        w.writeframes(b"".join(struct.pack("<h", s) for s in samples))
+
+
+def highpass(samples, fc, passes=2):
+    """RBJ biquad high-pass, applied twice for a steeper skirt. Hand-rolled so
+    this script keeps working with nothing installed."""
+    w0 = 2 * math.pi * fc / RATE
+    alpha = math.sin(w0) / (2 * 0.7071)
+    c = math.cos(w0)
+    b0, b1, b2 = (1 + c) / 2, -(1 + c), (1 + c) / 2
+    a0, a1, a2 = 1 + alpha, -2 * c, 1 - alpha
+    x = [s / 32768 for s in samples]
+    for _ in range(passes):
+        y = [0.0] * len(x)
+        for i in range(len(x)):
+            x1 = x[i-1] if i >= 1 else 0.0
+            x2 = x[i-2] if i >= 2 else 0.0
+            y1 = y[i-1] if i >= 1 else 0.0
+            y2 = y[i-2] if i >= 2 else 0.0
+            y[i] = (b0*x[i] + b1*x1 + b2*x2 - a1*y1 - a2*y2) / a0
+        x = y
+    peak = max(abs(v) for v in x) or 1.0
+    return [int(max(-1.0, min(1.0, v / peak * PEAK)) * 32767) for v in x]
+
+
 def main():
     samples = []
     for freq, secs in NOTES:
@@ -57,15 +87,15 @@ def main():
     peak = max(abs(s) for s in samples) or 1.0
     scaled = [int(max(-1.0, min(1.0, s / peak * PEAK)) * 32767) for s in samples]
 
-    OUT.parent.mkdir(parents=True, exist_ok=True)
-    with wave.open(str(OUT), "wb") as w:
-        w.setnchannels(1)
-        w.setsampwidth(2)
-        w.setframerate(RATE)
-        w.writeframes(b"".join(struct.pack("<h", s) for s in scaled))
-
-    print(f"{OUT}: {len(scaled)} frames, {len(scaled)/RATE:.2f} s, "
-          f"{OUT.stat().st_size} B")
+    SOUNDS.mkdir(parents=True, exist_ok=True)
+    write(SOUNDS / "a_raw.wav", scaled)
+    # The firmware plays two files so a raw/filtered A/B is always available.
+    # For this synthetic sample the filtered one barely differs — the notes are
+    # already above 500 Hz — but the build needs both to exist.
+    write(SOUNDS / "b_hp.wav", highpass(scaled, 400.0))
+    for n in ("a_raw.wav", "b_hp.wav"):
+        f = SOUNDS / n
+        print(f"{f}: {len(scaled)} frames, {len(scaled)/RATE:.2f} s, {f.stat().st_size} B")
 
 
 if __name__ == "__main__":

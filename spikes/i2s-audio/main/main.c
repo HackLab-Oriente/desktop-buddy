@@ -14,11 +14,16 @@
 // loop ever wants MP3, that is the moment to add a decoder — and even then it
 // may not need one, since the TTS APIs can return PCM directly.
 //
-// Each loop plays a synthesised chirp FIRST and then the file. That A/B is the
-// diagnostic: the chirp is generated on-device from pure maths, so if the
-// chirp is clean and the file rasps, the problem is the file or its
-// conversion. If both rasp equally, it is the hardware, and no amount of
-// resampling will help.
+// Plays two files and then chirps. The two files are the same audio raw and
+// high-passed at 400 Hz, level-matched, because the speaker measured 20-30 dB
+// down below 500 Hz — bass it cannot reproduce still moves the cone, and a
+// cone at the end of its travel distorts everything else. The chirps at the
+// end are the control: generated on-chip from pure maths, so if they are
+// clean and the files are not, the problem is upstream of the amplifier.
+//
+// Fill the two files with `make_sample.py` (synthetic) or `tts.py` (a real
+// voice from OpenAI). Neither is committed: generated audio does not belong
+// in git, and one of the inputs was somebody's actual voice.
 // ---------------------------------------------------------------------------
 #include <math.h>
 #include <string.h>
@@ -45,8 +50,10 @@ static const char *TAG = "i2s-out";
 #define CHUNK 256
 #define PEAK  7000.0f
 
-extern const uint8_t sample_wav_start[] asm("_binary_sample_wav_start");
-extern const uint8_t sample_wav_end[]   asm("_binary_sample_wav_end");
+extern const uint8_t a_raw_wav_start[] asm("_binary_a_raw_wav_start");
+extern const uint8_t a_raw_wav_end[]   asm("_binary_a_raw_wav_end");
+extern const uint8_t b_hp_wav_start[]  asm("_binary_b_hp_wav_start");
+extern const uint8_t b_hp_wav_end[]    asm("_binary_b_hp_wav_end");
 
 static i2s_chan_handle_t s_tx;
 static int s_rate = 16000;
@@ -127,6 +134,9 @@ static void play_wav(const wav_t *w) {
 
 // ===== synthesised reference ==============================================
 
+static void phrase(float oct);
+static void rest(int ms);
+
 static void chirp(float f0, float f1, int ms, float gain) {
   const int total = s_rate * ms / 1000;
   int attack = s_rate * 8 / 1000, release = s_rate * 25 / 1000;
@@ -154,6 +164,20 @@ static void chirp(float f0, float f1, int ms, float gain) {
   }
 }
 
+// The same four gestures, scaled by `oct` so the identical phrase can be
+// compared at two pitches without changing anything else.
+static void phrase(float oct) {
+  chirp(659.25f * oct, 783.99f * oct, 150, 0.9f);   // hello — a rising third
+  rest(300);
+  chirp(523.25f * oct, 523.25f * oct, 110, 0.8f);   // happy — little arpeggio
+  chirp(659.25f * oct, 659.25f * oct, 110, 0.8f);
+  chirp(783.99f * oct, 783.99f * oct, 190, 0.9f);
+  rest(300);
+  chirp(783.99f * oct, 880.00f * oct, 260, 0.85f);  // curious — bending up
+  rest(300);
+  chirp(783.99f * oct, 587.33f * oct, 320, 0.6f);   // settle — down and soft
+}
+
 static void rest(int ms) {
   int16_t buf[CHUNK * 2];
   memset(buf, 0, sizeof buf);
@@ -171,20 +195,19 @@ void app_main(void) {
   ESP_ERROR_CHECK(gpio_config(&mute));
   amp_enabled(false);
 
-  wav_t wav = {0};
-  const size_t wav_len = (size_t)(sample_wav_end - sample_wav_start);
-  if (!wav_parse(sample_wav_start, wav_len, &wav)) {
-    ESP_LOGE(TAG, "cannot play the embedded file — stopping");
+  wav_t raw = {0}, hp = {0};
+  if (!wav_parse(a_raw_wav_start, (size_t)(a_raw_wav_end - a_raw_wav_start), &raw) ||
+      !wav_parse(b_hp_wav_start,  (size_t)(b_hp_wav_end  - b_hp_wav_start),  &hp)) {
+    ESP_LOGE(TAG, "cannot play the embedded files — stopping");
     return;
   }
-  ESP_LOGI(TAG, "wav: %d Hz, %d ch, %u frames (%.2f s), %u B embedded",
-           wav.rate, wav.channels, (unsigned)wav.frames,
-           (double)wav.frames / wav.rate, (unsigned)wav_len);
+  ESP_LOGI(TAG, "wav: %d Hz, %d ch, %u frames (%.2f s)", raw.rate, raw.channels,
+           (unsigned)raw.frames, (double)raw.frames / raw.rate);
 
   // The I2S rate follows the FILE. Resampling on-device would be work, and
   // playing a 44.1 kHz file through a 16 kHz clock just plays it slow — which
   // is an easy thing to misdiagnose as a bad amplifier.
-  s_rate = wav.rate;
+  s_rate = raw.rate;
 
   i2s_chan_config_t chan_cfg = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_AUTO, I2S_ROLE_MASTER);
   ESP_ERROR_CHECK(i2s_new_channel(&chan_cfg, &s_tx, NULL));
@@ -216,15 +239,38 @@ void app_main(void) {
   rest(60);
   amp_enabled(true);
 
+  // Measured from Daniel's recording of this very speaker: relative to the
+  // 1-1.4 kHz band, output is -12.6 dB at 700-990 Hz, -20.4 dB at 500-700, and
+  // -30 dB at 350-490. The driver is a narrow bandpass centred around 1-2 kHz,
+  // which is what an unbaffled speaker this size does.
+  //
+  // That fully explains the rasp: notes down at C5-G5 have their FUNDAMENTAL
+  // in the suppressed region while their harmonics land right in the passband,
+  // so what reaches the ear is the harmonics without the note underneath. That
+  // is the sound of a buzz.
+  //
+  // So play the same phrase twice, an octave apart. If the high one is clean
+  // and the low one is rough, the speaker's response is the whole story and
+  // the chirp vocabulary should simply live an octave higher.
   for (;;) {
-    ESP_LOGI(TAG, "A · synthesised chirp (reference)");
-    chirp(659.25f, 783.99f, 220, 0.9f);
-    rest(700);
+    ESP_LOGI(TAG, "A · sounds/a_raw.wav — as generated");
+    play_wav(&raw);
+    rest(1200);
 
-    ESP_LOGI(TAG, "B · the WAV file");
-    play_wav(&wav);
+    // Same clip, high-passed at 400 Hz and level-matched. On a driver whose
+    // output below 500 Hz is 20-30 dB down, that bass never becomes sound --
+    // it just moves the cone, and a cone at the end of its travel distorts
+    // everything else. Removing what cannot be reproduced usually makes a
+    // small speaker sound CLEANER, not thinner. Level-matched on purpose:
+    // quieter always sounds worse, and that would rig the comparison.
+    ESP_LOGI(TAG, "B · sounds/b_hp.wav — high-passed 400 Hz, level-matched");
+    play_wav(&hp);
+    rest(1200);
+
+    ESP_LOGI(TAG, "C · chirps, one octave up — what this speaker is good at");
+    phrase(2.0f);
 
     ESP_LOGI(TAG, "---- loop ----");
-    rest(1200);
+    rest(1500);
   }
 }

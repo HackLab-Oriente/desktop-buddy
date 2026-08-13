@@ -51,27 +51,56 @@ momento de añadir el decodificador. Y puede que ni entonces: varias APIs de
 TTS devuelven PCM directamente si se lo pides, y eso ahorra el decodificador
 entero.
 
-### Poner tu propio audio
+### Poner audio en el buddy
+
+Ningún `.wav` está en git: el audio generado no pinta nada en el repositorio, y
+uno de los archivos de prueba era la voz de alguien. Los dos que el firmware
+necesita (`sounds/a_raw.wav` y `sounds/b_hp.wav`) los produce un script.
+
+**Voz real, con OpenAI TTS:**
 
 ```bash
-ffmpeg -i lo-que-sea.mp3 -ac 1 -ar 16000 -sample_fmt s16 \
-  spikes/i2s-audio/sounds/sample.wav
-idf.py build flash
+export OPENAI_API_KEY=sk-...      # el script no lo guarda en ningún sitio
+python3 tts.py "Hola, soy tu buddy. ¿Qué tal suena mi voz?"
+idf.py build flash monitor
+```
+
+Pide **wav**, no mp3. Ese es el motivo entero de que el firmware no lleve
+decodificador: PCM dentro de un contenedor RIFF es leer una cabecera y ya. Vale
+la pena recordarlo cuando se construya el bucle de voz de verdad — el
+decodificador que todo el mundo da por obligatorio se esquiva pidiendo el
+formato adecuado.
+
+Opciones: `--voice`, `--model` (si la API rechaza el modelo, imprime su propio
+error y `--model tts-1` es el recambio), `--instructions "cálido, juguetón"`.
+
+**Sonido sintético, sin cuenta ni red:** `python3 make_sample.py`.
+
+**Un archivo tuyo:**
+
+```bash
+ffmpeg -i loquesea.mp3 -ac 1 -ar 16000 -sample_fmt s16 sounds/a_raw.wav
+ffmpeg -i loquesea.mp3 -ac 1 -ar 16000 -sample_fmt s16 \
+  -af "highpass=f=400:poles=2,highpass=f=400:poles=2" sounds/b_hp.wav
 ```
 
 - `-ac 1` mono, `-ar 16000` 16 kHz, `-sample_fmt s16` 16 bits PCM.
-- **16 kHz no es por capricho**: es lo que espera el speech-to-text de la
-  nube, así que el bucle de voz nunca tendrá que remuestrear.
-- El reloj I2S **sigue al archivo**: la cabecera manda. Un archivo a 44,1 kHz
-  suena a su ritmo, no lento — pero es el doble de RAM y de flash por segundo.
-- Estéreo también vale; el mono se duplica en los dos slots a propósito,
-  porque el pin `SD` del ampli selecciona canal y un mono en un solo slot
-  podría caer justo en el que no escucha.
+- **16 kHz no es capricho**: es lo que espera el speech-to-text de la nube, así
+  que el bucle de voz nunca tendrá que remuestrear.
+- El reloj I2S **sigue al archivo**, así que un 44,1 kHz suena a su ritmo.
 
-El parser recorre los *chunks* RIFF en vez de saltar 44 bytes fijos: ffmpeg
-mete bloques `LIST`/`INFO` sin avisar, y un salto fijo acabaría reproduciendo
-metadatos como si fueran audio — que suena exactamente igual que la aspereza
-que estamos intentando diagnosticar.
+### Por qué dos archivos
+
+El mismo audio en crudo y filtrado paso alto a 400 Hz, **igualados en nivel**.
+Medido sobre este altavoz: por debajo de 500 Hz está 20–30 dB caído. Esos
+graves no llegan a ser sonido — solo mueven el cono, y un cono al final de su
+recorrido distorsiona todo lo demás que pasa por él. Quitar lo que no se puede
+reproducir suele hacer que un altavoz pequeño suene **más limpio, no más
+delgado**. Igualados en nivel a propósito: lo más bajo siempre suena peor, y
+eso falsearía la comparación.
+
+Si B gana a A, es un resultado para el proyecto: **el buddy debería filtrar
+paso alto todo lo que reproduzca**, y no cuesta nada en tiempo de ejecución.
 
 `make_sample.py` regenera el sonido de ejemplo: notas con seis armónicos y
 caída rápida, no una senoidal. Un tono puro es la mejor prueba para problemas
