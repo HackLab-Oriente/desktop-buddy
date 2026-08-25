@@ -114,6 +114,35 @@ conservar. Guarda el corte para cuando ya sepas qué altavoz es el definitivo.
 La **polaridad no importa** con un solo altavoz: al revés solo invierte la
 fase, y no hay con qué compararla. Empezará a importar el día que haya dos.
 
+### Desacoplo: el condensador junto al ampli
+
+Un amplificador clase D es una carga conmutada: pide corriente a tirones, y un
+raíl de protoboard con cables finos se hunde en cada tirón. El remedio estándar
+son **dos** condensadores en paralelo entre `Vin` y `GND`, **pegados al
+módulo**, no al otro extremo de la protoboard — la gracia es ser un depósito de
+carga *local*, y la inductancia de un cable largo se la carga.
+
+| pieza | valor | para qué |
+|---|---|---|
+| electrolítico | 100–470 µF | el depósito: aguanta los tirones de corriente |
+| cerámico | 100 nF (código `104`) | el rápido: limpia el ruido de conmutación |
+
+**Los cerámicos no tienen polaridad**: da igual cómo los pongas. Los
+electrolíticos **sí** — la banda marca el negativo, y al revés se hinchan o
+revientan. Es la única pieza de esta lista que castiga el despiste.
+
+Para leer un cerámico, el código de tres cifras son picofaradios: las dos
+primeras cifras y luego tantos ceros como diga la tercera. `104` = 100 000 pF =
+100 nF. `105` = 1 µF. `106` = 10 µF.
+
+**Qué esperar, siendo honestos**: en este montaje el desacoplo es buena
+práctica y quita una variable, pero **no era la causa de la aspereza**. La
+grabación del altavoz mide una respuesta de paso banda de 1–2 kHz con 20–30 dB
+de caída por debajo de 500 Hz, y eso es mecánico y acústico, no eléctrico —
+una caída de alimentación se oiría como distorsión e intermodulación, no como
+una pendiente limpia. Pon los condensadores igualmente; pero lo que va a
+cambiar el sonido es **montar el altavoz en una caja**.
+
 ## Lector de tarjeta SD
 
 | Pin | A | Nota |
