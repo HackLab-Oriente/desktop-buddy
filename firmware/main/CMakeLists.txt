@@ -1,6 +1,6 @@
 idf_component_register(
   SRCS "main.cpp"
-  REQUIRES bus senses expressions pack brain webui berry_host nvs_flash
+  REQUIRES bus senses expressions pack brain webui berry_host nvs_flash esp_driver_i2c
 )
 
 # Flash packs/zero into the `storage` partition as a prepared LittleFS image.

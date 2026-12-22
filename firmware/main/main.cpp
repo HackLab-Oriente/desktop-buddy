@@ -31,6 +31,7 @@
 
 #include "cJSON.h"
 #include "driver/gpio.h"
+#include "driver/i2c_master.h"
 #include "esp_err.h"
 #include "esp_littlefs.h"
 #include "esp_log.h"
@@ -60,28 +61,43 @@ void mount_flash() {
              esp_err_to_name(err));
 }
 
+// Pins that kill the board or belong to a part that is always there.
+[[maybe_unused]] constexpr bool pin_is_taken(int pin) {
+  if (pin == 19 || pin == 20) return true;    // USB
+  if (pin >= 22 && pin <= 37) return true;    // absent, flash, octal PSRAM
+  for (int used : {CONFIG_BUDDY_GC9A01_SCLK, CONFIG_BUDDY_GC9A01_MOSI,
+                   CONFIG_BUDDY_GC9A01_CS, CONFIG_BUDDY_GC9A01_DC,
+                   CONFIG_BUDDY_GC9A01_RST, CONFIG_BUDDY_GC9A01_BL,
+                   CONFIG_BUDDY_PIN_TOUCH, CONFIG_BUDDY_WS2812_PIN})
+    if (pin == used) return true;
+  return false;
+}
+
+#if CONFIG_BUDDY_NFC_ENABLED
+// The module pulls both lines up, and a strapping pin that is high at reset can
+// be a board that does not boot. 43 and 44 are the console.
+constexpr bool i2c_pin_is_free(int pin) {
+  for (int no : {0, 3, 43, 44, 45, 46})
+    if (pin == no) return false;
+  return !pin_is_taken(pin);
+}
+static_assert(i2c_pin_is_free(CONFIG_BUDDY_I2C_SDA) &&
+                  i2c_pin_is_free(CONFIG_BUDDY_I2C_SCL) &&
+                  CONFIG_BUDDY_I2C_SDA != CONFIG_BUDDY_I2C_SCL,
+              "BUDDY_I2C_SDA or BUDDY_I2C_SCL is reserved or already used");
+#endif
+
 #if CONFIG_BUDDY_PIN_BOOT >= 0
 // gpio_config() accepts these and takes the pin away from whoever has it: on a
 // flash pin that is a board that dies at every boot, and on one of ours, a line
 // that idles low, which is a factory reset every 10 s.
-constexpr bool boot_pin_is_free(int pin) {
-  if (pin == 19 || pin == 20) return false;   // USB
-  if (pin >= 22 && pin <= 37) return false;   // absent, flash, octal PSRAM
-  for (int used : {CONFIG_BUDDY_GC9A01_SCLK, CONFIG_BUDDY_GC9A01_MOSI,
-                   CONFIG_BUDDY_GC9A01_CS, CONFIG_BUDDY_GC9A01_DC,
-                   CONFIG_BUDDY_GC9A01_RST, CONFIG_BUDDY_GC9A01_BL,
-                   CONFIG_BUDDY_PIN_TOUCH, CONFIG_BUDDY_WS2812_PIN,
-#if CONFIG_BUDDY_RC522_ENABLED
-                   CONFIG_BUDDY_RC522_SCK, CONFIG_BUDDY_RC522_MISO,
-                   CONFIG_BUDDY_RC522_MOSI, CONFIG_BUDDY_RC522_CS,
-                   CONFIG_BUDDY_RC522_RST,
-#endif
-                  })
-    if (pin == used) return false;
-  return true;
-}
-static_assert(boot_pin_is_free(CONFIG_BUDDY_PIN_BOOT),
+static_assert(!pin_is_taken(CONFIG_BUDDY_PIN_BOOT),
               "BUDDY_PIN_BOOT is reserved or already used by another part");
+#if CONFIG_BUDDY_NFC_ENABLED
+static_assert(CONFIG_BUDDY_PIN_BOOT != CONFIG_BUDDY_I2C_SDA &&
+                  CONFIG_BUDDY_PIN_BOOT != CONFIG_BUDDY_I2C_SCL,
+              "BUDDY_PIN_BOOT is already used by the I2C bus");
+#endif
 
 void boot_button_task(void *) {
   constexpr gpio_num_t kPin = static_cast<gpio_num_t>(CONFIG_BUDDY_PIN_BOOT);
@@ -117,6 +133,29 @@ void boot_button_task(void *) {
     }
     vTaskDelay(pdMS_TO_TICKS(kPollMs));
   }
+}
+#endif
+
+#if CONFIG_BUDDY_NFC_ENABLED
+// The bus is made here and not in the reader's driver because the sensors in
+// docs/hardware.md go on the same two wires.
+void start_i2c_senses() {
+  i2c_master_bus_config_t cfg = {};
+  cfg.i2c_port = -1;                       // whichever controller is free
+  cfg.sda_io_num = static_cast<gpio_num_t>(CONFIG_BUDDY_I2C_SDA);
+  cfg.scl_io_num = static_cast<gpio_num_t>(CONFIG_BUDDY_I2C_SCL);
+  cfg.clk_source = I2C_CLK_SRC_DEFAULT;
+  cfg.glitch_ignore_cnt = 7;
+  // The module brings its own; these keep the lines still with none wired.
+  cfg.flags.enable_internal_pullup = true;
+
+  i2c_master_bus_handle_t i2c = nullptr;
+  const esp_err_t err = i2c_new_master_bus(&cfg, &i2c);
+  if (err != ESP_OK) {
+    ESP_LOGE(TAG, "I2C bus: %s — no NFC", esp_err_to_name(err));
+    return;
+  }
+  if (!buddy::nfc_start(i2c)) i2c_del_master_bus(i2c);   // nobody else uses it yet
 }
 #endif
 
@@ -261,12 +300,8 @@ extern "C" void app_main() {
   // Senses.
   buddy::bus().publish("boot.status", "waking senses");
   buddy::touch_start(CONFIG_BUDDY_PIN_TOUCH);
-#if CONFIG_BUDDY_RC522_ENABLED
-  buddy::nfc_start({.sck = CONFIG_BUDDY_RC522_SCK,
-                    .miso = CONFIG_BUDDY_RC522_MISO,
-                    .mosi = CONFIG_BUDDY_RC522_MOSI,
-                    .cs = CONFIG_BUDDY_RC522_CS,
-                    .rst = CONFIG_BUDDY_RC522_RST});
+#if CONFIG_BUDDY_NFC_ENABLED
+  start_i2c_senses();
 #endif
 
   // Network layer — optional by design ("never brick"). This is the slow part:

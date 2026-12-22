@@ -21,7 +21,7 @@ touch_channel_handle_t s_chan = nullptr;
 const char* s_pad = "pad0";
 
 // The identity mapping is an S3 fact. Assumed on the classic ESP32 it made the
-// default GPIO 4 read channel 4 = T4 = GPIO13, the RC522 MOSI pin.
+// default GPIO 4 read channel 4 = T4 = GPIO13, another part's pin.
 int channel_for_gpio(int gpio) {
 #if SOC_TOUCH_SENSOR_VERSION == 1
   switch (gpio) {

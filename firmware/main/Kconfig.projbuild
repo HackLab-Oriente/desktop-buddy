@@ -70,32 +70,30 @@ config BUDDY_WS2812_COUNT
     default 12
 endmenu
 
-config BUDDY_RC522_ENABLED
-    bool "Enable RC522 RFID reader"
+config BUDDY_NFC_ENABLED
+    bool "Enable PN532 NFC reader"
     default n
     help
-      Verified on the S3 (MFRC522 0x92, first attempt). The pins below are
-      S3-safe defaults on SPI3, chosen
-      to avoid the display bus, USB (19/20), flash (26-32), octal PSRAM
-      (33-37) and the strapping pins (0/3/45/46). Feed it 3V3, never 5V.
+      PN532 module over I2C, switches 1 ON and 2 OFF. Feed it 3V3: with VCC at
+      5V the module's level shifter pulls SDA and SCL up to 5V, and the S3's
+      pins are not 5V tolerant.
 
-menu "RC522 pins (SPI3)"
-    depends on BUDDY_RC522_ENABLED
-config BUDDY_RC522_SCK
-    int "SCK"
-    default 39
-config BUDDY_RC522_MISO
-    int "MISO"
-    default 40
-config BUDDY_RC522_MOSI
-    int "MOSI"
-    default 41
-config BUDDY_RC522_CS
-    int "SDA / CS"
+      With no reader wired the buddy still boots, minus one line in the log.
+
+menu "I2C bus pins"
+    depends on BUDDY_NFC_ENABLED
+config BUDDY_I2C_SDA
+    int "SDA"
+    range 0 48
     default 42
-config BUDDY_RC522_RST
-    int "RST"
-    default 38
+    help
+      Neither default is touch or ADC capable, which leaves those pins for the
+      hack port. They also avoid GPIO 38 and 48, where S3 devkits put their
+      RGB LED.
+config BUDDY_I2C_SCL
+    int "SCL"
+    range 0 48
+    default 47
 endmenu
 
 config BUDDY_DEBUG

@@ -110,6 +110,27 @@ jobs:
             -I../components/senses test_ndef.cpp -o test_ndef
           ./test_ndef
 
+      - name: PN532 frames (with sanitizers)
+        # Lengths and checksums off an I2C wire that can be loose, with a
+        # stranger's tag inside.
+        working-directory: firmware/host_test
+        run: |
+          c++ -std=c++17 -Wall -Wextra \
+            -fsanitize=address,undefined -fno-sanitize-recover=all \
+            -I../components/senses test_pn532.cpp -o test_pn532
+          ./test_pn532
+
+      - name: NFC card presence (with sanitizers)
+        # A phone changes its UID every time it powers up, and the driver cuts
+        # the field between polls: left on the reader it was a card leaving and
+        # another arriving four times a second.
+        working-directory: firmware/host_test
+        run: |
+          c++ -std=c++17 -Wall -Wextra \
+            -fsanitize=address,undefined -fno-sanitize-recover=all \
+            -I../components/senses test_nfc_presence.cpp -o test_nfc_presence
+          ./test_nfc_presence
+
       - name: Markov generator (with sanitizers)
         # Third of the same family: it walks corpus text supplied by a pack,
         # and a pack is untrusted. The reviewed spike version wrote past a
