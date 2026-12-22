@@ -7,6 +7,7 @@
 
 #include <atomic>
 #include <cerrno>
+#include <cinttypes>
 #include <cstdio>
 #include <cstring>
 #include <ctype.h>
@@ -14,11 +15,13 @@
 #include <unistd.h>
 #include <mutex>
 
+#include "bootloader_random.h"
 #include "esp_event.h"
 #include "esp_http_server.h"
 #include "esp_log.h"
 #include "esp_netif.h"
 #include "esp_netif_sntp.h"
+#include "esp_random.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
@@ -450,27 +453,42 @@ void portal_task(void*) {
   vTaskDelete(nullptr);
 }
 
+// "buddy-" and 64 random bits: anyone nearby can record a WPA2 handshake and
+// guess offline, and 32 bits do not outlast that.
+//
+// Call it with wifi stopped. The S3's generator is only guaranteed to be random
+// while a noise source feeds it, and "wifi started" does not promise one: the
+// station sleeps with RF off, connected or not. This borrows the SAR ADC
+// instead, and must give it back before the radio starts again.
+constexpr size_t kApPassLen = 6 + 16;
+void make_ap_pass(char (&out)[kApPassLen + 1]) {
+  uint32_t r[2];
+  bootloader_random_enable();
+  esp_fill_random(r, sizeof r);
+  bootloader_random_disable();
+  snprintf(out, sizeof out, "buddy-%08" PRIx32 "%08" PRIx32, r[0], r[1]);
+}
+
 // Runs on net_task. On failure it leaves s_portal_alive false, which the policy
 // reads as "closed" and goes back to the station.
 void open_portal() {
   s_portal_alive = true;
   s_close_asked = false;   // a gesture meant for the previous portal
 
-  // A STA that was never started is fine to stop. No ESP_ERROR_CHECK from here
-  // on: this runs hours after boot, on a button press.
-  esp_wifi_stop();
+  // No ESP_ERROR_CHECK from here on: this runs hours after boot, on a button
+  // press. A STA that was never started is fine to stop; v6.1 answers ESP_OK
+  // but does not document it, and a buddy with no network depends on it.
+  esp_err_t err = esp_wifi_stop();
+  if (err == ESP_ERR_WIFI_NOT_STARTED) err = ESP_OK;
   s_ap_mode = true;
-  esp_err_t err = esp_wifi_set_mode(WIFI_MODE_AP);
+  char pass_ap[kApPassLen + 1] = {};
+  if (err == ESP_OK) make_ap_pass(pass_ap);   // if not, no AP comes up either
+  if (err == ESP_OK) err = esp_wifi_set_mode(WIFI_MODE_AP);
 
   uint8_t mac[6] = {};
   esp_wifi_get_mac(WIFI_IF_STA, mac);
   char ssid_ap[32];
   snprintf(ssid_ap, sizeof(ssid_ap), "buddy-%02x%02x", mac[4], mac[5]);
-
-  char pass_ap[16];
-  snprintf(pass_ap, sizeof(pass_ap), "buddy-%04x%04x",
-           static_cast<unsigned int>(esp_random() % 0x10000),
-           static_cast<unsigned int>(esp_random() % 0x10000));
 
   wifi_config_t ap_cfg = {};
   strlcpy(reinterpret_cast<char*>(ap_cfg.ap.ssid), ssid_ap, sizeof(ap_cfg.ap.ssid));
