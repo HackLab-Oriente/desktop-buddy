@@ -63,9 +63,9 @@ publican y escuchan cada evento: [event-registry.html](event-registry.html).
 | `touch.poke` | `"pad0"` | touch_sense | soltado en **< 400 ms** |
 | `touch.pet` | `"pad0"` | touch_sense | soltado en **≥ 400 ms**, sin tope: también después de un `touch.hold` |
 | `touch.hold` | `"pad0"` | touch_sense | el dedo lleva **10 s** puesto y sigue ahí. Una vez por contacto, y al soltar llega `touch.pet`. Con el portal abierto, lo cierra; por eso un reflejo puede escucharlo pero no publicarlo |
-| `nfc.tag` | UID hex, 8 o 14 dígitos | rc522 | tarjeta presentada. **Distingue tarjetas, no autentica a nadie**: un UID se clona con cualquier móvil |
-| `nfc.text` | texto NDEF decodificado (máx. 128) | rc522 | **solo si** la tarjeta lleva contenido legible y en UTF-8; una etiqueta en UTF-16 cuenta como sin contenido |
-| `nfc.gone` | — | rc522 | la tarjeta salió del campo |
+| `nfc.tag` | UID hex, 8 o 14 dígitos | pn532 | tarjeta presentada. **Distingue tarjetas, no autentica a nadie**: un UID se clona con cualquier móvil |
+| `nfc.text` | texto NDEF decodificado (máx. 128) | pn532 | **solo si** la tarjeta lleva contenido legible y en UTF-8; una etiqueta en UTF-16 cuenta como sin contenido |
+| `nfc.gone` | — | pn532 | la tarjeta salió del campo, o el lector dejó de responder con ella puesta |
 | `time.synced` | — | wifi/SNTP | reloj puesto en hora por primera vez. Una vez por arranque, y puede llegar mucho después de `boot.ready` si el WiFi tarda |
 
 Tres garantías de los eventos `nfc.*` que conviene tener por escrito, porque no
@@ -77,9 +77,12 @@ se pueden adivinar leyendo el código:
 2. **Una tarjeta en blanco solo emite `nfc.tag`.** La ausencia de `nfc.text` es
    la señal; no hay caso especial de cadena vacía.
 3. **Mantener la tarjeta puesta no repite eventos.** Se emite al llegar y
-   `nfc.gone` al irse (con histéresis de ~600 ms, porque una lectura fallida
+   `nfc.gone` al irse (con histéresis de ~700 ms, porque una lectura fallida
    suelta es ruido de RF, no una retirada). Eso convierte «dejar la tarjeta
-   encima» en un gesto sostenido, no en un interruptor.
+   encima» en un gesto sostenido, no en un interruptor. Un móvil inventa un UID
+   nuevo cada vez que se enciende su NFC: mientras siga puesto cuenta como una
+   sola tarjeta, con el primer UID que dio. Hay una excepción: si el lector deja
+   de responder sale `nfc.gone`, y al recuperarse la tarjeta vuelve a llegar.
 
 **El firmware no interpreta el contenido.** `nfc.text` lleva el string tal cual;
 qué significa `mood:happy` lo decide un reflejo Berry del pack, no C++. Si la

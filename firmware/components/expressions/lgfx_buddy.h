@@ -98,8 +98,7 @@ class LGFX_Buddy : public lgfx::LGFX_Device {
   // burst size, where spi_common.c ignores the field outright.
   //
   // The pins come off _bus.config() and not from CONFIG_* so that the header
-  // above stays the one place where the wiring lives. senses/rc522.cpp does
-  // the same thing the easy way — its spi_bus_config_t is `= {}` already.
+  // above stays the one place where the wiring lives.
   bool claim_bus() {
     const auto& b = _bus.config();
     spi_bus_config_t cfg = {};  // the whole point: actually zero-initialised

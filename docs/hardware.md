@@ -104,12 +104,12 @@ las dos adiciones aprobadas con vistas al futuro:
   — la entrada de energía de la carcasa; alimenta el raíl de 5 V directo, el USB del devkit queda solo para depurar
 - [ ] Micro servos MG90S de engranaje metálico, pack de 6 — [B0DRHX1L5Q](https://www.amazon.com/dp/B0DRHX1L5Q) ($18)
   — 2 por buddy para el cuello pan/tilt de v2; el prototipado en banco puede empezar justo tras la sesión 4. v1 solo *reserva* sus pines y margen de potencia
-- [ ] Módulo lector NFC PN532 (modo I2C), pack de 3 — [B0DTHPL3GG](https://www.amazon.com/dp/B0DTHPL3GG) ($19)
-  — un dispositivo más en el bus I2C compartido; lee a través de la carcasa de PLA, cero agujeros. Stretch de la sesión 4: tap a un tag para cambiar de personalidad
+- [ ] Módulo lector NFC PN532 (**el elegido**, en modo I2C), pack de 3 — [B0DTHPL3GG](https://www.amazon.com/dp/B0DTHPL3GG) ($19)
+  — un dispositivo más en el bus I2C compartido, a **3V3** y con los pines de [buddy-s3-display.md](../hardware/buddy-s3-display.md); lee a través de la carcasa de PLA, cero agujeros. Stretch de la sesión 4: tap a un tag para cambiar de personalidad
 - [x] Pegatinas NFC NTAG215, pack de 50 — [B0CHVWTRGC](https://www.amazon.com/dp/B0CHVWTRGC) ($13)
   — cartuchos de pack, tokens de modo, tótems impresos. Regla: los tags disparan solo acciones de lista blanca — nunca auth, nunca entrada cruda al Brain
 - [x] Módulo micro SD, SPI 3,3 V (sin conversor de nivel), pack de 6 (WWZMDiB) — [B0BV8ZQ81F](https://www.amazon.com/dp/B0BV8ZQ81F) ($7)
-  — almacenamiento de media para packs de contenido (voz pre-generada, imágenes, sonidos — ej. el explicador de juegos de mesa). Comparte el bus SPI de la pantalla con su propio CS; montado solo-lectura en operación normal, escrituras solo en subidas desde la web. Evita las variantes con "conversor lógico 3.3V/5V" — el conversor causa los fallos clásicos de SD-en-ESP32
+  — almacenamiento de media para packs de contenido (voz pre-generada, imágenes, sonidos — ej. el explicador de juegos de mesa). Va sola en SPI3, no en el bus de la pantalla; montado solo-lectura en operación normal, escrituras solo en subidas desde la web. Evita las variantes con "conversor lógico 3.3V/5V" — el conversor causa los fallos clásicos de SD-en-ESP32
 
 ### Confirmar que alguien ya tiene (no pedir a ciegas)
 

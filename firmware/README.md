@@ -131,10 +131,10 @@ Los pines viven en `menuconfig`, nunca hardcodeados.
 | Almohadilla táctil | GPIO 4 |
 | Botón BOOT (el de la placa) | GPIO 0 |
 | Anillo WS2812 (**5V**) | DIN 21 |
-| RC522 (opcional, **3V3**) | SCK 39 · MISO 40 · MOSI 41 · SDA/CS 42 · RST 38 |
+| PN532 (opcional, **3V3**, I2C) | SDA 42 · SCL 47 |
 
-En el RC522 no hay ningún pin marcado «CS»: el módulo serigrafía **`SDA`**, que
-en SPI es el chip select. El `IRQ` va sin conectar — el driver hace polling.
+El PN532 necesita su interruptor 1 en ON y el 2 en OFF. `IRQ` y `RSTO` van sin
+conectar: el driver hace polling. **Sin probar en hardware todavía.**
 
 Guía paso a paso con checklist de primer arranque:
 [../hardware/buddy-s3-display.md](../hardware/buddy-s3-display.md).
@@ -148,7 +148,7 @@ Minas del S3: 33–37 PSRAM octal, 19/20 USB, 26–32 flash, 0/3/45/46 strapping
 2. **Proto-cara** — la pantalla muestra dos ojos paramétricos: parpadeos,
    sacadas, emociones. Payloads de `face.emotion`: neutral, happy, curious,
    sleepy, surprised, angry, sad, suspicious.
-3. **Cartuchos** — acerca un llavero RFID: `nfc.tag` + UID en el log. Pon tus
+3. **Cartuchos** — acerca un llavero NFC: `nfc.tag` + UID en el log. Pon tus
    UIDs en `packs/zero/reflexes/main.be` vía web y repite.
 4. **Cerebro** — con WiFi + API key: acaricia el cable, el buddy pregunta a
    Claude y la emoción de la respuesta mueve la cara.
@@ -160,7 +160,7 @@ Minas del S3: 33–37 PSRAM octal, 19/20 USB, 26–32 flash, 0/3/45/46 strapping
 
 ```
 components/bus/          bus de eventos (testeable en host — ver host_test/)
-components/senses/       tacto, RC522 → eventos
+components/senses/       tacto, PN532 → eventos
 components/expressions/  cara a color, anillo WS2812 ← acciones
 components/brain/        contrato de cerebro: adaptador cloud (Claude)
 components/webui/        WiFi STA + editor de reflejos + recarga en caliente

@@ -175,7 +175,8 @@ traiga un major nuevo sin avisar.
 
 ## Hardware
 
-- El RC522 muere a 5 V. La pantalla va a 3V3. El anillo LED va a 5 V con el
+- El PN532 va a 3V3: a 5 V, su conversor de nivel subiría SDA y SCL a 5 V, y
+  los pines del S3 no lo toleran. La pantalla va a 3V3. El anillo LED va a 5 V con el
   brillo capado en firmware — no le quites el cap sin leer la sección de
   alimentación de [docs/hardware.md](docs/hardware.md).
 - Regla de potencia: las cargas nunca pasan por el devkit.

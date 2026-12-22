@@ -52,7 +52,7 @@ const AVISOS = {
   propuesta: ':::caution[Propuesta]\nEsta página describe un diseño acordado o en discusión. No todo existe en el firmware.\n:::\n\n',
   historico: ':::note[Histórico]\nSe conserva como registro. Puede no coincidir con el buddy de hoy.\n:::\n\n',
   vigente: '',
-  nfc: ':::caution[El lector NFC va a cambiar]\nEl grupo reemplaza el RC522 por el **PN532**. El firmware actual todavía solo maneja el RC522, así que un PN532 no funcionará hasta que exista su driver.\n:::\n\n',
+  nfc: ':::caution[Lector NFC sin probar]\nEl **PN532** reemplaza al RC522. Su driver ya existe, pero nadie lo ha probado todavía en la placa.\n:::\n\n',
 };
 for (const p of todas) {
   if (p.html) continue;
