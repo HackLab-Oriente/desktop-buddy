@@ -10,6 +10,7 @@ namespace buddy {
 
 // Capacitive petting pad.
 // Emits: touch.down · touch.poke (release < 400 ms) · touch.pet (>= 400 ms)
+//        touch.hold (still down at 10 s; the release still emits touch.pet)
 //        payload: pad_name
 bool touch_start(int gpio_touch_pad, const char* pad_name = "pad0");
 

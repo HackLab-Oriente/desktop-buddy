@@ -11,15 +11,21 @@ public:
     DOWN,
     PET,
     POKE,
-    HOLD_10S
+    HOLD
   };
+
+  // A hold is announced while the finger is still down and takes nothing away
+  // from the release: touch.pet means "released after >= 400 ms", with no
+  // upper bound, and packs and push-to-talk depend on every touch.down being
+  // followed by a poke or a pet.
+  static constexpr int64_t kHoldMs = 10000;
 
   TouchGesturesFSM(uint32_t baseline, uint32_t threshold, bool touch_raises)
       : baseline_(baseline),
         threshold_(threshold),
         touch_raises_(touch_raises),
         touching_(false),
-        hold10s_fired_(false),
+        hold_fired_(false),
         confirm_(0),
         touch_start_ms_(0) {}
 
@@ -49,18 +55,16 @@ public:
       touching_ = raw;
       if (touching_) {
         touch_start_ms_ = current_ms;
-        hold10s_fired_ = false;
+        hold_fired_ = false;
         return Action::DOWN;
       } else {
-        if (!hold10s_fired_) {
-          return (current_ms - touch_start_ms_ < 400) ? Action::POKE : Action::PET;
-        }
+        return (current_ms - touch_start_ms_ < 400) ? Action::POKE : Action::PET;
       }
     }
 
-    if (touching_ && !hold10s_fired_ && (current_ms - touch_start_ms_ >= 10000)) {
-      hold10s_fired_ = true;
-      return Action::HOLD_10S;
+    if (touching_ && !hold_fired_ && (current_ms - touch_start_ms_ >= kHoldMs)) {
+      hold_fired_ = true;
+      return Action::HOLD;
     }
 
     return Action::NONE;
@@ -75,7 +79,7 @@ private:
   uint32_t threshold_;
   bool touch_raises_;
   bool touching_;
-  bool hold10s_fired_;
+  bool hold_fired_;
   int confirm_;
   int64_t touch_start_ms_;
 };

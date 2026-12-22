@@ -10,7 +10,7 @@ namespace buddy {
 // Returns the length of the new response packet, or 0 if the query is invalid
 // or buffer is too small.
 inline size_t process_dns_query(uint8_t* buf, size_t len, size_t max_len) {
-    if (len < 12) return 0;
+    if (len < 12 || len > max_len) return 0; // > max_len: a recvfrom() of -1 cast to size_t
     if ((buf[2] & 0x80) != 0) return 0; // Not a query
 
     buf[2] |= 0x80;               // QR: this is a response

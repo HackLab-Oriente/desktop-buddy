@@ -126,6 +126,7 @@ hacerlo — y dejar constancia de que fue una decisión, no un olvido.
 ```
 config.changed   payload: nombres de sección, separados por coma → "wifi,brain"
 config.setup     payload: el SSID del AP de aprovisionamiento    → "buddy-a3f2"
+config.closed    sin payload: el portal se cerró y el AP está apagado
 ```
 
 **El payload de `config.changed` son nombres de sección, nunca valores, y esto
@@ -143,10 +144,10 @@ Qué necesita reinicio y qué no, para que la UI pueda decirlo con honestidad:
 | `wifi` | reconecta — disruptivo, pero sin reiniciar |
 | `device.name` | al siguiente arranque (afecta al SSID del AP y a mDNS) |
 
-**Estos eventos no están en [`event-registry.md`](event-registry.md) todavía, a
-propósito.** El registro se queja explícitamente de los eventos «documentados
+**`config.changed` no está entre los eventos vivos de
+[`event-registry.md`](event-registry.md) todavía, a propósito.** El registro se queja explícitamente de los eventos «documentados
 pero no implementados» porque le cuestan una tarde a alguien; entran ahí en el
-PR que los implemente. Y `config.*` es espacio del equipo de Web, así que los
+PR que los implemente, como ya pasó con `config.setup` y `config.closed`. Y `config.*` es espacio del equipo de Web, así que los
 nombres finales los firma Juan Esteban.
 
 ## Precedencia: Kconfig sigue existiendo
@@ -197,6 +198,10 @@ sin instalar nada, pero la HTML y el secuestro de DNS los escribimos
 nosotros). Para un taller donde la gente se lleva el buddy a casa, **no
 instalar una app vale mucho** — y si el AP va con WPA2, las credenciales no
 viajan en claro por el aire aunque el portal sea HTTP.
+
+**Mantener el dedo 10 s en el pad cierra el portal**: se apaga el AP y vuelve la
+cara. Si hay una red guardada, el buddy la reintenta; si no hay ninguna, el WiFi
+queda apagado hasta el próximo arranque.
 
 El portal cautivo se abre solo si el DNS responde a todo con la IP del
 dispositivo: iOS sondea `captive.apple.com` y saca la hoja de login, Android

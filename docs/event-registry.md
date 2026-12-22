@@ -26,8 +26,9 @@ publicación y suscripción: [event-registry.html](event-registry.html).
   página sin tocar el firmware — es la forma más concreta que tiene «el
   comportamiento es datos». Y por eso las columnas de suscriptores de abajo
   están incompletas por diseño: cuentan el firmware, no los packs.
-- Lo que un reflejo **no** puede publicar: `system.*`, `config.*`, `boot.*` y
-  `pack.*`. Son de firmware y de la web, y la regla la aplica el código.
+- Lo que un reflejo **no** puede publicar: `system.*`, `config.*`, `boot.*`,
+  `pack.*` y `touch.hold`. Son de firmware y de la web, salvo `touch.hold`, que
+  cierra el portal. La regla la aplica el código.
 - `bus().subscribe(pattern, fn)` donde `pattern` es un nombre exacto, un
   comodín de prefijo (`touch.*`) o `*` para todo.
 - `Event` es `{ std::string name; std::string payload; }` —
@@ -60,7 +61,8 @@ publicación y suscripción: [event-registry.html](event-registry.html).
 |---|---|---|---|
 | `touch.down` | `"pad0"` | [touch_sense.cpp](../firmware/components/senses/touch_sense.cpp) | el dedo hace contacto |
 | `touch.poke` | `"pad0"` | touch_sense | soltado en **< 400 ms** |
-| `touch.pet` | `"pad0"` | touch_sense | soltado en **≥ 400 ms** |
+| `touch.pet` | `"pad0"` | touch_sense | soltado en **≥ 400 ms**, sin tope: también después de un `touch.hold` |
+| `touch.hold` | `"pad0"` | touch_sense | el dedo lleva **10 s** puesto y sigue ahí. Una vez por contacto, y al soltar llega `touch.pet`. Con el portal abierto, lo cierra; por eso un reflejo puede escucharlo pero no publicarlo |
 | `nfc.tag` | UID hex, 8 o 14 dígitos | rc522 | tarjeta presentada. **Distingue tarjetas, no autentica a nadie**: un UID se clona con cualquier móvil |
 | `nfc.text` | texto NDEF decodificado (máx. 128) | rc522 | **solo si** la tarjeta lleva contenido legible y en UTF-8; una etiqueta en UTF-16 cuenta como sin contenido |
 | `nfc.gone` | — | rc522 | la tarjeta salió del campo |
@@ -135,6 +137,7 @@ reflejo diría las cosas dos veces.
 | `boot.ready` | — | main | arranque terminado; la cara sale del splash con glitch |
 | `system.reload` | — | web UI | recargar la VM Berry (recarga en caliente) |
 | `config.setup` | SSID del AP (`"buddy-a3f2"`) | web UI | el buddy entró en modo aprovisionamiento; la cara puede enseñar el QR |
+| `config.closed` | — | web UI | el portal se cerró con `touch.hold` y el AP ya está apagado; la cara quita el QR. No sale al guardar credenciales, porque eso reinicia |
 
 ## Eventos propuestos
 
@@ -180,7 +183,7 @@ responsable de ese equipo.
 | `pack.*` | Firmware | **ninguno vivo**; 1 propuesto (`pack.changed`) |
 | `face.*`, `led.*` | Personalidad + Firmware | vivos |
 | `speech.*` | Firmware | `speech.say` vivo |
-| `config.*` | Web UI | **ninguno vivo**; 2 propuestos en [config-api.md](config-api.md) |
+| `config.*` | Web UI | `config.setup` y `config.closed` vivos; `config.changed` propuesto en [config-api.md](config-api.md) |
 | `time.*` | Firmware | `time.synced` vivo. Hoy lo publica `webui.cpp`, que es donde vive el SNTP; se muda con el componente `net` |
 | `brain.*`, `boot.*`, `system.*`, `timer.*`, `storage.*` | Firmware y arquitectura | `brain.*`, `boot.*`, `system.*` vivos; `timer.*` y `storage.*` solo propuestos |
 

@@ -4,12 +4,15 @@
 #include "urldecode.h"
 #include "dns_parser.h"
 
+#include <atomic>
+#include <cerrno>
 #include <cstdio>
 #include <cstring>
 #include <ctype.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <ctime>
+#include <mutex>
 
 #include "esp_event.h"
 #include "esp_http_server.h"
@@ -32,7 +35,15 @@ namespace {
 
 EventGroupHandle_t s_wifi_events;
 constexpr int kConnected = BIT0;
-bool s_ap_mode = false;
+std::atomic<bool> s_ap_mode{false};   // read by httpd, wifi events and the portal task
+std::atomic<bool> s_close_asked{false};
+bool s_has_creds = false;             // written once, before the portal task exists
+
+// Held by whichever of the two ways out of the portal is running. POST /setup
+// takes it and never lets go, because it ends in a restart: closing the AP
+// under it would make its esp_wifi_set_config fail and lose the credentials
+// the owner was just told were saved.
+std::mutex s_portal_mu;
 
 void wifi_handler(void*, esp_event_base_t base, int32_t id, void* data) {
   if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
@@ -140,6 +151,12 @@ esp_err_t post_setup(httpd_req_t* req) {
   memcpy(cfg.sta.ssid, payload.ssid, ssid_len);
   strlcpy(reinterpret_cast<char*>(cfg.sta.password), payload.pass, sizeof(cfg.sta.password));
   
+  s_portal_mu.lock();   // not released: the only way on from here is esp_restart()
+  if (!s_ap_mode) {
+    s_portal_mu.unlock();
+    return httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "Provisioning only allowed in AP mode");
+  }
+
   const char* resp = "<!doctype html><meta charset='utf-8'><title>Guardado</title><body style='font-family:sans-serif;text-align:center;margin-top:2em'><h2>Credenciales guardadas.</h2><p>Buddy se reiniciar&aacute; y se conectar&aacute; a la red.</p></body>";
   httpd_resp_send(req, resp, HTTPD_RESP_USE_STRLEN);
   
@@ -163,10 +180,32 @@ esp_err_t get_captive_portal(httpd_req_t* req) {
   return httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "Not Found");
 }
 
+// True when the request came in over the provisioning AP, and when that cannot
+// be told. s_ap_mode alone is not enough now that the portal closes without a
+// reboot: a POST /reflex sent over the AP and still queued behind a slow
+// request would be served after the flag cleared, and a reflex persists.
+bool from_portal(httpd_req_t* req) {
+  if (s_ap_mode) return true;
+  struct sockaddr_storage local = {};
+  socklen_t len = sizeof(local);
+  if (getsockname(httpd_req_to_sockfd(req), reinterpret_cast<struct sockaddr*>(&local), &len) != 0)
+    return true;
+  uint32_t v4 = 0;   // network order
+  if (local.ss_family == AF_INET) {
+    v4 = reinterpret_cast<const struct sockaddr_in*>(&local)->sin_addr.s_addr;
+  } else {
+    // httpd listens on a dual-stack socket, so IPv4 arrives as ::ffff:a.b.c.d
+    const auto* a = reinterpret_cast<const uint8_t*>(
+        &reinterpret_cast<const struct sockaddr_in6*>(&local)->sin6_addr);
+    memcpy(&v4, a + 12, sizeof v4);
+  }
+  return v4 == htonl(0xC0A80401);   // 192.168.4.1, the AP's own address
+}
+
 esp_err_t get_reflex(httpd_req_t* req) {
   // The reflex editor is for the owner on the home LAN; the provisioning AP
   // is for whoever scanned the QR, and those are not the same person.
-  if (s_ap_mode) return httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "Not in provisioning mode");
+  if (from_portal(req)) return httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "Not in provisioning mode");
 
   // ESP-IDF's default response type is text/html, so a reflex containing a
   // <script> tag executes in the browser of whoever opens this URL.
@@ -196,7 +235,7 @@ bool content_type_ok(httpd_req_t* req) {
 }
 
 esp_err_t post_reflex(httpd_req_t* req) {
-  if (s_ap_mode) return httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "Not in provisioning mode");
+  if (from_portal(req)) return httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "Not in provisioning mode");
 
   if (!content_type_ok(req))
     return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "send content-type: application/json");
@@ -260,12 +299,38 @@ constexpr Route kRoutes[] = {
     {"/*", HTTP_GET, get_captive_portal}, 
 };
 
-static void dns_server_task(void*) {
+// Takes the AP down and goes back to being a creature. With saved credentials
+// the station keeps retrying (wifi_handler reconnects on every drop); without
+// them the radio stays off until the next boot. Returns false if the portal is
+// still open, in which case the QR must stay up too.
+bool close_portal() {
+  std::unique_lock<std::mutex> lock(s_portal_mu, std::try_to_lock);
+  if (!lock.owns_lock()) return false;   // credentials are being saved
+
+  // Never ESP_ERROR_CHECK here: a gesture must not be able to reboot the buddy.
+  esp_err_t err = esp_wifi_stop();
+  if (err != ESP_OK) {
+    ESP_LOGE(TAG, "portal still open: %s", esp_err_to_name(err));
+    return false;
+  }
+  // Only after the AP is gone. Requests it already delivered are still queued
+  // in httpd; from_portal() is what keeps those away from /reflex.
+  s_ap_mode = false;
+  mdns_free();
+
+  err = esp_wifi_set_mode(WIFI_MODE_STA);
+  if (err == ESP_OK && s_has_creds) err = esp_wifi_start();
+  if (err != ESP_OK) ESP_LOGE(TAG, "no station: %s", esp_err_to_name(err));
+  ESP_LOGI(TAG, "portal closed, %s", s_has_creds ? "retrying wifi" : "no network saved");
+  bus().publish("config.closed");
+  return true;
+}
+
+int open_dns_socket() {
   int sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_IP);
   if (sock < 0) {
     ESP_LOGE(TAG, "DNS socket failed");
-    vTaskDelete(nullptr);
-    return;
+    return -1;
   }
   struct sockaddr_in server_addr = {};
   server_addr.sin_family = AF_INET;
@@ -274,21 +339,48 @@ static void dns_server_task(void*) {
   if (bind(sock, (struct sockaddr*)&server_addr, sizeof(server_addr)) < 0) {
     ESP_LOGE(TAG, "DNS bind failed");
     close(sock);
-    vTaskDelete(nullptr);
-    return;
+    return -1;
   }
+  // So the loop below gets to look at s_close_asked with no client around.
+  struct timeval timeout = {};
+  timeout.tv_usec = 250 * 1000;
+  if (setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) < 0) {
+    ESP_LOGE(TAG, "DNS timeout failed");
+    close(sock);
+    return -1;
+  }
+  return sock;
+}
 
+// Captive DNS, and the one place the portal is closed from: stopping wifi
+// blocks, so it cannot happen in a bus handler. Without DNS the portal still
+// works by address, so the task stays alive to be able to close it.
+void portal_task(void*) {
+  const int sock = open_dns_socket();
   char buf[512];
-  while (true) {
+  for (;;) {
+    if (s_close_asked.exchange(false) && close_portal()) break;
+    if (sock < 0) {
+      vTaskDelay(pdMS_TO_TICKS(250));
+      continue;
+    }
     struct sockaddr_in client_addr;
     socklen_t client_len = sizeof(client_addr);
-    int len = recvfrom(sock, buf, sizeof(buf), 0, (struct sockaddr*)&client_addr, &client_len);
-    
+    const int len = recvfrom(sock, buf, sizeof(buf), 0, (struct sockaddr*)&client_addr, &client_len);
+    if (len < 0) {
+      // A timeout already waited. Anything else returns at once, and at this
+      // priority a persistent error would starve the face.
+      if (errno != EAGAIN && errno != EWOULDBLOCK) vTaskDelay(pdMS_TO_TICKS(100));
+      continue;
+    }
+
     size_t new_len = buddy::process_dns_query(reinterpret_cast<uint8_t*>(buf), len, sizeof(buf));
     if (new_len == 0) continue;
 
     sendto(sock, buf, new_len, 0, (struct sockaddr*)&client_addr, client_len);
   }
+  if (sock >= 0) close(sock);
+  vTaskDelete(nullptr);
 }
 
 }  // namespace
@@ -310,9 +402,9 @@ bool wifi_start(const char* ssid, const char* pass) {
   wifi_config_t nvs_cfg = {};
   esp_wifi_get_config(WIFI_IF_STA, &nvs_cfg);
   
-  bool has_creds = nvs_cfg.sta.ssid[0] || (ssid && ssid[0]);
+  s_has_creds = nvs_cfg.sta.ssid[0] || (ssid && ssid[0]);
 
-  if (has_creds) {
+  if (s_has_creds) {
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     if (!nvs_cfg.sta.ssid[0] && ssid && ssid[0]) {
       wifi_config_t cfg = {};
@@ -346,7 +438,7 @@ bool wifi_start(const char* ssid, const char* pass) {
 
   s_ap_mode = true;
   // If it was started, stop it before changing mode
-  if (has_creds) {
+  if (s_has_creds) {
     ESP_ERROR_CHECK(esp_wifi_stop());
   }
   ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_AP));
@@ -376,9 +468,15 @@ bool wifi_start(const char* ssid, const char* pass) {
   mdns_hostname_set("config");
   mdns_instance_name_set("Buddy Zero");
   
-  xTaskCreate(dns_server_task, "dns_server", 4096, nullptr, 5, nullptr);
-  
+  // Before anything that can close the portal: config.closed overtaking
+  // config.setup would leave the QR of a dead AP on screen for good.
   bus().publish("config.setup", ssid_ap);
+
+  bus().subscribe("touch.hold", [](const Event&) {
+    if (s_ap_mode) s_close_asked = true;
+  });
+  if (xTaskCreate(portal_task, "portal", 4096, nullptr, 5, nullptr) != pdPASS)
+    ESP_LOGE(TAG, "no memory for the portal task — no captive DNS, no closing");
   
   return false;
 }

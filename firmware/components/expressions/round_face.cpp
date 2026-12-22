@@ -688,11 +688,11 @@ void face_start() {
     s_dirty = true;
   });
 
-  bus().subscribe("touch.hold10s", [](const Event&) {
-    if (s_ap_mode) {
-      s_ap_mode = false;
-      s_dirty = true;
-    }
+  // The QR leaves when the AP is really down, not when someone asks for it:
+  // hiding it on the gesture left an open network with nothing on screen.
+  bus().subscribe("config.closed", [](const Event&) {
+    s_ap_mode = false;
+    s_dirty = true;
   });
 
   // First frame is pure noise, so the backlight can come straight up: the
