@@ -10,8 +10,20 @@
 
 namespace buddy {
 
-// Blocks until connected (or 15 s timeout). Returns true when online.
+// Starts WiFi and the task that looks after it for good: it retries a saved
+// network forever, and opens the provisioning portal only when there is none,
+// when wifi_portal_open() asks, or when the network typed into the portal
+// never connected. The rules are in net_policy.h.
+//
+// Blocks up to 15 s for an address, plus 10 s for the clock. True when online.
+// False is not final: the network may still arrive, so ask wifi_online().
 bool wifi_start(const char* ssid, const char* pass);
+
+// Has an address right now. Safe from any task.
+bool wifi_online();
+
+// Asks for the portal. Returns at once, and is safe before wifi_start.
+void wifi_portal_open();
 
 // GET  /        → editor page for /flash/reflexes/main.be
 // GET  /reflex  → that file, as text/plain
@@ -19,8 +31,11 @@ bool wifi_start(const char* ssid, const char* pass);
 //                 Requires content-type: application/json — text/plain is on
 //                 the CORS safelist and would let any page write here.
 //
-// Started whether or not the join succeeded: the provisioning portal exists
-// for the case where it did not.
+// GET, POST /setup and the captive-portal probes answer only while the portal
+// is open.
+//
+// Started whether or not the join succeeded: the portal can open later.
+// Needs wifi_start first, which is what brings the TCP/IP stack up.
 bool webui_start();
 
 }  // namespace buddy

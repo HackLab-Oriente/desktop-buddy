@@ -524,7 +524,21 @@ void face_task(void*) {
   int64_t next_blink = 2000, next_saccade = 1500;
   for (;;) {
     const int64_t now = esp_log_timestamp();
-    
+
+    if (now < s_say_until) {
+      if (s_say_dirty) {
+        std::lock_guard<std::mutex> lock(s_say_mu);
+        s_say_dirty = false;
+        draw_text(s_say_text);
+      }
+      was_saying = true;
+      vTaskDelay(pdMS_TO_TICKS(40));
+      continue;
+    }
+    if (was_saying) { was_saying = false; s_dirty = true; }
+
+    // After speech, not before it: the portal can now open on a living buddy,
+    // and the QR stands in for the eyes, not for the whole creature.
     if (s_ap_mode) {
       if (s_dirty) {
         s_dirty = false;
@@ -543,18 +557,6 @@ void face_task(void*) {
       vTaskDelay(pdMS_TO_TICKS(100));
       continue;
     }
-
-    if (now < s_say_until) {
-      if (s_say_dirty) {
-        std::lock_guard<std::mutex> lock(s_say_mu);
-        s_say_dirty = false;
-        draw_text(s_say_text);
-      }
-      was_saying = true;
-      vTaskDelay(pdMS_TO_TICKS(40));
-      continue;
-    }
-    if (was_saying) { was_saying = false; s_dirty = true; }
 
     const bool looking = now < s_look_until;
     if (looking) {

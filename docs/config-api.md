@@ -177,7 +177,7 @@ Con eso, cada transporte es fino:
 
 | puerta | cuándo | tamaño |
 |---|---|---|
-| **Portal SoftAP** | primer arranque, o la red de casa ya no existe | la que hay que construir |
+| **Portal SoftAP** | no hay red guardada, alguien mantiene BOOT 3 s, o la red puesta en el portal nunca conectó | `webui` (falta pasarla por el núcleo) |
 | **Web UI normal** | ya está en la red | el `webui` que ya existe |
 
 Que el núcleo esté separado no se justifica por tener muchas puertas: se
@@ -201,7 +201,23 @@ viajan en claro por el aire aunque el portal sea HTTP.
 
 **Mantener el dedo 10 s en el pad cierra el portal**: se apaga el AP y vuelve la
 cara. Si hay una red guardada, el buddy la reintenta; si no hay ninguna, el WiFi
-queda apagado hasta el próximo arranque.
+queda apagado hasta que alguien mantenga BOOT 3 s o lo reinicie.
+
+**Cuándo se abre y cuándo se cierra** ([#90](https://github.com/HackLab-Oriente/desktop-buddy/issues/90)).
+Inaccesible no es lo mismo que «ya no existe»: un router lento o apagado no abre
+el portal, y el buddy sigue vivo mientras reintenta la red en segundo plano.
+
+| situación | qué hace el buddy |
+|---|---|
+| no hay red guardada | abre el portal al arrancar |
+| la red guardada no responde | reintenta sin límite y sin QR |
+| la red se puso en el portal y nunca conectó (casi siempre, una clave mal escrita) | a los 30 s vuelve a abrir el portal, una vez por arranque |
+| BOOT mantenido 3 s | abre el portal, aunque esté conectado. Es la salida para un buddy que cambia de casa |
+| BOOT mantenido 10 s | reset de fábrica: borra la partición NVS entera |
+| 10 min sin nadie unido al AP, o 30 min en total | cierra el portal y vuelve a la red guardada |
+
+Una clave mal puesta por `menuconfig` no abre el portal sola: para el firmware es
+igual que un router apagado. Ahí hay que usar BOOT.
 
 El portal cautivo se abre solo si el DNS responde a todo con la IP del
 dispositivo: iOS sondea `captive.apple.com` y saca la hoja de login, Android
