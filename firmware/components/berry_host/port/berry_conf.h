@@ -19,6 +19,7 @@
  *   BE_USE_SHARED_LIB         0  dead on xtensa, and it warns on every build
  *   BE_STACK_TOTAL_MAX     2000  20000 is ~234 KB on Xtensa; Tasmota runs 2000
  *   BE_MAX_PARSER_DEPTH      12  25 overflows our tasks
+ *   BE_VM_OBSERVABILITY_SAMPLING  13  slow native calls went minutes unchecked
  *
  * The prelude uses none of what is turned off. Re-running coc is mandatory
  * after any change here or a new submodule commit — see ../CMakeLists.txt.
@@ -114,7 +115,7 @@
  * The value is a power of 2.
  * Default: 20 - which translates to 2^20 or ~1 million instructions
  **/
-#define BE_VM_OBSERVABILITY_SAMPLING    20
+#define BE_VM_OBSERVABILITY_SAMPLING    13
 
 /* Macro: BE_STACK_TOTAL_MAX
  * Set the maximum total stack size.
@@ -199,7 +200,8 @@
 
 /* Macro: BE_MAX_PARSER_DEPTH
  * Hard limit on parser recursion depth (nested expressions and blocks).
- * packs/zero needs at most 8.
+ * packs/zero needs at most 8. It does NOT count nested def, class, while or
+ * for, and 12 lambdas do not fit in our stack: vm_guard.cpp covers those.
  **/
 #define BE_MAX_PARSER_DEPTH             12
 

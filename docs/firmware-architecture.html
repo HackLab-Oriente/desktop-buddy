@@ -280,7 +280,7 @@
             <thead><tr><th>Tarea</th><th class="m">Núcleo</th><th class="m">Stack</th><th class="m">Prio</th><th class="m">Periodo</th><th>Por qué existe</th></tr></thead>
             <tbody>
               <tr><td class="name">main</td><td><span class="pill p0">0</span></td><td class="m">8192</td><td class="m">1</td><td class="m">una vez</td><td>levanta cada subsistema y termina</td></tr>
-              <tr><td class="name">bus</td><td><span class="pill p0">0</span></td><td class="m">6144</td><td class="m">5</td><td class="m">10 ms ocioso</td><td>drena la cola; todos los handlers corren aquí</td></tr>
+              <tr><td class="name">bus</td><td><span class="pill p0">0</span></td><td class="m">8192</td><td class="m">5</td><td class="m">10 ms ocioso</td><td>drena la cola; todos los handlers corren aquí</td></tr>
               <tr><td class="name">brain</td><td><span class="pill p0">0</span></td><td class="m">10240</td><td class="m">4</td><td class="m">bloqueante</td><td>TLS + HTTP a Claude; stack profundo para mbedTLS</td></tr>
               <tr><td class="name">face</td><td><span class="pill p1">1</span></td><td class="m">6144</td><td class="m">4</td><td class="m">40 ms</td><td>parpadeo, sacada, render, push del frame</td></tr>
               <tr><td class="name">ring</td><td><span class="pill p1">1</span></td><td class="m">3072</td><td class="m">3</td><td class="m">40 ms</td><td>animación de respiración / cometa en el WS2812</td></tr>

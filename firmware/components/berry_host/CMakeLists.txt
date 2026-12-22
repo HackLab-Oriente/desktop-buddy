@@ -18,7 +18,7 @@ if(EXISTS ${BERRY_DIR}/generate/be_const_strtab.h)
   # standalone REPL's main() — excluded.
   list(APPEND BERRY_SRC ${BERRY_DIR}/default/be_modtab.c ${BERRY_DIR}/default/be_port.c)
   idf_component_register(
-    SRCS "berry_host.cpp" ${BERRY_SRC}
+    SRCS "berry_host.cpp" "port/vm_guard.cpp" ${BERRY_SRC}
     INCLUDE_DIRS "include" "port" "berry/src" "berry/default" "berry/generate"
     REQUIRES bus
     PRIV_REQUIRES esp_timer
@@ -28,6 +28,9 @@ if(EXISTS ${BERRY_DIR}/generate/be_const_strtab.h)
   # they also covered berry_host.cpp, which quietly lost the house -Werror.
   set_source_files_properties(${BERRY_SRC} PROPERTIES COMPILE_OPTIONS
     "-Wno-unused-parameter;-fno-strict-aliasing;-Wno-error")
+  # vm_guard.cpp checks the stack on entry to every function in these two.
+  set_property(SOURCE ${BERRY_DIR}/src/be_parser.c ${BERRY_DIR}/src/be_jsonlib.c
+    APPEND PROPERTY COMPILE_OPTIONS "-finstrument-functions")
 else()
   if(EXISTS ${BERRY_DIR}/src)
     message(WARNING "berry submodule present but not generated — run the coc "
