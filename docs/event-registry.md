@@ -66,7 +66,7 @@ publicación y suscripción: [event-registry.html](event-registry.html).
 | `nfc.tag` | UID hex, 8 o 14 dígitos | rc522 | tarjeta presentada. **Distingue tarjetas, no autentica a nadie**: un UID se clona con cualquier móvil |
 | `nfc.text` | texto NDEF decodificado (máx. 128) | rc522 | **solo si** la tarjeta lleva contenido legible y en UTF-8; una etiqueta en UTF-16 cuenta como sin contenido |
 | `nfc.gone` | — | rc522 | la tarjeta salió del campo |
-| `time.synced` | — | wifi/SNTP | reloj puesto en hora tras conectar |
+| `time.synced` | — | wifi/SNTP | reloj puesto en hora por primera vez. Una vez por arranque, y puede llegar mucho después de `boot.ready` si el WiFi tarda |
 
 Tres garantías de los eventos `nfc.*` que conviene tener por escrito, porque no
 se pueden adivinar leyendo el código:
@@ -136,8 +136,8 @@ reflejo diría las cosas dos veces.
 | `boot.status` | texto corto de estado | main | cada paso del arranque; mueve la línea del splash |
 | `boot.ready` | — | main | arranque terminado; la cara sale del splash con glitch |
 | `system.reload` | — | web UI | recargar la VM Berry (recarga en caliente) |
-| `config.setup` | SSID del AP (`"buddy-a3f2"`) | web UI | el buddy entró en modo aprovisionamiento; la cara puede enseñar el QR |
-| `config.closed` | — | web UI | el portal se cerró con `touch.hold` y el AP ya está apagado; la cara quita el QR. No sale al guardar credenciales, porque eso reinicia |
+| `config.setup` | SSID del AP (`"buddy-a3f2"`) | web UI | se abrió el portal, al arrancar o después; la cara enseña el QR. Cuándo se abre: [config-api.md](config-api.md) |
+| `config.closed` | — | web UI | el portal se cerró, con `touch.hold` o por tiempo, y el AP ya está apagado; la cara quita el QR. No sale al guardar credenciales, porque eso reinicia |
 
 ## Eventos propuestos
 

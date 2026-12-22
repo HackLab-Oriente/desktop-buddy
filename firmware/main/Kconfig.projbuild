@@ -4,7 +4,9 @@ config BUDDY_WIFI_SSID
     string "WiFi SSID"
     default ""
     help
-      Leave empty for offline mode (reflexes still run; no brain, no web UI).
+      The factory default, never written to flash: a network saved from
+      the portal wins over it.
+      Leave empty and the buddy opens its provisioning portal on boot.
 
 config BUDDY_WIFI_PASS
     string "WiFi password"

@@ -49,7 +49,13 @@ después del init del panel — el arranque se lee como oscuro → estática →
 El logo del HackLab «sintoniza» como una tele estropeada (~1,6 s) y la línea
 de estado la publican los pasos reales de `app_main` vía `boot.status`.
 `boot.ready` hace glitch del splash a la cara. En un arranque típico la línea
-se queda ~4 s en "connecting wifi": ese es el cuello de botella honesto.
+se queda ~4 s en "connecting wifi": ese es el cuello de botella honesto. Si la
+red no responde, espera 15 s y la criatura despierta igual; el WiFi se sigue
+reintentando por detrás.
+
+**El botón BOOT**: mantenerlo 3 s abre el portal WiFi (aparece el QR: ya se puede
+soltar) y 10 s borra toda la configuración. El detalle está en
+[docs/config-api.md](../docs/config-api.md).
 
 ## Setup
 

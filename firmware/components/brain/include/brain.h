@@ -37,6 +37,9 @@ struct BrainConfig {
   std::string api_key;        // PoC: from Kconfig. v1: NVS via web UI.
   std::string model;          // e.g. "claude-haiku-4-5"
   std::string system_prompt;  // the personality (from the pack, eventually)
+  // Asked on every question, so a network that arrives after boot is a brain
+  // that arrives after boot. Null means "assume there is one".
+  bool (*online)() = nullptr;
 };
 
 // Named for the contract, not the backend — like face_start(), which hides

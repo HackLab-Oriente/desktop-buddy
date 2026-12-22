@@ -19,6 +19,7 @@
 //   4. Reflexes before senses. Start touch first and the first pet does
 //      nothing — the failure a workshop attendee cannot diagnose.
 #include "berry_host.h"
+#include "boot_button.h"
 #include "brain.h"
 #include "bus.h"
 #include "expressions.h"
@@ -59,6 +60,34 @@ void mount_flash() {
              esp_err_to_name(err));
 }
 
+void boot_button_task(void *) {
+  gpio_config_t io_conf = {};
+  io_conf.pin_bit_mask = (1ULL << GPIO_NUM_0);
+  io_conf.mode = GPIO_MODE_INPUT;
+  io_conf.pull_up_en = GPIO_PULLUP_ENABLE;
+  gpio_config(&io_conf);
+
+  constexpr int kPollMs = 100;
+  buddy::BootButton button;
+  for (;;) {
+    switch (button.update(gpio_get_level(GPIO_NUM_0) == 0, kPollMs)) {
+    case buddy::BootButton::Action::kPortal:
+      ESP_LOGI(TAG, "BOOT held 3 s: opening the wifi portal");
+      buddy::wifi_portal_open();
+      break;
+    case buddy::BootButton::Action::kFactoryReset:
+      ESP_LOGW(TAG, "BOOT held 10 s: erasing NVS and restarting");
+      if (nvs_flash_erase() == ESP_OK)
+        esp_restart();
+      ESP_LOGE(TAG, "Failed to erase NVS");
+      break;
+    case buddy::BootButton::Action::kNone:
+      break;
+    }
+    vTaskDelay(pdMS_TO_TICKS(kPollMs));
+  }
+}
+
 } // namespace
 
 extern "C" void app_main() {
@@ -76,35 +105,7 @@ extern "C" void app_main() {
   if (nvs != ESP_OK)
     ESP_LOGE(TAG, "no nvs (%s) — wifi will not start", esp_err_to_name(nvs));
 
-  xTaskCreate(
-      [](void *) {
-        gpio_config_t io_conf = {};
-        io_conf.pin_bit_mask = (1ULL << GPIO_NUM_0);
-        io_conf.mode = GPIO_MODE_INPUT;
-        io_conf.pull_up_en = GPIO_PULLUP_ENABLE;
-        gpio_config(&io_conf);
-
-        int hold_time = 0;
-        while (true) {
-          if (gpio_get_level(GPIO_NUM_0) == 0) {
-            hold_time += 100;
-            if (hold_time >= 10000) {
-              ESP_LOGW(TAG, "BOOT button held for 10 seconds. Erasing NVS and "
-                            "restarting...");
-              if (nvs_flash_erase() == ESP_OK) {
-                esp_restart();
-              } else {
-                ESP_LOGE(TAG, "Failed to erase NVS");
-                hold_time = 0;
-              }
-            }
-          } else {
-            hold_time = 0;
-          }
-          vTaskDelay(pdMS_TO_TICKS(100));
-        }
-      },
-      "factory_reset", 2048, nullptr, 5, nullptr);
+  xTaskCreatePinnedToCore(boot_button_task, "boot_button", 3072, nullptr, 5, nullptr, 0);
 
   buddy::bus_start();
 
@@ -238,31 +239,29 @@ extern "C" void app_main() {
   // Up to 25 s: 15 waiting for the association, then 10 more for SNTP. That
   // second one is the common case on guest wifi, where UDP/123 is blocked.
   buddy::bus().publish("boot.status", "conectando wifi");
-  const bool online =
-      buddy::wifi_start(CONFIG_BUDDY_WIFI_SSID, CONFIG_BUDDY_WIFI_PASS);
-
-  // Outside the branch on purpose: the provisioning portal is FOR the buddy
-  // that could not join, so putting its door behind "did we join" made it
-  // unreachable exactly when it is needed.
-  buddy::webui_start();
-
-  if (online) {
-    buddy::bus().publish("boot.status", "waking brain");
-    buddy::brain_start({
-        .api_key = CONFIG_BUDDY_ANTHROPIC_API_KEY,
-        .model = "claude-haiku-4-5",
-        .system_prompt =
-            "You are Buddy Zero, a tiny cheerful desktop robot made of spare "
-            "parts on a breadboard. You are curious, easily delighted, and a "
-            "little dramatic. Keep utterances under 20 words.",
-    });
-  } else {
-    buddy::bus().publish("boot.status", "offline");
-    // Still start it: with no network it answers every ask with brain.error
-    // "no_key"/"offline" instead of swallowing them, so a pack can tell
-    // "thinking" from "there is no brain".
-    buddy::brain_start({.api_key = "", .model = "", .system_prompt = ""});
+  // Without NVS esp_wifi_init fails, and without wifi_start there is no TCP/IP
+  // stack for the web server to stand on.
+  bool online = false;
+  if (nvs == ESP_OK) {
+    online = buddy::wifi_start(CONFIG_BUDDY_WIFI_SSID, CONFIG_BUDDY_WIFI_PASS);
+    // Outside "did we join" on purpose: the provisioning portal is FOR the
+    // buddy that could not, and it can open long after boot.
+    buddy::webui_start();
   }
+
+  // Same for the brain. It used to get an empty key when the join was slow, so
+  // the buddy stayed brainless after the network came back. Offline, it answers
+  // every ask with brain.error "offline" instead of swallowing it.
+  buddy::bus().publish("boot.status", online ? "waking brain" : "offline");
+  buddy::brain_start({
+      .api_key = CONFIG_BUDDY_ANTHROPIC_API_KEY,
+      .model = "claude-haiku-4-5",
+      .system_prompt =
+          "You are Buddy Zero, a tiny cheerful desktop robot made of spare "
+          "parts on a breadboard. You are curious, easily delighted, and a "
+          "little dramatic. Keep utterances under 20 words.",
+      .online = buddy::wifi_online,
+  });
 
   buddy::bus().publish("face.emotion", "neutral");
   // No led.mood here: face.emotion "neutral" makes the ring adopt the neutral

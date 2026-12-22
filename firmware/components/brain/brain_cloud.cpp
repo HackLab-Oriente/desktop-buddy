@@ -230,6 +230,10 @@ bool brain_start(const BrainConfig& cfg) {
     return false;
   }
   bus().subscribe("brain.ask", [](const Event& ev) {
+    if (s_cfg.online && !s_cfg.online()) {
+      bus().publish("brain.error", brain_error::kOffline);
+      return;
+    }
     char* copy = strdup(ev.payload.c_str());
     if (!copy) return;
     if (xQueueSend(s_asks, &copy, 0) != pdTRUE) {
