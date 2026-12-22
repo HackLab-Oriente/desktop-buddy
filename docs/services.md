@@ -1,8 +1,9 @@
 # Servicios de terceros: qué necesitamos y recomendaciones
 
 Precios verificados el 2026-07-13. El contrato de Brain mantiene todo esto
-intercambiable — son valores por defecto, no compromisos. Todas las claves
-viven en la NVS del dispositivo, se meten por la web UI y nunca van en packs.
+intercambiable — son valores por defecto, no compromisos. Las claves
+nunca van en packs. En v1 vivirán en la NVS y se pondrán desde la web UI ([#5](https://github.com/HackLab-Oriente/desktop-buddy/issues/5));
+**hoy la clave de Anthropic se compila en el firmware**, así que el binario la contiene.
 
 ## Servicios que necesita el buddy
 
@@ -188,8 +189,8 @@ por web solo paga la parte del LLM.
   llega el texto, y el TTS pueda empezar con la primera frase — ahí se gana
   la latencia percibida.
 - **Prompt caching:** mantén el system prompt de personalidad estable byte a
-  byte para que la caché de Anthropic recorte ~90% del coste de entrada en
-  interacciones repetidas.
+  byte. Hoy no ahorra nada, porque el prompt es demasiado corto (ver «LLM — el
+  Brain»); servirá cuando un pack pase del mínimo cacheable.
 - Todos los proveedores de aquí son TLS + token bearer sobre HTTPS/WebSocket
   — todo amigable para el ESP32; no hace falta baile OAuth en v1 (las
   integraciones OAuth-osas son exactamente para lo que existe el hub de v2).

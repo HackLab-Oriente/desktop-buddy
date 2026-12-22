@@ -59,6 +59,10 @@ la cara va a 12-25 fps en vez de 35 y el modelo local no cabe.
 git clone --recursive git@github.com:HackLab-Oriente/desktop-buddy.git
 cd desktop-buddy/firmware
 
+# Tablas de Berry: sin este paso compila igual, pero el buddy sale sin reflejos
+(cd components/berry_host/berry && mkdir -p generate &&
+  python3 tools/coc/coc -o generate src default -c ../port/berry_conf.h)
+
 idf.py set-target esp32s3
 idf.py menuconfig           # menú "Buddy Zero": WiFi, API key (opcional)
 idf.py build flash monitor

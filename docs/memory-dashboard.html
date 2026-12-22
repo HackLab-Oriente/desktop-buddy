@@ -93,8 +93,8 @@
   <span class="sub">ESP32-S3 &middot; N16R8 &middot; 16&nbsp;MB flash / 8&nbsp;MB PSRAM</span>
   <button id="theme">&#9680;</button>
 </header>
-<p class="lead">Instantánea de uso de flash y RAM del build actual, y qué otros parámetros de runtime vale la pena instrumentar en este proyecto.</p>
-<p class="sub">instantánea de build &middot; 2026-08-29 &middot; commit <code>74d4547</code></p>
+<p class="lead">Instantánea de uso de flash y RAM de un build de agosto de 2026, y qué otros parámetros de runtime vale la pena instrumentar en este proyecto.</p>
+<p class="sub">instantánea de build &middot; 2026-08-29 &middot; commit <code>74d4547</code> &middot; <b>los números no se han vuelto a medir desde entonces</b></p>
 
 <div class="kpis">
   <div class="kpi"><div class="l">Flash total usada</div><div class="v">69.2<small>%</small></div><div class="s">11,60&nbsp;MB / 16&nbsp;MB</div><div class="bar"><i style="width:69.2%"></i></div></div>
@@ -127,7 +127,7 @@
     <div class="bar"><div style="width:41%;background:var(--good-ink)"></div><div style="width:59%;background:var(--soft)"></div></div>
   </div>
   <p style="margin-top:14px">
-    <span class="pill pending">storage: vacío &middot; pack.json aún no se lee (#21)</span>
+    <span class="pill pending">storage: vacío en este build; hoy lleva el pack semilla, y pack.json se lee al arrancar</span>
     &nbsp;<span class="pill pending">model: reservado, sin integrar</span>
   </p>
 </div>
@@ -155,13 +155,13 @@
 <div class="grid">
   <div class="refcard"><div class="cat">Memoria</div><h4>Heap interno vs. PSRAM</h4><p>DMA y WiFi solo en RAM interna &mdash;nunca PSRAM.</p><div class="how">heap_caps_get_free_size(MALLOC_CAP_INTERNAL)</div></div>
   <div class="refcard"><div class="cat">Memoria</div><h4>Presupuesto TLS activo</h4><p>~50&nbsp;KB de RAM interna por conexión abierta.</p><div class="how">contar conexiones TLS vivas</div></div>
-  <div class="refcard"><div class="cat">Concurrencia</div><h4>Cola de brain.ask saturada</h4><p><code>brain_cloud.cpp:150</code> descarta en silencio si la cola (profundidad 4) está llena.</p><div class="how">contador propio en el drop</div></div>
+  <div class="refcard"><div class="cat">Concurrencia</div><h4>Cola de brain.ask saturada</h4><p>Con la cola llena (profundidad 4), <code>brain_cloud.cpp</code> descarta la pregunta y publica <code>brain.error "busy"</code>.</p><div class="how">contador propio en el drop</div></div>
   <div class="refcard"><div class="cat">Concurrencia</div><h4>Stack por tarea</h4><p>Tareas <code>bus</code> (8192&nbsp;B) y <code>brain</code> (10240&nbsp;B), ambas core&nbsp;0.</p><div class="how">uxTaskGetStackHighWaterMark()</div></div>
   <div class="refcard"><div class="cat">Rendimiento</div><h4>Balance core 0 / core 1</h4><p>Regla: audio en core&nbsp;1, red en core&nbsp;0.</p><div class="how">vTaskGetRunTimeStats()</div></div>
   <div class="refcard"><div class="cat">Rendimiento</div><h4>Tiempo de frame</h4><p>Medido en 30,4&nbsp;ms (32,9&nbsp;fps) con caché por estado.</p><div class="how">esp_timer_get_time() en render+blit</div></div>
-  <div class="refcard"><div class="cat">Almacenamiento</div><h4>Libre en NVS</h4><p>Partición de solo 24&nbsp;KB, sin uso hoy.</p><div class="how">nvs_get_stats()</div></div>
+  <div class="refcard"><div class="cat">Almacenamiento</div><h4>Libre en NVS</h4><p>Partición de solo 24&nbsp;KB. Hoy guarda la red WiFi del portal.</p><div class="how">nvs_get_stats()</div></div>
   <div class="refcard"><div class="cat">Almacenamiento</div><h4>Libre en storage (packs)</h4><p>4&nbsp;MB para caras, sonidos, reflejos.</p><div class="how">esp_littlefs_info("storage", ...)</div></div>
-  <div class="refcard"><div class="cat">Red</div><h4>RSSI y reconexiones</h4><p><code>boot.status</code> se queda ~4&nbsp;s en "connecting wifi" en un boot normal.</p><div class="how">esp_wifi_sta_get_ap_info()</div></div>
+  <div class="refcard"><div class="cat">Red</div><h4>RSSI y reconexiones</h4><p><code>boot.status</code> se queda ~4&nbsp;s en "conectando wifi" en un boot normal.</p><div class="how">esp_wifi_sta_get_ap_info()</div></div>
 </div>
 
 <h2>Cómo hacerlo en vivo</h2>

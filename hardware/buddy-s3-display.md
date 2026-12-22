@@ -30,6 +30,9 @@ de los pines.
 
 ```bash
 cd firmware
+# Tablas de Berry, una vez por clon: sin ellas el buddy sale sin reflejos
+(cd components/berry_host/berry && mkdir -p generate &&
+  python3 tools/coc/coc -o generate src default -c ../port/berry_conf.h)
 idf.py set-target esp32s3      # primera vez en el S3 — regenera la config
 idf.py menuconfig              # Buddy Zero → WiFi + clave de Anthropic (opcional)
 idf.py build flash monitor

@@ -190,7 +190,7 @@
         <h1>Arquitectura del firmware</h1>
         <div class="specline">
           ESP-IDF <b>v6.1</b> · target <b>esp32s3</b> ·
-          núcleo C++ + scripting Berry · app <b>1,29 MB</b> de 3 MB
+          núcleo C++ + scripting Berry · app <b>1,35 MB</b> de 3 MB
         </div>
       </div>
       <button class="tbtn" id="theme">tema</button>
@@ -247,14 +247,14 @@
             <thead><tr><th>Componente</th><th>Tipo</th><th>Publica</th><th>Se suscribe a</th></tr></thead>
             <tbody>
               <tr><td class="name">bus/</td><td>núcleo</td><td class="m">—</td><td class="m">—</td></tr>
-              <tr><td class="name">senses/touch_sense</td><td>Sense</td><td class="m">touch.down · touch.pet · touch.poke</td><td class="m">—</td></tr>
-              <tr><td class="name">senses/rc522</td><td>Sense</td><td class="m">nfc.tag</td><td class="m">—</td></tr>
-              <tr><td class="name">expressions/round_face</td><td>Expression</td><td class="m">—</td><td class="m">face.emotion · face.say · face.look · boot.*</td></tr>
+              <tr><td class="name">senses/touch_sense</td><td>Sense</td><td class="m">touch.down · touch.poke · touch.pet · touch.hold</td><td class="m">—</td></tr>
+              <tr><td class="name">senses/rc522</td><td>Sense</td><td class="m">nfc.tag · nfc.text · nfc.gone</td><td class="m">—</td></tr>
+              <tr><td class="name">expressions/round_face</td><td>Expression</td><td class="m">—</td><td class="m">face.emotion · face.say · face.look · boot.* · config.*</td></tr>
               <tr><td class="name">expressions/led_ring</td><td>Expression</td><td class="m">—</td><td class="m">face.emotion · led.mood</td></tr>
-              <tr><td class="name">brain/brain_cloud</td><td>Brain</td><td class="m">brain.reply · brain.error · led.mood</td><td class="m">brain.ask</td></tr>
+              <tr><td class="name">brain/brain_cloud</td><td>Brain</td><td class="m">brain.thinking · brain.reply · brain.error · brain.idle</td><td class="m">brain.ask</td></tr>
               <tr><td class="name">berry_host</td><td>Reflexes</td><td class="m">(lo que emitan los scripts)</td><td class="m">* · system.reload</td></tr>
-              <tr><td class="name">webui</td><td>núcleo</td><td class="m">system.reload · time.synced</td><td class="m">—</td></tr>
-              <tr><td class="name">main</td><td>cableado</td><td class="m">face.* · led.mood · boot.*</td><td class="m">brain.reply · *(traza)</td></tr>
+              <tr><td class="name">webui</td><td>núcleo</td><td class="m">system.reload · time.synced · config.* · boot.status</td><td class="m">touch.hold</td></tr>
+              <tr><td class="name">main</td><td>cableado</td><td class="m">face.emotion · face.say · brain.idle · boot.*</td><td class="m">brain.reply · speech.say · *(traza)</td></tr>
             </tbody>
           </table>
         </div>
@@ -270,7 +270,7 @@
     <section>
       <div class="wrap">
         <div class="snum"><b>§3</b> Concurrencia</div>
-        <h2>Siete tareas en dos núcleos</h2>
+        <h2>Diez tareas en dos núcleos</h2>
         <p>La red y TLS viven en el núcleo 0 junto al despachador del bus; todo lo que debe ir fluido —
           el renderizado, los sensores, el anillo LED — vive en el núcleo 1. La regla general:
           cualquier cosa que pueda bloquear durante segundos va al núcleo 0 y habla con el resto del
@@ -282,16 +282,19 @@
               <tr><td class="name">main</td><td><span class="pill p0">0</span></td><td class="m">8192</td><td class="m">1</td><td class="m">una vez</td><td>levanta cada subsistema y termina</td></tr>
               <tr><td class="name">bus</td><td><span class="pill p0">0</span></td><td class="m">8192</td><td class="m">5</td><td class="m">10 ms ocioso</td><td>drena la cola; todos los handlers corren aquí</td></tr>
               <tr><td class="name">brain</td><td><span class="pill p0">0</span></td><td class="m">10240</td><td class="m">4</td><td class="m">bloqueante</td><td>TLS + HTTP a Claude; stack profundo para mbedTLS</td></tr>
+              <tr><td class="name">net</td><td><span class="pill p0">0</span></td><td class="m">5120</td><td class="m">4</td><td class="m">200 ms</td><td>conecta el WiFi, reintenta y decide cuándo abrir el portal</td></tr>
+              <tr><td class="name">portal</td><td><span class="pill p0">0</span></td><td class="m">4096</td><td class="m">5</td><td class="m">solo con el portal abierto</td><td>responde el DNS del portal cautivo</td></tr>
+              <tr><td class="name">boot_button</td><td><span class="pill p0">0</span></td><td class="m">3072</td><td class="m">5</td><td class="m">100 ms</td><td>BOOT: 3 s abre el portal, 10 s borra la configuración</td></tr>
               <tr><td class="name">face</td><td><span class="pill p1">1</span></td><td class="m">6144</td><td class="m">4</td><td class="m">40 ms</td><td>parpadeo, sacada, render, push del frame</td></tr>
               <tr><td class="name">ring</td><td><span class="pill p1">1</span></td><td class="m">3072</td><td class="m">3</td><td class="m">40 ms</td><td>animación de respiración / cometa en el WS2812</td></tr>
               <tr><td class="name">touch</td><td><span class="pill p1">1</span></td><td class="m">3072</td><td class="m">4</td><td class="m">25 ms</td><td>almohadilla capacitiva, antirrebote de 2 muestras</td></tr>
-              <tr><td class="name">rc522</td><td><span class="pill p1">1</span></td><td class="m">3072</td><td class="m">4</td><td class="m">200 ms</td><td>sondea tags NFC por SPI</td></tr>
+              <tr><td class="name">rc522</td><td><span class="pill p1">1</span></td><td class="m">4096</td><td class="m">4</td><td class="m">200 ms</td><td>sondea tags NFC por SPI; solo si el lector está habilitado</td></tr>
             </tbody>
           </table>
         </div>
         <p style="margin-top:.9rem">El Brain nunca bloquea el bus: los handlers de
           <code>brain.ask</code> solo hacen <code>strdup</code> del prompt a una cola de 4 y vuelven.
-          Si la cola está llena la pregunta se descarta, en vez de atascar a la criatura entera.</p>
+          Si la cola está llena la pregunta se descarta con <code>brain.error "busy"</code>, en vez de atascar a la criatura entera.</p>
       </div>
     </section>
 
@@ -388,8 +391,8 @@ buddy.on(<span class="k">"touch.pet"</span>, def (ev)
   buddy.ask(<span class="k">"The user just petted you gently."</span>)   <span class="c"># → brain.ask</span>
 end)</pre>
         <p>La VM vive entera en la tarea de despacho del bus, así que los scripts no necesitan locks —
-          y, en igual medida, un script que entre en bucle infinito congela todos los reflejos. Esa
-          restricción es el precio de la simplicidad.</p>
+          y, en igual medida, un script lento retrasa a todos los demás. Por eso cada handler tiene
+          500 ms: si se pasa, el host lo corta.</p>
       </div>
     </section>
 
@@ -401,8 +404,8 @@ end)</pre>
         <div class="grid g2" style="margin-top:1rem">
           <div class="card">
             <div class="lbl">Imagen de aplicación · ESP32-S3</div>
-            <div class="bar"><i style="width:41%;background:var(--sig)"></i></div>
-            <div class="barlbl"><span>1,29 MB usados</span><span>partición de 3 MB</span></div>
+            <div class="bar"><i style="width:43%;background:var(--sig)"></i></div>
+            <div class="barlbl"><span>1,35 MB usados (22-12-2026)</span><span>partición de 3 MB</span></div>
             <p>Incluye la VM de Berry, mbedTLS y la pila gráfica.</p>
           </div>
           <div class="card">
@@ -413,7 +416,7 @@ end)</pre>
               <i style="width:14%;background:var(--core1)"></i>
               <i style="width:21%;background:var(--core1);opacity:.6"></i>
             </div>
-            <div class="barlbl"><span>≈ 39 KB entre 7 tareas</span><span>de 512 KB de SRAM</span></div>
+            <div class="barlbl"><span>≈ 54 KB entre 10 tareas</span><span>de 512 KB de SRAM</span></div>
             <p>Más unos 50 KB adicionales mientras hay una sesión TLS abierta.</p>
           </div>
         </div>
@@ -442,7 +445,7 @@ end)</pre>
             <p>Suscríbete a un evento de acción y mueve el hardware. El mismo aislamiento.</p></div>
         </div>
         <p style="margin-top:1rem">Los límites honestos del diseño actual, que conviene conocer antes
-          de construir encima: la tabla de emociones sigue compilada dentro en vez de venir de un pack;
+          de construir encima: el system prompt sigue compilado dentro en vez de venir del pack;
           la llamada al Brain no es en streaming, así que la cara no puede reaccionar a media frase; y
           todavía no hay ruta de audio — los chirps y el bucle de voz push-to-talk son el siguiente
           hito. Los agujeros conocidos del bus están listados en <code>docs/event-registry.md</code>.</p>
@@ -492,11 +495,11 @@ end)</pre>
     pet: {hint:"Una caricia con la red levantada: el reflejo pregunta al Brain, y la respuesta mueve la cara y el anillo.", steps:[
       [0,   "touch",  "touch.pet",   "pad0",        ["bus","berry","main"]],
       [420, "berry",  "brain.ask",   "user petted you gently", ["bus","brain"], 1],
-      [260, "brain",  "led.mood",    "thinking",    ["bus","ring"]],
+      [260, "brain",  "brain.thinking", "",         ["bus","berry"]],
+      [120, "berry",  "led.mood",    "thinking",    ["bus","ring"]],
       [1500,"brain",  "brain.reply", '{"utterance":"All forgiven!","emotion":"happy"}', ["bus","main"], 1],
       [320, "main",   "face.emotion","happy",       ["bus","face","ring"]],
-      [160, "main",   "face.say",    "ALL FORGIVEN!", ["bus","face"]],
-      [160, "main",   "led.mood",    "calm",        ["bus","ring"]]
+      [160, "main",   "face.say",    "ALL FORGIVEN!", ["bus","face"]]
     ]},
     poke: {hint:"Reflejo local, sin nube: del dedo al ojo en unos 40 ms. El reflejo lleva la cuenta — al tercer toque se enfada.", steps:[
       [0,   "touch", "touch.poke",   "pad0",      ["bus","berry","main"]],
@@ -504,17 +507,19 @@ end)</pre>
     ]},
     nfc: {hint:"Un tag lleva significado, no instrucciones — el reflejo decide qué significa.", steps:[
       [0,   "rc522", "nfc.tag",     "04a1b2c9", ["bus","berry","main"]],
-      [380, "berry", "face.emotion","curious",  ["bus","face","ring"]],
+      [200, "berry", "face.emotion","curious",  ["bus","face","ring"]],
+      [180, "rc522", "nfc.text",    "game:catan", ["bus","berry","main"]],
       [260, "berry", "brain.ask",   "user showed you a card", ["bus","brain"], 1]
     ]},
     reload: {hint:"Subir un script desde la web reconstruye la VM en sitio. Sin reflashear, sin reiniciar.", steps:[
       [0,   "main",  "system.reload", "", ["bus","berry"]],
       [500, "berry", "(vm reconstruida)",  "reflexes loaded", ["berry"], 1]
     ]},
-    offline: {hint:"La misma caricia sin red: la pregunta no va a ningún sitio y el reflejo local sigue corriendo. Nunca roto.", steps:[
+    offline: {hint:"La misma caricia sin red: la pregunta vuelve como brain.error y el reflejo local sigue corriendo. Nunca roto.", steps:[
       [0,   "touch", "touch.pet",  "pad0",   ["bus","berry","main"]],
       [420, "berry", "face.emotion","happy", ["bus","face","ring"]],
-      [260, "berry", "brain.ask",  "(sin cerebro configurado — descartado)", ["bus"], 1]
+      [260, "berry", "brain.ask",  "user petted you gently", ["bus","brain"], 1],
+      [120, "brain", "brain.error","offline", ["bus","berry"], 1]
     ]}
   };
 

@@ -114,7 +114,8 @@ nunca bytes.
 ## Firmware: reglas de la casa
 
 - **ESP-IDF v6.1.** La v5 no está soportada; no pierdas el día intentándolo.
-- Antes de un PR que toque `firmware/`, compila:
+- Antes de un PR que toque `firmware/`, compila (en un clon nuevo, genera antes
+  las tablas de Berry: [firmware/README.md](firmware/README.md#setup)):
 
 ```bash
 cd firmware && idf.py set-target esp32s3 && idf.py build

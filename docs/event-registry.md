@@ -13,8 +13,8 @@ ninguno.
 Dueño: **firmware y arquitectura** (el contrato). Cada equipo es dueño de los
 eventos dentro de su espacio de nombres — ver [Espacios](#espacios-de-nombres).
 
-Vista interactiva de este archivo — con buscador y los sitios reales de
-publicación y suscripción: [event-registry.html](event-registry.html).
+Vista interactiva de este archivo — con buscador y los archivos que
+publican y escuchan cada evento: [event-registry.html](event-registry.html).
 
 ## Cómo funciona el bus
 

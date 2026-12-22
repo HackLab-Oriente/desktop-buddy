@@ -3,8 +3,8 @@
 > **PROPUESTA. De esto solo existe en código el [portal SoftAP](#portal-softap),
 > con sus eventos.** Lo demás es el contrato que
 > firmware y web necesitan acordar *antes* de escribir cada uno su mitad, para
-> que las dos mitades se encuentren. Una decisión sigue abierta y está marcada
-> como tal: la autenticación.
+> que las dos mitades se encuentren. La autenticación está decidida (ver
+> [Autenticación](#autenticación-decidido-en-la-sesión-1)), pero sin implementar.
 >
 > Relacionado: [#5](https://github.com/HackLab-Oriente/desktop-buddy/issues/5)
 > (UI de configuración), [#26](https://github.com/HackLab-Oriente/desktop-buddy/issues/26)
@@ -15,17 +15,20 @@
 
 Tres hechos, porque explican por qué este documento existe:
 
-1. **Las credenciales están compiladas.** `BUDDY_WIFI_SSID`, `BUDDY_WIFI_PASS`
-   y `BUDDY_ANTHROPIC_API_KEY` viven en `Kconfig.projbuild`. Cambiar de red
-   significa recompilar, que va contra las reglas de la casa. El propio
-   Kconfig ya lo admite: *«PoC only — v1 stores this in NVS via web UI»*.
+1. **La clave de API está compilada.** `BUDDY_ANTHROPIC_API_KEY` vive en
+   `Kconfig.projbuild`, y cambiarla significa recompilar, que va contra las
+   reglas de la casa. El propio Kconfig ya lo admite: *«PoC only — v1 stores this
+   in NVS via web UI»*. El WiFi ya no tiene ese problema: `BUDDY_WIFI_SSID` y
+   `BUDDY_WIFI_PASS` son solo el valor de fábrica, y la red guardada desde el
+   portal manda sobre ellos.
 2. **La partición NVS casi no se usa.** 24 KB en `0x9000`. La red del portal la
    guarda el driver de WiFi en su propio namespace. En el nuestro, `buddy`, hay
    una sola clave, `wifi.unproven`. No hay nada que migrar.
-3. **El web UI no tiene autenticación.** Tres endpoints (`GET /`,
-   `GET /reflex`, `POST /reflex`) y ninguno pide nada. Hoy eso significa
+3. **El web UI no tiene autenticación.** El editor de reflejos (`GET /`,
+   `GET /reflex`, `POST /reflex`) no pide nada. Hoy eso significa
    «cualquiera en tu WiFi puede cambiar el comportamiento de tu buddy». Con
-   config significa otra cosa. Ver [Lo que sigue abierto](#lo-que-sigue-abierto).
+   config significa otra cosa. Ver
+   [Autenticación](#autenticación-decidido-en-la-sesión-1).
 
 ## El límite: qué es config y qué es pack
 
