@@ -31,3 +31,4 @@ firmware/.vscode/settings.local.json
 firmware/host_test/test_*
 !firmware/host_test/test_*.cpp
 firmware/host_test/*.o
+firmware/host_test/berry_obj/

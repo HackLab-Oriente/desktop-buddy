@@ -156,7 +156,7 @@
   <div class="refcard"><div class="cat">Memoria</div><h4>Heap interno vs. PSRAM</h4><p>DMA y WiFi solo en RAM interna &mdash;nunca PSRAM.</p><div class="how">heap_caps_get_free_size(MALLOC_CAP_INTERNAL)</div></div>
   <div class="refcard"><div class="cat">Memoria</div><h4>Presupuesto TLS activo</h4><p>~50&nbsp;KB de RAM interna por conexión abierta.</p><div class="how">contar conexiones TLS vivas</div></div>
   <div class="refcard"><div class="cat">Concurrencia</div><h4>Cola de brain.ask saturada</h4><p><code>brain_cloud.cpp:150</code> descarta en silencio si la cola (profundidad 4) está llena.</p><div class="how">contador propio en el drop</div></div>
-  <div class="refcard"><div class="cat">Concurrencia</div><h4>Stack por tarea</h4><p>Tareas <code>bus</code> (6144&nbsp;B) y <code>brain</code> (10240&nbsp;B), ambas core&nbsp;0.</p><div class="how">uxTaskGetStackHighWaterMark()</div></div>
+  <div class="refcard"><div class="cat">Concurrencia</div><h4>Stack por tarea</h4><p>Tareas <code>bus</code> (8192&nbsp;B) y <code>brain</code> (10240&nbsp;B), ambas core&nbsp;0.</p><div class="how">uxTaskGetStackHighWaterMark()</div></div>
   <div class="refcard"><div class="cat">Rendimiento</div><h4>Balance core 0 / core 1</h4><p>Regla: audio en core&nbsp;1, red en core&nbsp;0.</p><div class="how">vTaskGetRunTimeStats()</div></div>
   <div class="refcard"><div class="cat">Rendimiento</div><h4>Tiempo de frame</h4><p>Medido en 30,4&nbsp;ms (32,9&nbsp;fps) con caché por estado.</p><div class="how">esp_timer_get_time() en render+blit</div></div>
   <div class="refcard"><div class="cat">Almacenamiento</div><h4>Libre en NVS</h4><p>Partición de solo 24&nbsp;KB, sin uso hoy.</p><div class="how">nvs_get_stats()</div></div>

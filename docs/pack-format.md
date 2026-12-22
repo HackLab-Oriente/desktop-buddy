@@ -677,6 +677,10 @@ número, desechable.
 No hace falta `import buddy` — el prelude lo deja como global, y un `import`
 falla porque los globales no se resuelven por ahí.
 
+**Límites.** Un script admite unos 12 niveles de anidamiento, y cada handler
+tiene 500 ms, igual que el código de `main.be` que corre al cargar. Si al
+cargar se pasa de alguno, se conservan los reflejos anteriores.
+
 ```berry
 buddy.on(event, handler)          # ✅ "nfc.tag", "touch.pet", "timer.*", …
 buddy.emit(event, payload)        # ✅ eventos propios entre reflejos

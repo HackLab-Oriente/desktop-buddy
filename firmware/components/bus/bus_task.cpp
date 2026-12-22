@@ -36,7 +36,9 @@ bool bus_start() {
     ESP_LOGE("bus", "bus_start() called twice");
     return false;         // that handlers never run in parallel
   }
-  return xTaskCreatePinnedToCore(bus_task, "bus", 6144, nullptr, 5, &s_task, 0) == pdPASS;
+  // 8192 because a reload compiles main.be here: 11 nested lists, which Berry
+  // allows, used 5652 of it on the board.
+  return xTaskCreatePinnedToCore(bus_task, "bus", 8192, nullptr, 5, &s_task, 0) == pdPASS;
 }
 
 }  // namespace buddy

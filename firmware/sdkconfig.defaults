@@ -18,7 +18,7 @@ CONFIG_ESP_TASK_WDT_TIMEOUT_S=15
 CONFIG_SPI_FLASH_SUPPORT_BOYA_CHIP=y
 
 # cJSON recurses ~96 bytes of stack per nesting level and defaults to allowing
-# 1000 -- about 96 KB. The bus task has 6144 and parses brain replies inline,
+# 1000 -- about 96 KB. The bus task has 8192 and parses brain replies inline,
 # so a document 64 levels deep walks off the end of it, and the canary is only
 # checked at a context switch. 20 is past anything our own formats need.
 CONFIG_CJSON_NESTING_LIMIT=20

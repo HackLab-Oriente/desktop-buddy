@@ -133,6 +133,31 @@ jobs:
             -lcjson -o test_pack
           ./test_pack
 
+      - name: Berry script guard (with sanitizers)
+        # A main.be with 40 nested ifs put an S3 in a boot loop: it overflowed
+        # the task, and it is recompiled at every boot. The two instrumented
+        # files match CMakeLists.txt. UBSan covers only our side; leaks are
+        # off because a refused script leaks the lexer's buffers.
+        working-directory: firmware/host_test
+        env:
+          ASAN_OPTIONS: detect_leaks=0
+        run: |
+          git submodule update --init ../components/berry_host/berry
+          B=../components/berry_host
+          (cd $B/berry && mkdir -p generate &&
+            python3 tools/coc/coc -o generate src default -c ../port/berry_conf.h)
+          INC="-I$B/port -I$B/berry/src -I$B/berry/default -I$B/berry/generate"
+          mkdir -p berry_obj
+          for f in $B/berry/src/*.c $B/berry/default/be_modtab.c $B/berry/default/be_port.c; do
+            EXTRA=; case $f in */be_parser.c|*/be_jsonlib.c) EXTRA=-finstrument-functions;; esac
+            cc -w -g -O1 -fsanitize=address $EXTRA $INC -c $f -o berry_obj/$(basename $f .c).o
+          done
+          c++ -std=c++17 -Wall -Wextra \
+            -fsanitize=address,undefined -fno-sanitize-recover=all $INC \
+            test_berry_guard.cpp $B/port/vm_guard.cpp berry_obj/*.o \
+            -lm -o test_berry_guard
+          ./test_berry_guard
+
       - name: Latin-1 text normaliser (with sanitizers)
         # Same shape of code, same reason: it walks UTF-8 from an LLM into a
         # fixed buffer. The interesting cases are truncated sequences and a
