@@ -132,6 +132,13 @@ cd firmware && idf.py set-target esp32s3 && idf.py build
 
 ## Docs
 
+- El [sitio](https://hacklaboriente.org/desktop-buddy/) se construye desde los
+  `.md` del repositorio en cada fusión a `main`. Edita el `.md`; no hay copias
+  que mantener. Un documento nuevo se agrega a `site/paginas.mjs`, con su
+  sección y su estado (vigente, propuesta o histórico).
+- Para verlo antes de abrir el PR, con Node 22:
+  `cd site && npm ci && npm run dev`. El buscador solo funciona con
+  `npm run build && npx astro preview`.
 - Los documentos HTML de `docs/` son autocontenidos a propósito (CSS y JS
   inline, sin CDNs): tienen que funcionar en el hackerspace sin internet.
 - Si un doc describe algo que el código aún no hace, que lo diga — un doc que

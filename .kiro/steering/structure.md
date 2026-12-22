@@ -44,6 +44,9 @@ on-device adapter. Integrations/webhooks live here, never in firmware.
 **Purpose**: Product source of truth (architecture, hardware, services,
 workshops). Decisions are marked **[decided]** vs open. Update docs when
 decisions change — steering summarizes, docs decide.
+**Published by**: `site/` (Astro Starlight) builds the website from these files
+and `site/paginas.mjs` maps each one to a section and a status. Edit the
+Markdown, never the generated copies under `site/src/content/docs/`.
 
 ### Specs
 **Location**: `.kiro/specs/<feature>/`
