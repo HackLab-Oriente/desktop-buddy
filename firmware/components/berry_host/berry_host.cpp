@@ -26,6 +26,7 @@ bool berry_host_start() {
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "pack_sandbox.h"
 #include "vm_guard.h"
 
 namespace buddy {
@@ -233,6 +234,7 @@ bool load_vm(bool with_script = true) {
   bvm* previous = s_vm;
   s_vm = vm;
   vm_guard_attach(s_vm);
+  pack_sandbox_init(s_vm);
   be_regfunc(s_vm, "bz_emit", native_emit);
   be_regfunc(s_vm, "bz_log", native_log);
 

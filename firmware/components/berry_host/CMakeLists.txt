@@ -18,7 +18,7 @@ if(EXISTS ${BERRY_DIR}/generate/be_const_strtab.h)
   # standalone REPL's main() — excluded.
   list(APPEND BERRY_SRC ${BERRY_DIR}/default/be_modtab.c ${BERRY_DIR}/default/be_port.c)
   idf_component_register(
-    SRCS "berry_host.cpp" "port/vm_guard.cpp" ${BERRY_SRC}
+    SRCS "berry_host.cpp" "port/vm_guard.cpp" "port/pack_sandbox.c" ${BERRY_SRC}
     INCLUDE_DIRS "include" "port" "berry/src" "berry/default" "berry/generate"
     REQUIRES bus
     PRIV_REQUIRES esp_timer
@@ -28,9 +28,15 @@ if(EXISTS ${BERRY_DIR}/generate/be_const_strtab.h)
   # they also covered berry_host.cpp, which quietly lost the house -Werror.
   set_source_files_properties(${BERRY_SRC} PROPERTIES COMPILE_OPTIONS
     "-Wno-unused-parameter;-fno-strict-aliasing;-Wno-error")
-  # vm_guard.cpp checks the stack on entry to every function in these two.
-  set_property(SOURCE ${BERRY_DIR}/src/be_parser.c ${BERRY_DIR}/src/be_jsonlib.c
-    APPEND PROPERTY COMPILE_OPTIONS "-finstrument-functions")
+  # Per-file flags that vm_guard.cpp and pack_sandbox.c depend on.
+  set(BERRY_REDIRECTS ${CMAKE_CURRENT_LIST_DIR}/port/redirects.txt)
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${BERRY_REDIRECTS})
+  file(STRINGS ${BERRY_REDIRECTS} REDIRECTS REGEX "^be_")
+  foreach(LINE ${REDIRECTS})
+    separate_arguments(FLAGS UNIX_COMMAND "${LINE}")
+    list(POP_FRONT FLAGS SOURCE)
+    set_property(SOURCE ${BERRY_DIR}/src/${SOURCE} APPEND PROPERTY COMPILE_OPTIONS ${FLAGS})
+  endforeach()
 else()
   if(EXISTS ${BERRY_DIR}/src)
     message(WARNING "berry submodule present but not generated — run the coc "

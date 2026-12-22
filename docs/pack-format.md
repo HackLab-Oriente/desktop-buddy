@@ -681,6 +681,10 @@ falla porque los globales no se resuelven por ahí.
 tiene 500 ms, igual que el código de `main.be` que corre al cargar. Si al
 cargar se pasa de alguno, se conservan los reflejos anteriores.
 
+**`bytes` y `open` no están disponibles**: daban acceso a toda la memoria del
+buddy, incluidas la clave de API y la contraseña del WiFi. Aun así, Berry no es
+una barrera de seguridad: instala solo packs de gente en la que confíes.
+
 ```berry
 buddy.on(event, handler)          # ✅ "nfc.tag", "touch.pet", "timer.*", …
 buddy.emit(event, payload)        # ✅ eventos propios entre reflejos
