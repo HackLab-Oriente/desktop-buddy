@@ -129,6 +129,7 @@ Los pines viven en `menuconfig`, nunca hardcodeados.
 |---|---|
 | GC9A01 (SPI, **3V3**) | SCL 12 · SDA 11 · CS 10 · DC 9 · RST 8 · BL 7 |
 | Almohadilla táctil | GPIO 4 |
+| Botón BOOT (el de la placa) | GPIO 0 |
 | Anillo WS2812 (**5V**) | DIN 21 |
 | RC522 (opcional, **3V3**) | SCK 39 · MISO 40 · MOSI 41 · SDA/CS 42 · RST 38 |
 

@@ -45,6 +45,22 @@ config BUDDY_PIN_TOUCH
     help
       GPIO 4 is touch-capable on the ESP32-S3, where T1-T14 span GPIO 1-14.
 
+config BUDDY_PIN_BOOT
+    int "BOOT button GPIO, active low (-1 = no button)"
+    range -1 48
+    default 0
+    help
+      Held 3 s it opens the WiFi portal; held 10 s it erases NVS, the
+      factory reset. GPIO 0 is the button every S3 devkit already has. It is
+      a strapping pin: low at power-on enters download mode instead.
+
+      A pin that something else holds low reads as a button held forever,
+      and would erase NVS every 10 s. The build refuses the pins that flash,
+      PSRAM, USB and the parts configured here already use.
+
+      With -1 there is no factory reset, and no way to open the portal by
+      hand on a buddy whose saved network has worked before.
+
 menu "WS2812 mood ring"
 config BUDDY_WS2812_PIN
     int "WS2812 ring data GPIO"

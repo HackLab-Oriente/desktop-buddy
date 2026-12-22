@@ -136,7 +136,7 @@ reflejo diría las cosas dos veces.
 | `boot.status` | texto corto de estado | main | cada paso del arranque; mueve la línea del splash |
 | `boot.ready` | — | main | arranque terminado; la cara sale del splash con glitch |
 | `system.reload` | — | web UI | recargar la VM Berry (recarga en caliente) |
-| `config.setup` | SSID del AP (`"buddy-a3f2"`) | web UI | se abrió el portal, al arrancar o después; la cara enseña el QR. Cuándo se abre: [config-api.md](config-api.md) |
+| `config.setup` | SSID del AP (`"buddy-a3f2"`) | web UI | se abrió el portal, al arrancar o después; la cara enseña el QR. Cuándo se abre: [config-api.md](config-api.md). **Nunca lleva la clave del AP**: los packs están suscritos al bus, así que la cara la lee con `esp_wifi_get_config` |
 | `config.closed` | — | web UI | el portal se cerró, con `touch.hold` o por tiempo, y el AP ya está apagado; la cara quita el QR. No sale al guardar credenciales, porque eso reinicia |
 
 ## Eventos propuestos

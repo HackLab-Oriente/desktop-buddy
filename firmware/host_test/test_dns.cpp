@@ -1,4 +1,5 @@
 #include "../components/webui/include/dns_parser.h"
+#include <algorithm>
 #include <cassert>
 #include <iostream>
 #include <vector>
@@ -83,6 +84,58 @@ void test_malformed_label() {
     assert(new_len == 0); // Should safely abort
 }
 
+// Anyone on the portal's network can send these. Each packet sits in a heap
+// buffer of exactly its own size, so ASan sees a read one byte past the end.
+void test_hostile_packets() {
+    const std::vector<uint8_t> header = {
+        0x12, 0x34, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
+    const std::vector<std::vector<uint8_t>> tails = {
+        {},                          // header only
+        {0x80, 0x00},                // reserved label type
+        {0xFF, 0x00},                // longest length a byte can hold
+        {0x3F, 'a', 'b'},            // label announces 63 bytes, has 2
+        {0x02, 'a', 'b'},            // name never ends
+        {0x02, 'a', 'b', 0x00},      // no QTYPE or QCLASS
+        {0x02, 'a', 'b', 0x00, 0x00, 0x01, 0x00},  // one byte short
+    };
+    for (const auto& tail : tails) {
+        std::vector<uint8_t> pkt = header;
+        pkt.insert(pkt.end(), tail.begin(), tail.end());
+        pkt.shrink_to_fit();
+        // The task's real case, a short packet in a larger buffer. Copied first:
+        // the parser marks its input as a response even when it rejects it.
+        std::vector<uint8_t> buf(512, 0xFF);
+        std::copy(pkt.begin(), pkt.end(), buf.begin());
+        assert(process_dns_query(pkt.data(), pkt.size(), pkt.size()) == 0);
+        assert(process_dns_query(buf.data(), pkt.size(), buf.size()) == 0);
+    }
+}
+
+// The same bad length bytes with room to walk: only the 63 limit rejects these.
+void test_long_label_inside_the_packet() {
+    for (const uint8_t label : {0x40, 0x80, 0xFF}) {
+        std::vector<uint8_t> buf(512, 0x00);
+        buf[2] = 0x01;
+        buf[5] = 0x01;
+        buf[12] = label;
+        assert(process_dns_query(buf.data(), 400, buf.size()) == 0);
+    }
+}
+
+// A valid query that fills its buffer leaves no room for the 16-byte answer.
+void test_no_room_for_the_answer() {
+    std::vector<uint8_t> pkt = {
+        0x12, 0x34, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x02, 'a', 'b', 0x00, 0x00, 0x01, 0x00, 0x01};
+    const size_t len = pkt.size();
+    for (size_t room = 0; room <= 16; room++) {
+        std::vector<uint8_t> buf(len + room);
+        std::copy(pkt.begin(), pkt.end(), buf.begin());
+        const size_t want = room == 16 ? len + 16 : 0;
+        assert(process_dns_query(buf.data(), len, buf.size()) == want);
+    }
+}
+
 // recvfrom() returned -1 and went straight into the size_t parameter as
 // SIZE_MAX, so the label walk was no longer bounded by the buffer and read past
 // its end. No zero byte after the header: with one, the walk stops by luck.
@@ -98,6 +151,9 @@ int main() {
     test_edns0_query();
     test_malformed_label();
     test_failed_recv();
+    test_hostile_packets();
+    test_long_label_inside_the_packet();
+    test_no_room_for_the_answer();
 
     std::cout << "All dns_parser tests passed!" << std::endl;
     return 0;

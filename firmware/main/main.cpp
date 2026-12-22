@@ -60,17 +60,48 @@ void mount_flash() {
              esp_err_to_name(err));
 }
 
+#if CONFIG_BUDDY_PIN_BOOT >= 0
+// gpio_config() accepts these and takes the pin away from whoever has it: on a
+// flash pin that is a board that dies at every boot, and on one of ours, a line
+// that idles low, which is a factory reset every 10 s.
+constexpr bool boot_pin_is_free(int pin) {
+  if (pin == 19 || pin == 20) return false;   // USB
+  if (pin >= 22 && pin <= 37) return false;   // absent, flash, octal PSRAM
+  for (int used : {CONFIG_BUDDY_GC9A01_SCLK, CONFIG_BUDDY_GC9A01_MOSI,
+                   CONFIG_BUDDY_GC9A01_CS, CONFIG_BUDDY_GC9A01_DC,
+                   CONFIG_BUDDY_GC9A01_RST, CONFIG_BUDDY_GC9A01_BL,
+                   CONFIG_BUDDY_PIN_TOUCH, CONFIG_BUDDY_WS2812_PIN,
+#if CONFIG_BUDDY_RC522_ENABLED
+                   CONFIG_BUDDY_RC522_SCK, CONFIG_BUDDY_RC522_MISO,
+                   CONFIG_BUDDY_RC522_MOSI, CONFIG_BUDDY_RC522_CS,
+                   CONFIG_BUDDY_RC522_RST,
+#endif
+                  })
+    if (pin == used) return false;
+  return true;
+}
+static_assert(boot_pin_is_free(CONFIG_BUDDY_PIN_BOOT),
+              "BUDDY_PIN_BOOT is reserved or already used by another part");
+
 void boot_button_task(void *) {
+  constexpr gpio_num_t kPin = static_cast<gpio_num_t>(CONFIG_BUDDY_PIN_BOOT);
   gpio_config_t io_conf = {};
-  io_conf.pin_bit_mask = (1ULL << GPIO_NUM_0);
+  io_conf.pin_bit_mask = (1ULL << CONFIG_BUDDY_PIN_BOOT);
   io_conf.mode = GPIO_MODE_INPUT;
   io_conf.pull_up_en = GPIO_PULLUP_ENABLE;
-  gpio_config(&io_conf);
+  // An unconfigured pin can read 0 for good, and that is a factory reset.
+  const esp_err_t err = gpio_config(&io_conf);
+  if (err != ESP_OK) {
+    ESP_LOGE(TAG, "GPIO %d: %s — no BOOT button", CONFIG_BUDDY_PIN_BOOT,
+             esp_err_to_name(err));
+    vTaskDelete(nullptr);
+    return;
+  }
 
   constexpr int kPollMs = 100;
   buddy::BootButton button;
   for (;;) {
-    switch (button.update(gpio_get_level(GPIO_NUM_0) == 0, kPollMs)) {
+    switch (button.update(gpio_get_level(kPin) == 0, kPollMs)) {
     case buddy::BootButton::Action::kPortal:
       ESP_LOGI(TAG, "BOOT held 3 s: opening the wifi portal");
       buddy::wifi_portal_open();
@@ -87,6 +118,7 @@ void boot_button_task(void *) {
     vTaskDelay(pdMS_TO_TICKS(kPollMs));
   }
 }
+#endif
 
 } // namespace
 
@@ -105,7 +137,9 @@ extern "C" void app_main() {
   if (nvs != ESP_OK)
     ESP_LOGE(TAG, "no nvs (%s) — wifi will not start", esp_err_to_name(nvs));
 
+#if CONFIG_BUDDY_PIN_BOOT >= 0
   xTaskCreatePinnedToCore(boot_button_task, "boot_button", 3072, nullptr, 5, nullptr, 0);
+#endif
 
   buddy::bus_start();
 
