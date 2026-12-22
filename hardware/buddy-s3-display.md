@@ -2,7 +2,7 @@
 
 Meta de este paso: la pantalla redonda GC9A01 mostrando la cara a color en el
 ESP32-S3 (N16R8). No hace falta cablear nada más todavía — tacto, audio y
-RC522 vienen deshabilitados por defecto en esta config.
+NFC vienen deshabilitados por defecto en esta config.
 
 ## Cableado — GC9A01 (SPI) → ESP32-S3
 
@@ -135,38 +135,31 @@ Mismo S3, incremental — cada una es un Sense/Expression más en el bus:
   (chirps primero, luego el bucle de voz push-to-talk).
 - **Botones** — Senses digitales extra.
 
-## Lector NFC RC522 (verificado en el S3)
+## Lector NFC PN532 (sin probar en hardware todavía)
 
-Su propio bus SPI3, así que no comparte con la pantalla. Estos son los
-defaults de menuconfig; los valores viejos del ESP32 clásico eran
-directamente peligrosos en este chip porque GPIO 19/20 son el USB.
+El módulo es el «NFC Module V3» de Elechouse o uno igual. Va por I2C, con
+cuatro cables, desde el conector de 4 pines del lateral. El de 8 queda libre.
 
-| Pin RC522 | ESP32-S3 | Notas |
+| Pin PN532 | ESP32-S3 | Notas |
 |---|---|---|
-| 3.3V | **3V3** | 5 V mata el módulo |
 | GND | GND | |
-| SCK | GPIO **39** | |
-| MISO | GPIO **40** | |
-| MOSI | GPIO **41** | |
-| SDA / CS | GPIO **42** | el módulo lo serigrafía **SDA**; en SPI es el chip select |
-| RST | GPIO **38** | |
-| IRQ | — **sin conectar** | el driver hace polling; no usa la interrupción |
+| VCC | **3V3** | **nunca 5 V**: el módulo los acepta, pero su conversor de nivel subiría SDA y SCL a 5 V, y los pines del S3 no lo toleran |
+| SDA | GPIO **42** | |
+| SCL | GPIO **47** | |
+| IRQ | — **sin conectar** | el driver hace polling cada 200 ms |
+| RSTO | — **sin conectar** | es una salida del chip, no sirve para reiniciarlo |
 
-Si buscas un pin marcado «CS» en el módulo, no lo hay: el MFRC522 multiplexa
-SPI, I2C y UART sobre los mismos pines físicos y la serigrafía usa el nombre de
-I2C. **`SDA` es el chip select.** Y el `IRQ` se queda al aire a propósito:
-`rc522.cpp` lee `ComIrqReg` por SPI en vez de cablear la interrupción, así que
-sobra un cable y un GPIO.
+**Interruptores del módulo, con todo apagado: el 1 en ON y el 2 en OFF.** Es la
+fila `I2C 1 0` de la tabla impresa en la placa.
 
-Se habilita en `menuconfig → Buddy Zero → Enable RC522 RFID reader`; los
-pines son configurables en el submenú. Elegidos evitando cada mina del S3:
-el bus de la pantalla (7–12), USB (19/20), flash (26–32), PSRAM octal
-(33–37), strapping (0/3/45/46), tacto (4) y el anillo LED (21).
+Se habilita en `menuconfig → Buddy Zero → Enable PN532 NFC reader`; los pines
+están en `I2C bus pins`. No son táctiles ni analógicos, para dejar esos al
+puerto de hackeo, y evitan el 38 y el 48, donde las placas de desarrollo del S3
+ponen su LED RGB. El bus I2C es el mismo que usarán los sensores.
 
-Comprobación al arrancar: acerca un llavero y busca `nfc.tag` con un UID hex
-en la traza.
+Comprobación al arrancar: busca `pn532: PN532 firmware 1.6` (la versión puede
+variar). Después acerca un llavero y busca `pn532: tag` con un UID hex. Si sale
+`nothing at I2C 0x24`, revisa los cables y los interruptores.
 
-> **Verificado en hardware** (S3, primer intento): `rc522: MFRC522 version 0x92`
-> y un llavero dispara `nfc.tag` con su UID, que la cara muestra en pantalla.
-> Estos pines y este cableado son reales, no una propuesta leída del datasheet.
-> El **ESP32 clásico se retiró** en #80; su cableado queda como histórico.
+> El RC522, por SPI3, era el lector anterior. Su driver se quitó al entrar este:
+> si tienes uno, el firmware ya no lo maneja.

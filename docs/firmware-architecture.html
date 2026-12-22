@@ -248,7 +248,7 @@
             <tbody>
               <tr><td class="name">bus/</td><td>núcleo</td><td class="m">—</td><td class="m">—</td></tr>
               <tr><td class="name">senses/touch_sense</td><td>Sense</td><td class="m">touch.down · touch.poke · touch.pet · touch.hold</td><td class="m">—</td></tr>
-              <tr><td class="name">senses/rc522</td><td>Sense</td><td class="m">nfc.tag · nfc.text · nfc.gone</td><td class="m">—</td></tr>
+              <tr><td class="name">senses/pn532</td><td>Sense</td><td class="m">nfc.tag · nfc.text · nfc.gone</td><td class="m">—</td></tr>
               <tr><td class="name">expressions/round_face</td><td>Expression</td><td class="m">—</td><td class="m">face.emotion · face.say · face.look · boot.* · config.*</td></tr>
               <tr><td class="name">expressions/led_ring</td><td>Expression</td><td class="m">—</td><td class="m">face.emotion · led.mood</td></tr>
               <tr><td class="name">brain/brain_cloud</td><td>Brain</td><td class="m">brain.thinking · brain.reply · brain.error · brain.idle</td><td class="m">brain.ask</td></tr>
@@ -288,7 +288,7 @@
               <tr><td class="name">face</td><td><span class="pill p1">1</span></td><td class="m">6144</td><td class="m">4</td><td class="m">40 ms</td><td>parpadeo, sacada, render, push del frame</td></tr>
               <tr><td class="name">ring</td><td><span class="pill p1">1</span></td><td class="m">3072</td><td class="m">3</td><td class="m">40 ms</td><td>animación de respiración / cometa en el WS2812</td></tr>
               <tr><td class="name">touch</td><td><span class="pill p1">1</span></td><td class="m">3072</td><td class="m">4</td><td class="m">25 ms</td><td>almohadilla capacitiva, antirrebote de 2 muestras</td></tr>
-              <tr><td class="name">rc522</td><td><span class="pill p1">1</span></td><td class="m">4096</td><td class="m">4</td><td class="m">200 ms</td><td>sondea tags NFC por SPI; solo si el lector está habilitado</td></tr>
+              <tr><td class="name">pn532</td><td><span class="pill p1">1</span></td><td class="m">4096</td><td class="m">4</td><td class="m">200 ms</td><td>sondea tags NFC por I2C; solo si el lector está habilitado</td></tr>
             </tbody>
           </table>
         </div>
@@ -471,7 +471,7 @@ end)</pre>
   /* ---------- §1 bus simulator ---------- */
   var NODES = [
     {id:"touch",  nm:"touch_sense", core:1, sub:"— (publica)"},
-    {id:"rc522",  nm:"rc522",       core:1, sub:"— (publica)"},
+    {id:"pn532",  nm:"pn532",       core:1, sub:"— (publica)"},
     {id:"bus",    nm:"bus",         core:0, sub:"cola → pump()"},
     {id:"berry",  nm:"berry_host",  core:0, sub:"* · system.reload"},
     {id:"main",   nm:"main",        core:0, sub:"brain.reply · *"},
@@ -506,9 +506,9 @@ end)</pre>
       [200, "berry", "face.emotion", "surprised", ["bus","face","ring"]]
     ]},
     nfc: {hint:"Un tag lleva significado, no instrucciones — el reflejo decide qué significa.", steps:[
-      [0,   "rc522", "nfc.tag",     "04a1b2c9", ["bus","berry","main"]],
+      [0,   "pn532", "nfc.tag",     "04a1b2c9", ["bus","berry","main"]],
       [200, "berry", "face.emotion","curious",  ["bus","face","ring"]],
-      [180, "rc522", "nfc.text",    "game:catan", ["bus","berry","main"]],
+      [180, "pn532", "nfc.text",    "game:catan", ["bus","berry","main"]],
       [260, "berry", "brain.ask",   "user showed you a card", ["bus","brain"], 1]
     ]},
     reload: {hint:"Subir un script desde la web reconstruye la VM en sitio. Sin reflashear, sin reiniciar.", steps:[

@@ -3,9 +3,9 @@
 > **PROPUESTA, sin verificar.** No hay firmware todavía: ni driver I2S, ni
 > driver de SD, ni entradas en `Kconfig.projbuild`. Estos pines están elegidos
 > esquivando las minas del S3 y las asignaciones que ya existen, pero **nadie
-> ha encendido esto aún**. El RC522 nos acaba de recordar por qué eso importa:
-> el módulo no tenía el pin que la tabla decía. Trata este documento como un
-> plan de cableado, y cámbialo en cuanto la placa diga otra cosa.
+> ha encendido esto aún**. Un módulo puede no traer el pin que dice la tabla.
+> Trata este documento como un plan de cableado, y cámbialo en cuanto la placa
+> diga otra cosa.
 >
 > El primer arranque real es la [#10](https://github.com/HackLab-Oriente/desktop-buddy/issues/10)
 > (grabar 3 s y reproducirlos), que es el listón de la sesión 1 para voz.
@@ -22,16 +22,11 @@ mismo). Como jamás van a transmitir a la vez, pueden compartir `BCLK` y `WS`
 y quedarse cada uno con su línea de datos. **4 pines en vez de 6**, y el
 firmware usa un único puerto I2S en modo full-duplex.
 
-**2. La SD comparte el bus SPI del RC522.** Esto no es ahorro, es obligación:
-el ESP32-S3 solo tiene **dos** controladores SPI de propósito general (SPI2 y
-SPI3 — SPI1 es la flash), y ya están cogidos, la pantalla en SPI2 y el RC522
-en SPI3. La tercera tarjeta tiene que compartir con alguien.
-
-Comparte con el **RC522**, no con la pantalla. La pantalla se reescribe 30
-veces por segundo y LovyanGFX es dueña de ese bus; meter ahí una SD es pelearse
-por el bus en cada frame. El RC522 se consulta de vez en cuando y tolera
-compartir sin despeinarse. Comparten `SCK`/`MISO`/`MOSI` y cada uno tiene su
-propio `CS` — que es exactamente para lo que existe el chip select.
+**2. La SD tiene SPI3 para ella sola.** El ESP32-S3 solo tiene **dos**
+controladores SPI de propósito general (SPI2 y SPI3; SPI1 es la flash). La
+pantalla usa SPI2: se reescribe 30 veces por segundo y LovyanGFX es dueña de
+ese bus, así que meter ahí una SD es pelearse por él en cada frame. SPI3 quedó
+libre cuando el lector NFC pasó del RC522 al PN532, que va por I2C.
 
 ## Los pines
 
@@ -43,10 +38,11 @@ propio `CS` — que es exactamente para lo que existe el chip select.
 | I2S datos de salida | **18** | MAX98357A `DIN` (el buddy habla) |
 | Mute del ampli | **2** | MAX98357A `SD` — ver abajo, no es solo apagado |
 | SD `CS` | **14** | módulo SD `CS` |
-| SD `SCK` / `MISO` / `MOSI` | **39 / 40 / 41** | compartidos con el RC522 |
+| SD `SCK` / `MISO` / `MOSI` | **39 / 40 / 41** | módulo SD |
 
-Quedan libres **1, 5, 6, 13, 47, 48** para sensores I2C, botones y el puerto
-de hackeo.
+El bus I2C va en **42** (SDA) y **47** (SCL): ahí está el lector NFC y ahí irán
+los sensores. Quedan libres **1, 5, 6, 13, 38, 48** para botones y el puerto de
+hackeo; el 38 o el 48 lleva el LED RGB, según la placa de desarrollo.
 
 ## Micro INMP441
 
@@ -120,10 +116,10 @@ fase, y no hay con qué compararla. Empezará a importar el día que haya dos.
 |---|---|---|
 | VCC | **depende del módulo** — ver abajo | |
 | GND | GND | |
-| SCK | GPIO **39** | compartido con el RC522 |
-| MISO | GPIO **40** | compartido |
-| MOSI | GPIO **41** | compartido |
-| CS | GPIO **14** | suyo propio, no compartido |
+| SCK | GPIO **39** | |
+| MISO | GPIO **40** | |
+| MOSI | GPIO **41** | |
+| CS | GPIO **14** | |
 
 **El detalle del VCC.** El módulo azul clásico de microSD lleva un regulador
 de 3,3 V y un buffer de nivel, y está pensado para alimentarse a **5 V** con
@@ -132,11 +128,7 @@ no funcionar. Si en cambio es una placa pequeña sin regulador (solo el
 portatarjetas y unas resistencias), es de **3V3 directo** y 5 V la mata. Mira
 si tiene un chip de tres patas junto al pin de VCC: si lo tiene, 5 V.
 
-Y una advertencia de bus: **si la SD se porta mal, sospecha del reparto antes
-que del módulo.** Es lo primero que hemos colgado del mismo bus que otra cosa,
-y las tarjetas SD son quisquillosas con la señal — cables cortos, y si hay que
-elegir quién se queda con SPI3 en exclusiva, la SD tiene más derecho que el
-RC522.
+Las tarjetas SD son quisquillosas con la señal: usa cables cortos.
 
 ## Qué falta para que esto sea real
 

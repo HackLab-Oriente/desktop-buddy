@@ -605,7 +605,7 @@ end)</div>
     <ul>
       <li><span data-lang="es">Cableado y montaje definitivo de cada placa</span><span data-lang="en">Wiring and final assembly of each board</span></li>
       <li><span data-lang="es">Alimentación: 5 V para el anillo LED y el altavoz</span><span data-lang="en">Power: 5 V for the LED ring and speaker</span></li>
-      <li><span data-lang="es">Probar lo que falta: RC522, tarjeta SD, sensores</span><span data-lang="en">Test what's pending: RC522, SD card, sensors</span></li>
+      <li><span data-lang="es">Probar lo que falta: PN532, tarjeta SD, sensores</span><span data-lang="en">Test what's pending: PN532, SD card, sensors</span></li>
     </ul>
     <div class="lead"><span data-lang="es">Handshake: CAD (medidas y sujeciones)</span><span data-lang="en">Handshake: CAD (dimensions and mounts)</span></div>
   </div>
@@ -708,7 +708,7 @@ end)</div>
 
 <div class="diagram"><div id="wiring"></div></div>
 <div class="legend" id="legend"></div>
-<p class="note"><b>Trampas del S3 que explican estos pines:</b> GPIO 33&ndash;37 son la PSRAM octal, 19/20 son USB, 26&ndash;32 la flash y 0/3/45/46 son pines de arranque. Ninguno se puede usar. Por eso la pantalla vive en 7&ndash;12 y el RC522 en 38&ndash;42.</p>
+<p class="note"><b>Trampas del S3 que explican estos pines:</b> GPIO 33&ndash;37 son la PSRAM octal, 19/20 son USB, 26&ndash;32 la flash y 0/3/45/46 son pines de arranque. Ninguno se puede usar. Por eso la pantalla vive en 7&ndash;12 y el bus I2C, con el PN532, en 42 y 47.</p>
 
 <p class="note" style="margin-top:22px">
   <span data-lang="es">Números de rendimiento medidos en la placa real (spike <code>tinylm-s3</code>). Detalle técnico en <code>docs/training-workshop.md</code> y <code>docs/param-explorer.html</code>.</span>
@@ -926,13 +926,12 @@ const DEVS = [
     ["VCC","5V","p5"],["GND","GND","gnd"],["DIN","21","dat"]]},
   {n:"Almohadilla táctil", bus:"cobre", side:"L", ok:true, pins:[
     ["PAD","4","tch"]]},
-  {n:"RC522 · NFC", bus:"SPI3 · verificado (S3)", side:"R", ok:true, pins:[
-    ["SCK","39","clk"],["MISO","40","dat"],["MOSI","41","dat"],
-    ["SDA/CS","42","ctl"],["RST","38","ctl"]]},
+  {n:"PN532 · NFC", bus:"I2C · sin probar", side:"R", ok:false, pins:[
+    ["VCC","3V3","p3"],["GND","GND","gnd"],["SDA","42","dat"],["SCL","47","clk"]]},
   {n:"INMP441 + MAX98357A", bus:"I2S · sin definir", side:"R", ok:false, pins:[
     ["BCLK","?","clk"],["WS/LRC","?","clk"],["DIN/DOUT","?","dat"]]},
-  {n:"Sensores + hack port", bus:"I2C · sin definir", side:"R", ok:false, pins:[
-    ["SDA","?","dat"],["SCL","?","clk"]]},
+  {n:"Sensores + hack port", bus:"I2C · el mismo bus", side:"R", ok:false, pins:[
+    ["SDA","42","dat"],["SCL","47","clk"]]},
 ];
 
 function wiringSVG() {

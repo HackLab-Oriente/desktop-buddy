@@ -62,7 +62,7 @@ contra la que comparar cuando lo suyo no arranque:
 | VM Berry | integrada, **recarga en caliente** desde la web | `packs/zero/reflexes/main.be` |
 | Web UI | editor de reflejos | 3 endpoints, **sin autenticación** — #27 |
 | Cerebro | Anthropic, `buddy.ask` | conversación real |
-| NFC (RC522) | UID de 7 bytes + texto NDEF | etiqueta real leída en S3 |
+| NFC (RC522, reemplazado después por el PN532) | UID de 7 bytes + texto NDEF | etiqueta real leída en S3 |
 | Tipografía | acentos y ñ en pantalla | `¡Ñoño! ¿Qué tal? áéíóú` |
 | Audio de salida | MAX98357A + silenciado por hardware | [spike i2s-audio](https://github.com/HackLab-Oriente/desktop-buddy/blob/spike/i2s-audio/spikes/i2s-audio/README.md) |
 | Audio de entrada | INMP441, suelo −57 dBFS de pico | [spike i2s-mic](https://github.com/HackLab-Oriente/desktop-buddy/blob/spike/i2s-mic/spikes/i2s-mic/README.md) |
