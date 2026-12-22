@@ -29,7 +29,21 @@ Todo vive en el tablero
 es más que una vista sobre las issues:
 
 - **`area:*`** dice de qué equipo es. Filtra por la tuya y ya.
-- **Milestone** dice para qué sesión del taller hace falta.
+- **Milestone** dice a qué resultado acerca la issue, no para qué fecha es. Van
+  en orden hacia la v1 (los hitos M0–M4 de
+  [docs/architecture.md](docs/architecture.md#8-hitos)):
+  - **B: Nunca un ladrillo** — el portal WiFi no deja la placa atascada y el
+    tacto es fiable (M0).
+  - **C: Llevarse la placa a casa** — WiFi, API key y modelo se configuran
+    desde la web, sin recompilar.
+  - **D: Personalidad completa** — el pack define cara, moods, frases y prompt,
+    y se gestiona desde la web (M1 y M2).
+  - **E: Escucha (PTT)** — mantener para hablar, y el buddy responde con voz
+    (M3).
+  - **F: Es tuyo** — prototipo soldado, con carcasa, pack pulido y demo (M4).
+
+  Sin milestone: queda para después de la v1, como cambiar de pack sin
+  reiniciar.
 - **`needs-decision`** no es una tarea: es un punto abierto que decide el
   grupo. Se discute en el hilo y se cierra escribiendo la decisión, para que
   dentro de tres meses nadie tenga que reconstruir por qué se hizo así.
