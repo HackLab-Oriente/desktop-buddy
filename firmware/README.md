@@ -59,7 +59,7 @@ se queda ~4 s en "connecting wifi": ese es el cuello de botella honesto.
 # 2. Submódulos: Berry (VM de reflejos) y LovyanGFX (capa gráfica).
 git submodule update --init
 cd firmware/components/berry_host/berry
-mkdir -p generate && python3 tools/coc/coc -o generate src default -c default/berry_conf.h
+mkdir -p generate && python3 tools/coc/coc -o generate src default -c ../port/berry_conf.h
 #    (Sin el submódulo/codegen el build compila igual, pero el buddy se queda
 #     sin reflejos: el fallback en C se borró en #71 por ser una segunda copia
 #     del comportamiento semilla que se desincronizaba en silencio.)

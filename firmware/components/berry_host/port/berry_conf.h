@@ -18,9 +18,10 @@
  *   BE_USE_SYS_MODULE         0  one inert function; costs flash
  *   BE_USE_SHARED_LIB         0  dead on xtensa, and it warns on every build
  *   BE_STACK_TOTAL_MAX     2000  20000 is ~234 KB on Xtensa; Tasmota runs 2000
+ *   BE_MAX_PARSER_DEPTH      12  25 overflows our tasks
  *
  * The prelude uses none of what is turned off. Re-running coc is mandatory
- * after any change here — see ../CMakeLists.txt.
+ * after any change here or a new submodule commit — see ../CMakeLists.txt.
  */
 /********************************************************************
 ** Copyright (c) 2018-2020 Guan Wenliang
@@ -195,6 +196,12 @@
  * Default: 1
  **/
 #define BE_USE_OVERLOAD_HASH            1
+
+/* Macro: BE_MAX_PARSER_DEPTH
+ * Hard limit on parser recursion depth (nested expressions and blocks).
+ * packs/zero needs at most 8.
+ **/
+#define BE_MAX_PARSER_DEPTH             12
 
 /* Macro: BE_USE_DEBUG_HOOK
  * Berry debug hook switch.
