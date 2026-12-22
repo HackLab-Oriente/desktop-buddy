@@ -172,6 +172,8 @@ jobs:
           ./test_webui
 
       - name: Captive DNS Parser (with sanitizers)
+        # A failed recvfrom() arrived here as a length of SIZE_MAX and the label
+        # walk read past the 512-byte buffer.
         working-directory: firmware/host_test
         run: |
           c++ -std=c++17 -Wall -Wextra \
@@ -180,6 +182,7 @@ jobs:
           ./test_dns
 
       - name: Touch Gestures FSM (with sanitizers)
+        # The 10 s hold once swallowed the release, so a long pet never ended.
         working-directory: firmware/host_test
         run: |
           c++ -std=c++17 -Wall -Wextra \

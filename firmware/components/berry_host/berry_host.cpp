@@ -40,8 +40,12 @@ constexpr int64_t kHandlerBudgetUs = 500 * 1000;
 // code enforces rather than something a document asks for. Notably system.* --
 // a reflex emitting system.reload is an endless reload loop, which is the
 // hazard #55 goes to real trouble to prevent for pack_load.
+//
+// touch.hold is reserved by its full name, unlike the rest of touch.*: it
+// closes the provisioning portal, and a reflex emitting it at boot would shut
+// the only door to a buddy with no network, on every boot.
 bool firmware_only(const char* name) {
-  static const char* kReserved[] = {"system.", "config.", "boot.", "pack."};
+  static const char* kReserved[] = {"system.", "config.", "boot.", "pack.", "touch.hold"};
   for (const char* p : kReserved)
     if (strncmp(name, p, strlen(p)) == 0) return true;
   return false;

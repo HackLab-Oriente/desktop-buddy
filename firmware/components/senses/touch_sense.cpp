@@ -118,9 +118,8 @@ void touch_task(void*) {
       case TouchGesturesFSM::Action::PET:
         bus().publish("touch.pet", s_pad);
         break;
-      case TouchGesturesFSM::Action::HOLD_10S:
-        ESP_LOGI(TAG, "Touch held for 10s, publishing touch.hold10s");
-        bus().publish("touch.hold10s", s_pad);
+      case TouchGesturesFSM::Action::HOLD:
+        bus().publish("touch.hold", s_pad);
         break;
       case TouchGesturesFSM::Action::NONE:
       default:

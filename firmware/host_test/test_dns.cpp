@@ -83,10 +83,21 @@ void test_malformed_label() {
     assert(new_len == 0); // Should safely abort
 }
 
+// recvfrom() returned -1 and went straight into the size_t parameter as
+// SIZE_MAX, so the label walk was no longer bounded by the buffer and read past
+// its end. No zero byte after the header: with one, the walk stops by luck.
+void test_failed_recv() {
+    std::vector<uint8_t> buf(512, 0x01);
+    buf[2] = 0x01;
+    assert(process_dns_query(buf.data(), static_cast<size_t>(-1), buf.size()) == 0);
+    assert(process_dns_query(buf.data(), buf.size() + 1, buf.size()) == 0);
+}
+
 int main() {
     test_standard_query();
     test_edns0_query();
     test_malformed_label();
+    test_failed_recv();
 
     std::cout << "All dns_parser tests passed!" << std::endl;
     return 0;
