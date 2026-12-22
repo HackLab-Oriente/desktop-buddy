@@ -1,0 +1,10 @@
+# Extra compile flags for single Berry sources: file, then flags. Read by
+# CMakeLists.txt and by the host test in CI, so that both build the same thing.
+be_parser.c -finstrument-functions
+be_jsonlib.c -finstrument-functions
+be_listlib.c -Dbe_setupval=buddy_list_setupval
+be_maplib.c -Dbe_setupval=buddy_map_setupval -Dbe_map_next=buddy_map_next
+be_rangelib.c -Dbe_setupval=buddy_range_setupval
+be_api.c -Dbe_map_next=buddy_map_next -Dbe_newlongstr=buddy_newlongstr
+be_vm.c -Dbe_instance_setmember=buddy_script_setmember
+be_baselib.c -Dbe_loadmode=buddy_script_loadmode

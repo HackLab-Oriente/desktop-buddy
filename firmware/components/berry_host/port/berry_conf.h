@@ -10,7 +10,8 @@
  *                                heap object: read/write anywhere, from a text file
  *   BE_USE_BYTECODE_LOADER    0  no verifier, and import tries .bec before .be
  *   BE_USE_BYTECODE_SAVER     0
- *   BE_USE_FILE_SYSTEM        0  open() is unrooted: one pack rewrites another's files
+ *   BE_USE_FILE_SYSTEM        0  open() is unrooted: one pack rewrites another's files.
+ *                                This leaves open() itself; pack_sandbox.c hides it
  *   BE_USE_OS_MODULE          0  os.remove / os.listdir, same reason
  *   BE_USE_GLOBAL_MODULE      0  setmember can replace bz_emit itself
  *   BE_USE_SOLIDIFY_MODULE    0  host-side dev tool
@@ -20,6 +21,8 @@
  *   BE_STACK_TOTAL_MAX     2000  20000 is ~234 KB on Xtensa; Tasmota runs 2000
  *   BE_MAX_PARSER_DEPTH      12  25 overflows our tasks
  *   BE_VM_OBSERVABILITY_SAMPLING  13  slow native calls went minutes unchecked
+ *
+ * `bytes` has no switch: see pack_sandbox.c.
  *
  * The prelude uses none of what is turned off. Re-running coc is mandatory
  * after any change here or a new submodule commit — see ../CMakeLists.txt.

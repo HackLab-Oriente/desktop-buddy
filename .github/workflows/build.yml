@@ -50,6 +50,19 @@ jobs:
           target: ${{ matrix.target }}
           path: firmware
 
+      - name: Berry redirects reached the firmware
+        # The host test cannot see CMakeLists.txt. Without a redirect the
+        # firmware still builds, only without that check.
+        working-directory: firmware
+        run: |
+          grep '^be_' components/berry_host/port/redirects.txt | while read -r src flags; do
+            obj=$(find build -name "$src.obj")
+            for f in $flags; do
+              case $f in -D*) sym=${f#*=};; *) sym=__cyg_profile_func_enter;; esac
+              grep -q "$sym" "$obj" || { echo "$src: $sym missing"; exit 1; }
+            done
+          done
+
       - name: Report size
         # Turns each run into a size trend you can read from the log, which
         # is how "the app no longer fits its partition" gets noticed early
@@ -135,8 +148,8 @@ jobs:
 
       - name: Berry script guard (with sanitizers)
         # A main.be with 40 nested ifs put an S3 in a boot loop: it overflowed
-        # the task, and it is recompiled at every boot. The two instrumented
-        # files match CMakeLists.txt. UBSan covers only our side; leaks are
+        # the task, and it is recompiled at every boot. The per-file
+        # flags are the firmware's, from redirects.txt. UBSan covers only our side; leaks are
         # off because a refused script leaks the lexer's buffers.
         working-directory: firmware/host_test
         env:
@@ -148,8 +161,8 @@ jobs:
             python3 tools/coc/coc -o generate src default -c ../port/berry_conf.h)
           INC="-I$B/port -I$B/berry/src -I$B/berry/default -I$B/berry/generate"
           mkdir -p berry_obj
-          for f in $B/berry/src/*.c $B/berry/default/be_modtab.c $B/berry/default/be_port.c; do
-            EXTRA=; case $f in */be_parser.c|*/be_jsonlib.c) EXTRA=-finstrument-functions;; esac
+          for f in $B/berry/src/*.c $B/berry/default/be_modtab.c $B/berry/default/be_port.c $B/port/pack_sandbox.c; do
+            EXTRA=$(sed -n "s/^$(basename $f) //p" $B/port/redirects.txt)
             cc -w -g -O1 -fsanitize=address $EXTRA $INC -c $f -o berry_obj/$(basename $f .c).o
           done
           c++ -std=c++17 -Wall -Wextra \

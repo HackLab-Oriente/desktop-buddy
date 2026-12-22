@@ -12,6 +12,7 @@
 #include <string>
 
 #include "berry.h"
+#include "pack_sandbox.h"
 #include "vm_guard.h"
 
 namespace {
@@ -32,6 +33,7 @@ int load(const std::string& src, bool execute = false, std::string* error = null
   bvm* vm = be_vm_new();
   s_base = here();
   buddy::vm_guard_attach(vm);
+  pack_sandbox_init(vm);
   int err = buddy::vm_guard_load(src.c_str());
   if (err == 0 && execute) err = buddy::vm_guard_call(0, 200 * 1000);
   if (err != 0 && error) *error = buddy::vm_guard_error(err);
@@ -137,6 +139,32 @@ int main() {
   check(run("raise 'x', 'why'\n", &error) == BE_EXCEPTION && error == "why",
         "an ordinary message still gets through");
   check(!buddy::vm_guard_error(BE_MALLOC_FAIL).empty(), "out of memory reads nothing");
+
+  // Ways a script could read memory that is not its own. The first two read a
+  // test key back on the host; the rest crash under ASan without the checks.
+  for (const char* src : {
+           "bytes(-16)._buffer()", "class B : bytes end", "compile('return bytes(4)')()()",
+           "list.iter(5)()", "list.iter({1: 2})()", "map.iter([1, 2])()", "map.keys([1, 2])()",
+           "class X def member(n) return 5 end end list.iter(X())()",
+           "var l = [1] l.('.p') = 5",
+           "import json var m = {} m.('.p') = 1234567 json.dump(m)",
+           "var r = 0..5 r.__lower__ = [1] r.__incr__ = 64 r.iter()()",
+           "open('/etc/hosts')", "compile('/etc/hosts', 'file')",
+       })
+    check(run(src) == BE_EXCEPTION, (std::string("refused: ") + src).c_str());
+  check(run("import string var z = string.char(0) for i : 0..8 z += z end\n"
+            "for c : 0..size(z)-1 if string.toupper(z)[c] != string.char(0) raise 'leak' end end\n") == 0,
+        "string.toupper() returns no leftover memory");
+  check(run("var m = {} for i : 0..3 m[i] = i end var it = m.iter() it()\n"
+            "for i : 0..300 m[str(i)] = i end while true it() end\n") == BE_EXCEPTION,
+        "a map that grows while it is iterated ends the loop");
+  check(run("var m = {} class E def tostring() for i : 0..99 m[str(i)] = i end return 'e' end end\n"
+            "for i : 0..3 m[i] = E() end str(m)\n") == 0,
+        "a map that grows while it is printed");
+  check(run("for i : [1, 2] end for i : {1: 2} end for k : {1: 2}.keys() end\n"
+            "class L : list end for i : L() end for i : 0..2 end\n"
+            "class P var v end var p = P() p.v = 1 p.('v') = 2 if compile('return 3')() != 3 raise 'x' end\n") == 0,
+        "ordinary iteration still works");
 
   std::ifstream file("../../packs/zero/reflexes/main.be");
   std::stringstream zero;
