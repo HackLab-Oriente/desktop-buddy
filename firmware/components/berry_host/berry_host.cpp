@@ -21,6 +21,8 @@ bool berry_host_start() {
 #include <string>
 
 #include "berry.h"
+#include "esp_attr.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -35,6 +37,70 @@ constexpr size_t kMaxScriptBytes = 32 * 1024;
 constexpr size_t kMaxEventName = 64;
 constexpr size_t kMaxPayload = 1024;
 constexpr int64_t kScriptBudgetUs = 500 * 1000;
+
+// main.be is on trial from before it runs until 10 s after boot.ready, and the
+// same around every reload. If it crashes or hangs the board in that time, the
+// next boot leaves it out so that the web UI can come up to replace it.
+// vm_guard catches most scripts sooner and with a better message; this one is
+// for the ways of getting stuck that nobody has listed.
+constexpr uint32_t kOnTrial = 0xB0071009;
+constexpr uint32_t kHung = 0xB007DEAD;
+RTC_NOINIT_ATTR uint32_t s_trial;
+esp_timer_handle_t s_trial_timer;
+volatile bool s_settling = false;
+
+// Boot waits up to 25 s for the network.
+constexpr int64_t kBootTrialUs = 60 * 1000 * 1000;
+constexpr int64_t kReloadTrialUs = 10 * 1000 * 1000;
+constexpr int64_t kSettleUs = 10 * 1000 * 1000;
+
+void trial_expired(void*) {
+  if (s_settling) {
+    s_trial = 0;
+    return;
+  }
+  s_trial = kHung;
+  ESP_EARLY_LOGE(TAG, "reflexes hung the board — restarting without them");
+  esp_restart();
+}
+
+void trial_begin(int64_t limit_us) {
+  if (!s_trial_timer) {
+    esp_timer_create_args_t args = {};
+    args.name = "reflex_trial";
+    args.callback = trial_expired;
+    if (esp_timer_create(&args, &s_trial_timer) != ESP_OK) return;
+  }
+  esp_timer_stop(s_trial_timer);
+  s_settling = false;
+  s_trial = kOnTrial;
+  esp_timer_start_once(s_trial_timer, limit_us);
+}
+
+// Nothing is stuck. Handlers of the first events may still crash, so the
+// marker stays a little longer.
+void trial_settle() {
+  if (!s_trial_timer || s_trial != kOnTrial) return;
+  esp_timer_stop(s_trial_timer);
+  s_settling = true;
+  esp_timer_start_once(s_trial_timer, kSettleUs);
+}
+
+// Read once, at boot. A reset that is nobody's fault (flashing, a factory
+// reset, a brownout) must not cost the owner their reflexes.
+bool trial_failed() {
+  if (s_trial == kHung) return esp_reset_reason() == ESP_RST_SW;
+  if (s_trial != kOnTrial) return false;
+  switch (esp_reset_reason()) {
+    case ESP_RST_PANIC:
+    case ESP_RST_INT_WDT:
+    case ESP_RST_TASK_WDT:
+    case ESP_RST_WDT:
+      return true;
+    default:
+      return false;
+  }
+}
 
 // Prefixes a reflex may not publish into. The registry already assigns these
 // to firmware and to the web UI; this makes the ownership rule something the
@@ -154,8 +220,9 @@ bool run(const char* code, const char* what) {
 // to be destroyed first, so a script that failed to compile -- or that
 // registered two handlers and then threw -- left the reflex layer as a stump,
 // silently, with no way back to what was working.
-bool load_vm() {
-  std::string script = read_file("/flash/reflexes/main.be");
+bool load_vm(bool with_script = true) {
+  std::string script;
+  if (with_script) script = read_file("/flash/reflexes/main.be");
   bvm* vm = be_vm_new();
   if (!vm) { ESP_LOGE(TAG, "no memory for the VM"); return false; }
 
@@ -176,7 +243,9 @@ bool load_vm() {
     return false;
   }
   if (previous) be_vm_delete(previous);
-  if (script.empty())
+  if (!with_script)
+    ESP_LOGE(TAG, "main.be crashed or hung the last boot — skipped, upload another");
+  else if (script.empty())
     ESP_LOGW(TAG, "no /flash/reflexes/main.be — upload one via the web UI");
   else
     ESP_LOGI(TAG, "reflexes loaded");
@@ -210,10 +279,18 @@ int64_t now_us() { return esp_timer_get_time(); }
 bool berry_host_start() {
   // This first load is on the main task; every later one is on the bus task.
   // Safe only because the "*" subscription below does not exist yet.
-  load_vm();
-  bus().subscribe("system.reload", [](const Event&) { load_vm(); });
+  const bool failed = trial_failed();
+  s_trial = 0;
+  if (!failed) trial_begin(kBootTrialUs);
+  load_vm(!failed);
+  bus().subscribe("system.reload", [](const Event&) {
+    trial_begin(kReloadTrialUs);
+    load_vm();
+    trial_settle();
+  });
   bus().subscribe("*", [](const Event& ev) {
     if (ev.name != "system.reload") dispatch(ev);
+    if (ev.name == "boot.ready") trial_settle();
   });
   return true;
 }
