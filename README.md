@@ -199,6 +199,8 @@ plan de talleres](docs/workshops.md) y [cómo contribuir](CONTRIBUTING.md).
 
 ## Estado
 
-En construcción activa durante los talleres (4 sesiones, del 29 de agosto al
-19 de septiembre de 2026 — ver [docs/workshops.md](docs/workshops.md)). Todo
-lo que hay aquí es una propuesta — discútela. Licencia: [MIT](LICENSE).
+En construcción activa. El plan arrancó con los talleres (4 sesiones, del 29 de
+agosto al 19 de septiembre de 2026 — ver [docs/workshops.md](docs/workshops.md))
+y ahora se organiza por resultados: los milestones están en
+[CONTRIBUTING.md](CONTRIBUTING.md#dónde-está-el-trabajo). Todo lo que hay aquí
+es una propuesta — discútela. Licencia: [MIT](LICENSE).

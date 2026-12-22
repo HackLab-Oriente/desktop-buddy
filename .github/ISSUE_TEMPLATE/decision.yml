@@ -54,6 +54,6 @@ body:
     id: cuando
     attributes:
       label: Para cuándo hace falta
-      description: Qué se bloquea si no se decide. P. ej. "antes de la sesión 2".
+      description: Qué se bloquea si no se decide. P. ej. "antes de empezar el milestone C".
     validations:
       required: false
