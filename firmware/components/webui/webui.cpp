@@ -180,10 +180,32 @@ esp_err_t get_captive_portal(httpd_req_t* req) {
   return httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "Not Found");
 }
 
+// True when the request came in over the provisioning AP, and when that cannot
+// be told. s_ap_mode alone is not enough now that the portal closes without a
+// reboot: a POST /reflex sent over the AP and still queued behind a slow
+// request would be served after the flag cleared, and a reflex persists.
+bool from_portal(httpd_req_t* req) {
+  if (s_ap_mode) return true;
+  struct sockaddr_storage local = {};
+  socklen_t len = sizeof(local);
+  if (getsockname(httpd_req_to_sockfd(req), reinterpret_cast<struct sockaddr*>(&local), &len) != 0)
+    return true;
+  uint32_t v4 = 0;   // network order
+  if (local.ss_family == AF_INET) {
+    v4 = reinterpret_cast<const struct sockaddr_in*>(&local)->sin_addr.s_addr;
+  } else {
+    // httpd listens on a dual-stack socket, so IPv4 arrives as ::ffff:a.b.c.d
+    const auto* a = reinterpret_cast<const uint8_t*>(
+        &reinterpret_cast<const struct sockaddr_in6*>(&local)->sin6_addr);
+    memcpy(&v4, a + 12, sizeof v4);
+  }
+  return v4 == htonl(0xC0A80401);   // 192.168.4.1, the AP's own address
+}
+
 esp_err_t get_reflex(httpd_req_t* req) {
   // The reflex editor is for the owner on the home LAN; the provisioning AP
   // is for whoever scanned the QR, and those are not the same person.
-  if (s_ap_mode) return httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "Not in provisioning mode");
+  if (from_portal(req)) return httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "Not in provisioning mode");
 
   // ESP-IDF's default response type is text/html, so a reflex containing a
   // <script> tag executes in the browser of whoever opens this URL.
@@ -213,7 +235,7 @@ bool content_type_ok(httpd_req_t* req) {
 }
 
 esp_err_t post_reflex(httpd_req_t* req) {
-  if (s_ap_mode) return httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "Not in provisioning mode");
+  if (from_portal(req)) return httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "Not in provisioning mode");
 
   if (!content_type_ok(req))
     return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "send content-type: application/json");
@@ -291,8 +313,8 @@ bool close_portal() {
     ESP_LOGE(TAG, "portal still open: %s", esp_err_to_name(err));
     return false;
   }
-  // Only after the AP is gone: this flag is what keeps /reflex away from
-  // whoever scanned the QR.
+  // Only after the AP is gone. Requests it already delivered are still queued
+  // in httpd; from_portal() is what keeps those away from /reflex.
   s_ap_mode = false;
   mdns_free();
 
@@ -446,13 +468,15 @@ bool wifi_start(const char* ssid, const char* pass) {
   mdns_hostname_set("config");
   mdns_instance_name_set("Buddy Zero");
   
+  // Before anything that can close the portal: config.closed overtaking
+  // config.setup would leave the QR of a dead AP on screen for good.
+  bus().publish("config.setup", ssid_ap);
+
   bus().subscribe("touch.hold", [](const Event&) {
     if (s_ap_mode) s_close_asked = true;
   });
   if (xTaskCreate(portal_task, "portal", 4096, nullptr, 5, nullptr) != pdPASS)
     ESP_LOGE(TAG, "no memory for the portal task — no captive DNS, no closing");
-  
-  bus().publish("config.setup", ssid_ap);
   
   return false;
 }
