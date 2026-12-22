@@ -9,7 +9,7 @@ Expressions, el adaptador de cerebro cloud y la web de recarga en caliente.
 |---|---|
 | Bus, Berry, web UI, cerebro cloud, tacto, NFC | ✓ |
 | Cara GC9A01 a color | ✓ frame completo + caché PSRAM, **33 fps medidos** |
-| Modelo local / voz | ✓ / planificado |
+| Modelo local / voz | probado en un spike, no integrado / planificado |
 | Verificado | en hardware, completo |
 
 ## La capa gráfica
@@ -49,7 +49,7 @@ después del init del panel — el arranque se lee como oscuro → estática →
 El logo del HackLab «sintoniza» como una tele estropeada (~1,6 s) y la línea
 de estado la publican los pasos reales de `app_main` vía `boot.status`.
 `boot.ready` hace glitch del splash a la cara. En un arranque típico la línea
-se queda ~4 s en "connecting wifi": ese es el cuello de botella honesto. Si la
+se queda ~4 s en "conectando wifi": ese es el cuello de botella honesto. Si la
 red no responde, espera 15 s y la criatura despierta igual; el WiFi se sigue
 reintentando por detrás.
 
@@ -190,6 +190,9 @@ c++ -std=c++17 -Wall -fsanitize=address,undefined -fno-sanitize-recover=all \
   -I../components/expressions test_latin1.cpp -o test_latin1
 ./test_latin1 # se espera: "latin1: all tests passed"
 ```
+
+Estos tres son un ejemplo. La lista completa, con el comando exacto de cada uno,
+está en [build.yml](../.github/workflows/build.yml).
 
 ## Estado
 

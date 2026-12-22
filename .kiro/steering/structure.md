@@ -1,9 +1,9 @@
 # Project Structure
 
 > Status: `firmware/`, `packs/`, `hardware/`, `docs/` and `spikes/` exist and
-> build. `webui/` and `hub/` are still planned only. The device currently has
-> no runtime configuration — WiFi and the API key are compiled in via Kconfig,
-> which is the single biggest blocker to handing a built board to anyone else.
+> build. `hub/` is still planned only. WiFi can be set at runtime from the setup
+> portal; the API key is still compiled in via Kconfig (#5), which is the
+> biggest blocker to handing a built board to anyone else.
 
 ## Organization Philosophy
 
@@ -30,7 +30,7 @@ as the tutorial — every framework mechanism demonstrated there. Packs never
 contain secrets.
 
 ### Web UI
-**Location**: `webui/`
+**Location**: `firmware/components/webui/`
 **Purpose**: Device-hosted configuration and pack editor. Must stay small
 enough to serve from ESP32 flash.
 
@@ -105,4 +105,4 @@ Registry components go in `idf_component.yml`. A fresh clone therefore needs
   the interface).
 
 ---
-_Source of truth: `README.md`, `docs/architecture.md`. Updated: 2026-08-05_
+_Source of truth: `README.md`, `docs/architecture.md`. Updated: 2026-12-22_

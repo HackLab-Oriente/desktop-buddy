@@ -1,5 +1,9 @@
 # Plan de talleres — 4 sesiones × 4 h
 
+> **Histórico.** Es el plan de agosto y septiembre de 2026, tal como se escribió;
+> los estados y las listas de «lo que no existe» son de esas fechas. El trabajo de
+> hoy está en los milestones: [CONTRIBUTING.md](../CONTRIBUTING.md#dónde-está-el-trabajo).
+
 Plan guiado por una restricción que no cambia: **cada sesión termina con algo
 que visiblemente funciona.**
 

@@ -48,10 +48,9 @@ is a hard constraint on design, not a courtesy: the set of emotions, moods and
 actions is a collective decision, so prefer structures the group can change
 without a rewrite, and present options rather than a chosen aesthetic.
 
-It has a concrete consequence today: the emotion table lives in C++
-(`face_model.h`), which is the most dictatorial place it could be. Moving it
-into pack data is both the governance fix and the natural first payload for the
-configuration API.
+That is why expressions and moods are pack data (`faces/expressions.json` and
+`pack.json`), not a C++ table. The system prompt is the piece still compiled in
+(`main.cpp`); it belongs in the pack too.
 
 ## Open Decisions
 
@@ -77,4 +76,4 @@ configuration API.
 
 ---
 _Source of truth: `docs/architecture.md` (decided vs open items are marked),
-`docs/workshops.md` (scope per session). Updated: 2026-08-05_
+`docs/workshops.md` (scope per session). Updated: 2026-12-22_

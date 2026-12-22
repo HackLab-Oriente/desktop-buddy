@@ -57,7 +57,7 @@ implementations: on-device cloud adapter (default), optional hub server, none
 - **Boot is a visible contract.** `face_start()` runs first so the splash
   covers the slow work; each step publishes `boot.status`, and `boot.ready`
   ends it. Status text must reflect real steps, never a timer — on a normal
-  boot it sits on "connecting wifi" for ~4 s because that is where the time
+  boot it sits on "conectando wifi" for ~4 s because that is where the time
   genuinely goes.
 - **Behavior is data, not firmware**: anything a pack author touches must be
   hot-reloadable via the web UI. Recompiling to change behavior is a bug.
@@ -65,14 +65,16 @@ implementations: on-device cloud adapter (default), optional hub server, none
   touch = mute (half-duplex, no AEC). Whole-clip HTTPS POST for STT — no
   streaming STT in v1. Wake word (microWakeWord) is v2.
 - **Provider picks** (see `docs/services.md`; all swappable behind the Brain):
-  Claude Haiku 4.5 (LLM), Groq Whisper large-v3-turbo (STT), OpenAI
+  Claude Haiku 4.5 (LLM), OpenAI gpt-4o-mini-transcribe (STT), OpenAI
   gpt-4o-mini-tts (TTS); an OpenAI-only single-account preset must also work.
   Stream LLM replies — that's where perceived latency is won.
 - **Memory discipline**: DMA + WiFi buffers in internal RAM only; TLS ≈ 50 KB
-  per connection; big buffers (LVGL, audio) in PSRAM. Audio tasks pinned to
+  per connection; big buffers (eye cache, audio) in PSRAM. Audio tasks pinned to
   core 1, network to core 0.
 - **Secrets in NVS only**, entered via web UI. Never in packs — packs must be
-  shareable without leaking keys.
+  shareable without leaking keys. *Not there yet:* WiFi is (the setup portal),
+  the Anthropic key is still compiled in via Kconfig (#5), so a built binary
+  contains it and must not be shared.
 
 ## Development Standards
 
@@ -99,6 +101,9 @@ ESP-IDF v6.1 (install as workshop pre-work — it can eat an hour per laptop).
 ```bash
 source ~/.espressif/tools/activate_idf_v6.1.sh
 git submodule update --init          # Berry + LovyanGFX
+# Berry tables: without them the build passes but the buddy has no reflexes
+(cd firmware/components/berry_host/berry && mkdir -p generate &&
+  python3 tools/coc/coc -o generate src default -c ../port/berry_conf.h)
 cd firmware && idf.py set-target esp32s3 && idf.py -p <PORT> build flash monitor
 ```
 
@@ -111,4 +116,4 @@ consistent", a `python` vs `python3` symlink mismatch has crept in — run
 
 ---
 _Source of truth: `docs/architecture.md`, `docs/services.md`,
-`docs/hardware.md`, `spikes/*/README.md`. Updated: 2026-08-05_
+`docs/hardware.md`, `spikes/*/README.md`. Updated: 2026-12-22_
