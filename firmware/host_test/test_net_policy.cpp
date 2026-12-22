@@ -168,6 +168,20 @@ void a_portal_that_cannot_open_goes_back_to_the_station() {
   assert(w.opened == 1 && w.policy.state() == S::kJoining && w.kicks > 0);
 }
 
+// Boot of a new board, and esp_wifi_start() runs out of memory once.
+void a_first_portal_that_fails_is_tried_again() {
+  World w(false, false);
+  w.ap_works = false;
+  w.run(5 * kMin);
+  assert(w.opened > 1 && !w.portal);
+  w.ap_works = true;
+  w.run(NetPolicy::kKickMs + 1000);
+  assert(w.portal);
+  // Once it has been up, closing it is final.
+  w.run(60 * kMin);
+  assert(!w.portal && w.closed == 1);
+}
+
 }  // namespace
 
 int main() {
@@ -183,5 +197,6 @@ int main() {
   the_gesture_closes_it_behind_our_back();
   a_refused_close_is_asked_again();
   a_portal_that_cannot_open_goes_back_to_the_station();
+  a_first_portal_that_fails_is_tried_again();
   std::cout << "All net_policy tests passed!" << std::endl;
 }

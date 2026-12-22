@@ -59,7 +59,7 @@ void wifi_handler(void*, esp_event_base_t base, int32_t id, void* data) {
     s_sta_started = true;
     s_need_connect = true;
   } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
-    s_has_ip = false;
+    if (s_has_ip.exchange(false)) ESP_LOGW(TAG, "wifi lost, retrying");
     s_need_connect = true;
   } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_STOP) {
     s_sta_started = false;
@@ -68,6 +68,8 @@ void wifi_handler(void*, esp_event_base_t base, int32_t id, void* data) {
     auto* ev = static_cast<ip_event_got_ip_t*>(data);
     ESP_LOGI(TAG, "got ip: " IPSTR, IP2STR(&ev->ip_info.ip));
     s_has_ip = true;
+  } else if (base == IP_EVENT && id == IP_EVENT_STA_LOST_IP) {
+    s_has_ip = false;   // still associated: the lease ran out
   }
 }
 
@@ -75,7 +77,7 @@ void wifi_handler(void*, esp_event_base_t base, int32_t id, void* data) {
 // tells a typo, which needs the QR back, from a router that is down, which
 // does not. Losing the mark is harmless: BOOT still opens the portal.
 constexpr char kNvsNamespace[] = "buddy";
-constexpr char kNvsUnproven[] = "wifi_unproven";
+constexpr char kNvsUnproven[] = "wifi.unproven";
 
 bool load_unproven() {
   nvs_handle_t h;
@@ -129,6 +131,45 @@ constexpr char kSetupPage[] =
     "</div>"
     "</body>";
 
+// The address the client connected to, in network order. It tells the AP from
+// the home LAN for good, which s_ap_mode cannot: httpd outlives both switches,
+// so a request can be served in one mode after arriving in the other.
+bool local_address(httpd_req_t* req, uint32_t* v4) {
+  struct sockaddr_storage local = {};
+  socklen_t len = sizeof(local);
+  if (getsockname(httpd_req_to_sockfd(req), reinterpret_cast<struct sockaddr*>(&local), &len) != 0)
+    return false;
+  if (local.ss_family == AF_INET) {
+    *v4 = reinterpret_cast<const struct sockaddr_in*>(&local)->sin_addr.s_addr;
+  } else {
+    // httpd listens on a dual-stack socket, so IPv4 arrives as ::ffff:a.b.c.d
+    const auto* a = reinterpret_cast<const uint8_t*>(
+        &reinterpret_cast<const struct sockaddr_in6*>(&local)->sin6_addr);
+    memcpy(v4, a + 12, sizeof *v4);
+  }
+  return true;
+}
+
+constexpr uint32_t kApAddress = 0xC0A80401;   // 192.168.4.1, host order
+
+// Two questions and not one negated, because they fail in opposite directions:
+// when it cannot be told, /reflex must be refused and so must /setup.
+//
+// from_portal: could this have come over the AP? A POST /reflex queued behind a
+// slow request would be served after the portal closed, and a reflex persists.
+bool from_portal(httpd_req_t* req) {
+  uint32_t v4 = 0;
+  return s_ap_mode || !local_address(req, &v4) || v4 == htonl(kApAddress);
+}
+
+// surely_portal: did this certainly come over the AP? Otherwise any page open on
+// the home LAN could loop POST /setup and win the moment BOOT opens the portal,
+// moving the buddy to a network of its choosing.
+bool surely_portal(httpd_req_t* req) {
+  uint32_t v4 = 0;
+  return s_ap_mode && local_address(req, &v4) && v4 == htonl(kApAddress);
+}
+
 esp_err_t get_root(httpd_req_t* req) {
   if (s_ap_mode) {
     httpd_resp_set_status(req, "302 Found");
@@ -146,7 +187,7 @@ esp_err_t get_setup(httpd_req_t* req) {
 }
 
 esp_err_t post_setup(httpd_req_t* req) {
-  if (!s_ap_mode) {
+  if (!surely_portal(req)) {
     return httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "Provisioning only allowed in AP mode");
   }
 
@@ -189,7 +230,7 @@ esp_err_t post_setup(httpd_req_t* req) {
   strlcpy(reinterpret_cast<char*>(cfg.sta.password), payload.pass, sizeof(cfg.sta.password));
   
   s_portal_mu.lock();   // not released: the only way on from here is esp_restart()
-  if (!s_ap_mode) {
+  if (!surely_portal(req)) {
     s_portal_mu.unlock();
     return httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "Provisioning only allowed in AP mode");
   }
@@ -199,12 +240,14 @@ esp_err_t post_setup(httpd_req_t* req) {
   
   vTaskDelay(pdMS_TO_TICKS(1000));
   
-  save_unproven(true);   // before the credentials: see load_unproven()
   ESP_ERROR_CHECK(esp_wifi_stop());
   ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
   ESP_ERROR_CHECK(esp_wifi_set_storage(WIFI_STORAGE_FLASH));
   ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &cfg));
-  
+  // After the credentials: the other way round, a rejected password would leave
+  // the mark on the old network, which did work.
+  save_unproven(true);
+
   esp_restart();
   return ESP_OK;
 }
@@ -216,28 +259,6 @@ esp_err_t get_captive_portal(httpd_req_t* req) {
     return httpd_resp_send(req, nullptr, 0);
   }
   return httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "Not Found");
-}
-
-// True when the request came in over the provisioning AP, and when that cannot
-// be told. s_ap_mode alone is not enough now that the portal closes without a
-// reboot: a POST /reflex sent over the AP and still queued behind a slow
-// request would be served after the flag cleared, and a reflex persists.
-bool from_portal(httpd_req_t* req) {
-  if (s_ap_mode) return true;
-  struct sockaddr_storage local = {};
-  socklen_t len = sizeof(local);
-  if (getsockname(httpd_req_to_sockfd(req), reinterpret_cast<struct sockaddr*>(&local), &len) != 0)
-    return true;
-  uint32_t v4 = 0;   // network order
-  if (local.ss_family == AF_INET) {
-    v4 = reinterpret_cast<const struct sockaddr_in*>(&local)->sin_addr.s_addr;
-  } else {
-    // httpd listens on a dual-stack socket, so IPv4 arrives as ::ffff:a.b.c.d
-    const auto* a = reinterpret_cast<const uint8_t*>(
-        &reinterpret_cast<const struct sockaddr_in6*>(&local)->sin6_addr);
-    memcpy(&v4, a + 12, sizeof v4);
-  }
-  return v4 == htonl(0xC0A80401);   // 192.168.4.1, the AP's own address
 }
 
 esp_err_t get_reflex(httpd_req_t* req) {
@@ -294,10 +315,17 @@ esp_err_t post_reflex(httpd_req_t* req) {
   char buf[512];
   size_t remaining = req->content_len;
   bool ok = true;
+  int timeouts = 0;
   while (remaining > 0) {
     const size_t want = remaining < sizeof buf ? remaining : sizeof buf;
     const int n = httpd_req_recv(req, buf, want);
-    if (n == HTTPD_SOCK_ERR_TIMEOUT) continue;   // a pause is not an ending
+    if (n == HTTPD_SOCK_ERR_TIMEOUT) {
+      // A pause is not an ending, but a laptop that fell asleep mid-upload would
+      // hold the only httpd task, and the portal could open with nobody serving.
+      if (++timeouts < 3) continue;
+      ok = false;
+      break;
+    }
     if (n <= 0) { ok = false; break; }
     if (fwrite(buf, 1, static_cast<size_t>(n), f) != static_cast<size_t>(n)) {
       ok = false;
@@ -427,11 +455,11 @@ void portal_task(void*) {
 void open_portal() {
   s_portal_alive = true;
   s_close_asked = false;   // a gesture meant for the previous portal
-  s_ap_mode = true;
 
   // A STA that was never started is fine to stop. No ESP_ERROR_CHECK from here
   // on: this runs hours after boot, on a button press.
   esp_wifi_stop();
+  s_ap_mode = true;
   esp_err_t err = esp_wifi_set_mode(WIFI_MODE_AP);
 
   uint8_t mac[6] = {};
@@ -573,6 +601,7 @@ bool wifi_start(const char* ssid, const char* pass) {
   ESP_ERROR_CHECK(esp_wifi_init(&init));
   esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, wifi_handler, nullptr);
   esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, wifi_handler, nullptr);
+  esp_event_handler_register(IP_EVENT, IP_EVENT_STA_LOST_IP, wifi_handler, nullptr);
 
   wifi_config_t cfg = {};
   esp_wifi_get_config(WIFI_IF_STA, &cfg);
@@ -587,6 +616,9 @@ bool wifi_start(const char* ssid, const char* pass) {
       memcpy(cfg.sta.ssid, ssid, strnlen(ssid, sizeof(cfg.sta.ssid)));
       strlcpy(reinterpret_cast<char*>(cfg.sta.password), pass ? pass : "",
               sizeof(cfg.sta.password));
+      // RAM, or the factory default is saved as if it were the owner's choice
+      // and correcting it in menuconfig does nothing until a factory reset.
+      esp_wifi_set_storage(WIFI_STORAGE_RAM);
       err = esp_wifi_set_config(WIFI_IF_STA, &cfg);
     }
     if (err == ESP_OK) err = esp_wifi_start();
@@ -596,7 +628,7 @@ bool wifi_start(const char* ssid, const char* pass) {
   bus().subscribe("touch.hold", [](const Event&) {
     if (s_ap_mode) s_close_asked = true;
   });
-  if (xTaskCreatePinnedToCore(net_task, "net", 4096, nullptr, 4, nullptr, 0) != pdPASS) {
+  if (xTaskCreatePinnedToCore(net_task, "net", 5120, nullptr, 4, nullptr, 0) != pdPASS) {
     ESP_LOGE(TAG, "no memory for the net task — no wifi and no portal");
     return false;
   }
@@ -609,8 +641,11 @@ bool wifi_start(const char* ssid, const char* pass) {
   // Its own status line: this wait is ten seconds long and the splash was
   // still saying "connecting wifi", which by then is not true.
   bus().publish("boot.status", "sincronizando hora");
-  esp_netif_sntp_sync_wait(pdMS_TO_TICKS(10000));
-  return true;
+  // In slices, so a portal opened meanwhile gets its QR on screen: it is the cue
+  // to let go of BOOT, and holding on until 10 s erases everything.
+  for (int i = 0; i < 50 && !(xEventGroupGetBits(s_wifi_events) & kPortal); i++)
+    if (esp_netif_sntp_sync_wait(pdMS_TO_TICKS(200)) == ESP_OK) break;
+  return wifi_online();
 }
 
 bool wifi_online() { return s_has_ip; }
@@ -620,13 +655,12 @@ void wifi_portal_open() { s_open_asked = true; }
 bool webui_start() {
   httpd_handle_t server = nullptr;
   httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
-  // Without this, seven idle sockets take every slot and never yield one.
-  // lwIP has ten in total, and SNTP holds one for the life of the device, so
-  // the brain loses its TLS socket too.
+  // Without this, idle sockets take every slot and never yield one.
   cfg.lru_purge_enable = true;
-  // The portal can open at any time and its DNS holds one of lwIP's ten
-  // sockets, so the server always leaves it room or the LRU purge never runs.
-  cfg.max_open_sockets = 6;
+  // lwIP has ten sockets: three are httpd's own, the brain keeps one open and
+  // the portal's DNS takes another. One more here and an accept() fails while
+  // httpd still sees a free slot, so the LRU purge never runs.
+  cfg.max_open_sockets = 5;
   cfg.max_uri_handlers = sizeof kRoutes / sizeof *kRoutes;
   cfg.uri_match_fn = httpd_uri_match_wildcard;
 

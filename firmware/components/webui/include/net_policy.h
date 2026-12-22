@@ -34,6 +34,8 @@ class NetPolicy {
 
   static constexpr int64_t kUnprovenMs = 30 * 1000;
   static constexpr int64_t kKickMs = 30 * 1000;
+  // Also with no saved network: the QR is on a screen anyone can read, and BOOT
+  // or a reboot brings it back.
   static constexpr int64_t kPortalIdleMs = 10 * 60 * 1000;
   // Even with someone joined. A phone left on the AP would otherwise keep a
   // buddy with a good network offline for good.
@@ -58,10 +60,12 @@ class NetPolicy {
         // its chance: a typo gets the QR once per boot, not on a loop.
         unproven_ = false;
         closing_ = false;
+        retry_open_ = !has_creds_ && !came_up_;
         state_ = has_creds_ ? State::kJoining : State::kIdle;
         since_ms_ = kick_ms_ = in.now_ms;
         return Action::kNone;
       }
+      came_up_ = true;
       if (closing_) {
         if (in.now_ms - asked_ms_ < kCloseRetryMs) return Action::kNone;
         asked_ms_ = in.now_ms;
@@ -82,6 +86,8 @@ class NetPolicy {
     }
 
     if (want_open_) return open(in.now_ms);
+    // With no network there is nothing else to fall back on.
+    if (retry_open_ && in.now_ms - since_ms_ >= kKickMs) return open(in.now_ms);
 
     if (state_ == State::kOnline && !in.has_ip) {
       state_ = State::kJoining;
@@ -107,7 +113,7 @@ class NetPolicy {
 
  private:
   Action open(int64_t now_ms) {
-    want_open_ = false;
+    want_open_ = retry_open_ = came_up_ = false;
     state_ = State::kPortal;
     since_ms_ = active_ms_ = now_ms;
     return Action::kOpenPortal;
@@ -117,6 +123,8 @@ class NetPolicy {
   bool unproven_;
   bool want_open_;
   bool closing_ = false;
+  bool came_up_ = false;    // this portal was seen alive at least once
+  bool retry_open_ = false;
   State state_;
   int64_t since_ms_;       // entered this state
   int64_t kick_ms_;

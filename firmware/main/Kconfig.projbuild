@@ -4,7 +4,8 @@ config BUDDY_WIFI_SSID
     string "WiFi SSID"
     default ""
     help
-      The factory default; a network saved from the portal wins over it.
+      The factory default, never written to flash: a network saved from
+      the portal wins over it.
       Leave empty and the buddy opens its provisioning portal on boot.
 
 config BUDDY_WIFI_PASS

@@ -520,7 +520,7 @@ void face_task(void*) {
   s_dirty = true;
 
   int gaze_x = 0, gaze_y = 0;
-  bool was_saying = false;
+  bool was_saying = false, drew_qr = false;
   int64_t next_blink = 2000, next_saccade = 1500;
   for (;;) {
     const int64_t now = esp_log_timestamp();
@@ -539,7 +539,12 @@ void face_task(void*) {
 
     // After speech, not before it: the portal can now open on a living buddy,
     // and the QR stands in for the eyes, not for the whole creature.
-    if (s_ap_mode) {
+    //
+    // Compared with what was last drawn: s_dirty alone can be cleared by a frame
+    // of eyes that was already on its way when the portal opened.
+    const bool ap_mode = s_ap_mode;
+    if (ap_mode != drew_qr) { drew_qr = ap_mode; s_dirty = true; }
+    if (ap_mode) {
       if (s_dirty) {
         s_dirty = false;
         std::lock_guard<std::mutex> lock(s_qr_mu);
@@ -686,6 +691,7 @@ void face_start() {
     } else {
         snprintf(s_ap_qr, sizeof(s_ap_qr), "WIFI:T:WPA;S:%s;P:;;", ev.payload.c_str());
     }
+    s_say_until = 0;   // the QR is the cue to let go of BOOT; it cannot wait 8 s
     s_ap_mode = true;
     s_dirty = true;
   });

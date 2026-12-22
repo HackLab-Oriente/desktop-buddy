@@ -1,6 +1,7 @@
 # API de configuración — propuesta de contrato
 
-> **PROPUESTA. Nada de esto existe todavía en código.** Es el contrato que
+> **PROPUESTA. De esto solo existe en código el [portal SoftAP](#portal-softap),
+> con sus eventos.** Lo demás es el contrato que
 > firmware y web necesitan acordar *antes* de escribir cada uno su mitad, para
 > que las dos mitades se encuentren. Una decisión sigue abierta y está marcada
 > como tal: la autenticación.
@@ -18,10 +19,9 @@ Tres hechos, porque explican por qué este documento existe:
    y `BUDDY_ANTHROPIC_API_KEY` viven en `Kconfig.projbuild`. Cambiar de red
    significa recompilar, que va contra las reglas de la casa. El propio
    Kconfig ya lo admite: *«PoC only — v1 stores this in NVS via web UI»*.
-2. **La partición NVS existe y nadie la usa.** 24 KB en `0x9000`. El proyecto
-   solo llama a `nvs_flash_init()` para el driver de WiFi; no hay namespace
-   propio, ni una lectura, ni una escritura. Terreno limpio: no hay nada que
-   migrar.
+2. **La partición NVS casi no se usa.** 24 KB en `0x9000`. La red del portal la
+   guarda el driver de WiFi en su propio namespace. En el nuestro, `buddy`, hay
+   una sola clave, `wifi.unproven`. No hay nada que migrar.
 3. **El web UI no tiene autenticación.** Tres endpoints (`GET /`,
    `GET /reflex`, `POST /reflex`) y ninguno pide nada. Hoy eso significa
    «cualquiera en tu WiFi puede cambiar el comportamiento de tu buddy». Con
@@ -95,6 +95,9 @@ plano, con una tabla de traducción:
 | `brain.model` | `brain.model` | | `voice.tts.api_key` | `tts.key` |
 | `brain.api_key` | `brain.key` | | `pack.active` | `pack.active` |
 
+`wifi.unproven` ya existe y no es configuración: es estado interno, dice que la
+red puesta en el portal todavía no conectó nunca. `GET /config` no lo devuelve.
+
 Namespace único: `buddy`. Claves planas en vez de un blob JSON entero por dos
 razones: NVS da atomicidad por clave (cambiar el modelo no reescribe la clave
 de API), y un blob corrupto se lleva por delante hasta el WiFi.
@@ -156,7 +159,8 @@ nombres finales los firma Juan Esteban.
 
 Así los flasheos actuales siguen funcionando (hay `sdkconfig` con credenciales
 reales por ahí), NVS pasa a ser una capa de override, y «reset de fábrica»
-tiene una definición de una línea: borrar el namespace `buddy`.
+tiene una definición de una línea: borrar la partición NVS entera (el driver de
+WiFi guarda la red en su namespace, no en `buddy`).
 
 Esa regla es además la que resuelve el taller **sin código nuevo**: la red de
 la sala entra por `menuconfig` al flashear, los buddies arrancan conectados, y
@@ -214,10 +218,10 @@ el portal, y el buddy sigue vivo mientras reintenta la red en segundo plano.
 | la red se puso en el portal y nunca conectó (casi siempre, una clave mal escrita) | a los 30 s vuelve a abrir el portal, una vez por arranque |
 | BOOT mantenido 3 s | abre el portal, aunque esté conectado. Es la salida para un buddy que cambia de casa |
 | BOOT mantenido 10 s | reset de fábrica: borra la partición NVS entera |
-| 10 min sin nadie unido al AP, o 30 min en total | cierra el portal y vuelve a la red guardada |
+| 10 min sin nadie unido al AP, o 30 min en total | cierra el portal y vuelve a la red guardada. Sin red guardada, el WiFi queda apagado hasta mantener BOOT 3 s o reiniciar |
 
 Una clave mal puesta por `menuconfig` no abre el portal sola: para el firmware es
-igual que un router apagado. Ahí hay que usar BOOT.
+igual que un router apagado. Se corrige recompilando o con BOOT.
 
 El portal cautivo se abre solo si el DNS responde a todo con la IP del
 dispositivo: iOS sondea `captive.apple.com` y saca la hoja de login, Android
