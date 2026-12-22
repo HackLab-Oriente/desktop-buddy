@@ -178,6 +178,7 @@ firmware/     núcleo ESP-IDF (C++): drivers, bus de eventos, VM Berry, web
 packs/        packs de personalidad (scripts + assets); packs/zero es la semilla
 hardware/     guías de cableado por placa, diagramas, máscaras imprimibles
 docs/         arquitectura, decisiones, talleres — índice en docs/README.md
+site/         el sitio web de la documentación, construido desde los .md
 spikes/       experimentos desechables; solo sus conclusiones van a main
 ```
 
@@ -185,9 +186,8 @@ spikes/       experimentos desechables; solo sus conclusiones van a main
 
 ### 📖 **[hacklaboriente.org/desktop-buddy](https://hacklaboriente.org/desktop-buddy/)**
 
-Ahí está todo, con los documentos interactivos funcionando de verdad: la
-reunión de equipos, el registro de eventos, el explorador de parámetros, el
-laboratorio de cadenas de Markov y las dos arquitecturas.
+Ahí está todo, con buscador: la guía para usar tu buddy, cómo crear packs, el
+hardware, el firmware y los documentos interactivos funcionando de verdad.
 
 Si solo vas a leer tres cosas: [la arquitectura](docs/architecture.md), [el
 plan de talleres](docs/workshops.md) y [cómo contribuir](CONTRIBUTING.md).

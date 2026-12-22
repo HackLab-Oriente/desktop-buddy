@@ -2,6 +2,10 @@
 
 **Publicado en → [hacklaboriente.org/desktop-buddy](https://hacklaboriente.org/desktop-buddy/)**
 
+El sitio se construye con [`site/`](../site/) a partir de estos mismos archivos:
+edita aquí el `.md` y la página cambia al fusionar. Un documento nuevo se agrega
+al menú en [`site/paginas.mjs`](../site/paginas.mjs).
+
 Los `.html` son interactivos y autocontenidos: funcionan en la web publicada y
 también abriéndolos desde el disco sin internet. Lo que **no** funciona es
 verlos desde el navegador de archivos de GitHub — ahí sale el código fuente.

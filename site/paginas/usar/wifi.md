@@ -1,0 +1,32 @@
+# Conectarlo al WiFi
+
+No necesitas computador ni instalar una app: basta un teléfono.
+
+## La primera vez
+
+1. **Enciende el buddy.** Si no tiene ninguna red guardada, la pantalla muestra un código QR y dice «Escanea el QR».
+2. **Escanéalo con la cámara del teléfono**, a unos 10–20 cm. El teléfono se une a una red que se llama `buddy-` y cuatro caracteres.
+3. **Espera a que se abra la página «Configuración Wi-Fi».** Si no aparece, abre `http://192.168.4.1/setup` en el navegador.
+4. **Escribe el nombre y la contraseña de tu red** y guarda. El buddy se reinicia y se conecta.
+
+Tu red tiene que ser de **2,4 GHz**. El buddy no ve las de 5 GHz.
+
+## Si te equivocas en la contraseña
+
+Espera unos 30 segundos. Si la red que acabas de poner nunca conectó, el QR vuelve a aparecer y puedes corregirla. Pasa una vez por arranque; después, usa el botón BOOT.
+
+## Cambiar de red
+
+Mantén presionado el botón **BOOT** de la placa durante **3 segundos** y suéltalo cuando aparezca el QR. Funciona aunque el buddy esté conectado.
+
+## Cerrar el QR sin configurar nada
+
+Mantén el dedo **10 segundos** en el pad. El buddy vuelve a su cara y reintenta la red que tenía. También se cierra solo a los 10 minutos si nadie se conecta, y a los 30 en cualquier caso.
+
+## Qué sigue funcionando sin internet
+
+La cara, las luces y las reacciones al tacto. Lo que no puede hacer es conversar, porque para eso consulta un servicio en internet.
+
+:::note
+La clave para conversar todavía se pone al compilar el firmware, no desde el teléfono. Está en [el arranque](../../../README.md#arranque-en-5-minutos).
+:::

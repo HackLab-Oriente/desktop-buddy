@@ -40,7 +40,7 @@
   .presets .note { align-self: center; color: var(--muted); font-size: 16px; }
 
   .grid { display: grid; grid-template-columns: minmax(380px, 5fr) minmax(420px, 6fr); gap: 20px; }
-  @media (max-width: 980px) { .grid { grid-template-columns: 1fr; } }
+  @media (max-width: 980px) { .grid { grid-template-columns: minmax(0, 1fr); } .knob .opts { flex-wrap: wrap; } .tiles2 > * { min-width: 0; } }
 
   .knob { background: var(--card); border: 1px solid var(--line); border-radius: 14px;
     padding: 16px 18px; margin-bottom: 14px; }

@@ -1,0 +1,14 @@
+{
+  "name": "desktop-buddy-docs",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/sync.mjs && astro build",
+    "dev": "node scripts/sync.mjs && astro dev"
+  },
+  "dependencies": {
+    "@astrojs/starlight": "^0.43.4",
+    "astro": "^7.5.3",
+    "github-slugger": "^2.0.0"
+  }
+}
