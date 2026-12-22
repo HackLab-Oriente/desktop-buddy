@@ -136,6 +136,9 @@ cd firmware && idf.py set-target esp32s3 && idf.py build
   `.md` del repositorio en cada fusión a `main`. Edita el `.md`; no hay copias
   que mantener. Un documento nuevo se agrega a `site/paginas.mjs`, con su
   sección y su estado (vigente, propuesta o histórico).
+- Si cambias la API de los reflejos, un evento o un límite, actualiza también
+  [packs/crear-con-ia.md](packs/crear-con-ia.md): es lo que lee una IA para
+  escribir packs, y lo que falte ahí se lo inventa.
 - Para verlo antes de abrir el PR, con Node 22:
   `cd site && npm ci && npm run dev`. El buscador solo funciona con
   `npm run build && npx astro preview`.

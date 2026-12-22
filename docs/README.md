@@ -6,6 +6,10 @@ El sitio se construye con [`site/`](../site/) a partir de estos mismos archivos:
 edita aquí el `.md` y la página cambia al fusionar. Un documento nuevo se agrega
 al menú en [`site/paginas.mjs`](../site/paginas.mjs).
 
+Cada página se publica también en texto simple, en la misma dirección terminada
+en `.md`, y [`/llms.txt`](https://hacklaboriente.org/desktop-buddy/llms.txt) es el
+índice para una IA. Los dos se generan al construir el sitio.
+
 Los `.html` son interactivos y autocontenidos: funcionan en la web publicada y
 también abriéndolos desde el disco sin internet. Lo que **no** funciona es
 verlos desde el navegador de archivos de GitHub — ahí sale el código fuente.
@@ -33,6 +37,7 @@ Los `.md` se leen bien en GitHub.
 | Doc | Qué cuenta |
 |---|---|
 | [event-registry.md](event-registry.md) · [.html](event-registry.html) | **El contrato entre equipos**: los eventos del bus, dueños por prefijo, agujeros conocidos |
+| [../packs/crear-con-ia.md](../packs/crear-con-ia.md) | **Crear un pack con IA**: todo lo que un pack puede usar hoy, y un ejemplo |
 | [pack-format.md](pack-format.md) | Formato de packs de personalidad (borrador para discusión) |
 | [markov.html](markov.html) | **Cadenas de Markov**: de dónde salen las frases, con el laboratorio para pegar tu corpus y medir la variedad |
 | [config-api.md](config-api.md) | Esquema de configuración, secretos, aprovisionamiento por SoftAP y QR (propuesta) |
