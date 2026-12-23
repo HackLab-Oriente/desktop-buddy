@@ -102,37 +102,25 @@ void save_unproven(bool on) {
   if (err != ESP_OK) ESP_LOGW(TAG, "wifi mark not saved: %s", esp_err_to_name(err));
 }
 
-constexpr char kPage[] =
-    "<!doctype html><title>Buddy Zero</title>"
-    "<body style='font-family:monospace;max-width:640px;margin:2em auto'>"
-    "<h2>Buddy Zero — reflex editor</h2>"
-    "<textarea id=s rows=24 style='width:100%'></textarea><br>"
-    "<button onclick=\"fetch('/reflex',{method:'POST',"
-    "headers:{'content-type':'application/json'},body:s.value})"
-    ".then(r=>r.text()).then(t=>alert(t))\">Upload &amp; hot-reload</button>"
-    "<script>fetch('/reflex').then(r=>r.text()).then(t=>s.value=t)</script>";
+// The pages, from www/. In the app image and not in LittleFS because the portal
+// has to exist on a blank board, and because that partition belongs to the
+// pack: updating a page there would erase it.
+#define WWW(sym)                                                 \
+  extern const char sym##_start[] asm("_binary_" #sym "_start"); \
+  extern const char sym##_end[] asm("_binary_" #sym "_end")
+WWW(index_html);
+WWW(app_js);
+WWW(style_css);
+WWW(favicon_svg);
+WWW(setup_html);
+#undef WWW
 
-constexpr char kSetupPage[] =
-    "<!doctype html><meta charset='utf-8'><title>Configuraci&oacute;n de Buddy</title>"
-    "<meta name='viewport' content='width=device-width, initial-scale=1.0'>"
-    "<body style='font-family:sans-serif;max-width:400px;margin:2em auto;padding:1em;background:#f5f5f5'>"
-    "<div style='background:#fff;padding:2em;border-radius:12px;box-shadow:0 4px 12px rgba(0,0,0,0.1)'>"
-    "<h2 style='margin-top:0;color:#333'>Configuraci&oacute;n Wi-Fi</h2>"
-    "<p style='color:#666;font-size:0.9em'>Ingresa los datos de tu red para conectar a Buddy.</p>"
-    "<form method='POST' action='/setup'>"
-    "<div style='margin-bottom:1em'>"
-    "<label style='display:block;margin-bottom:0.5em;font-weight:bold'>Nombre de red (SSID)</label>"
-    "<input name='ssid' type='text' required style='width:100%;box-sizing:border-box;padding:0.5em;border:1px solid #ccc;border-radius:4px'>"
-    "</div>"
-    "<div style='margin-bottom:1.5em'>"
-    "<label style='display:block;margin-bottom:0.5em;font-weight:bold'>Contrase&ntilde;a</label>"
-    "<input name='pass' type='password' style='width:100%;box-sizing:border-box;padding:0.5em;border:1px solid #ccc;border-radius:4px'>"
-    "</div>"
-    "</div>"
-    "<button type='submit' style='width:100%;padding:0.75em;background:#0066cc;color:#fff;border:none;border-radius:4px;font-size:1em;cursor:pointer;font-weight:bold'>Conectar</button>"
-    "</form>"
-    "</div>"
-    "</body>";
+esp_err_t send_asset(httpd_req_t* req, const char* type, const char* start, const char* end) {
+  httpd_resp_set_type(req, type);
+  // A new firmware brings a new page; a cached half of the old one breaks it.
+  httpd_resp_set_hdr(req, "Cache-Control", "no-cache");
+  return httpd_resp_send(req, start, end - start);
+}
 
 // The address the client connected to, in network order. It tells the AP from
 // the home LAN for good, which s_ap_mode cannot: httpd outlives both switches,
@@ -179,14 +167,29 @@ esp_err_t get_root(httpd_req_t* req) {
     httpd_resp_set_hdr(req, "Location", "http://192.168.4.1/setup");
     return httpd_resp_send(req, nullptr, 0);
   }
-  return httpd_resp_send(req, kPage, HTTPD_RESP_USE_STRLEN);
+  // This origin can rewrite the reflexes, and one day the config: no scripts from
+  // anywhere else, and no framing to trick a click out of the owner.
+  httpd_resp_set_hdr(req, "Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'");
+  return send_asset(req, "text/html; charset=utf-8", index_html_start, index_html_end);
+}
+
+esp_err_t get_app_js(httpd_req_t* req) {
+  return send_asset(req, "text/javascript; charset=utf-8", app_js_start, app_js_end);
+}
+
+esp_err_t get_style_css(httpd_req_t* req) {
+  return send_asset(req, "text/css; charset=utf-8", style_css_start, style_css_end);
+}
+
+esp_err_t get_favicon(httpd_req_t* req) {
+  return send_asset(req, "image/svg+xml", favicon_svg_start, favicon_svg_end);
 }
 
 esp_err_t get_setup(httpd_req_t* req) {
   if (!s_ap_mode) {
     return httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "Provisioning only allowed in AP mode");
   }
-  return httpd_resp_send(req, kSetupPage, HTTPD_RESP_USE_STRLEN);
+  return send_asset(req, "text/html; charset=utf-8", setup_html_start, setup_html_end);
 }
 
 esp_err_t post_setup(httpd_req_t* req) {
@@ -272,18 +275,29 @@ esp_err_t get_reflex(httpd_req_t* req) {
   // ESP-IDF's default response type is text/html, so a reflex containing a
   // <script> tag executes in the browser of whoever opens this URL.
   httpd_resp_set_type(req, "text/plain");
+  httpd_resp_set_hdr(req, "X-Content-Type-Options", "nosniff");
   FILE* f = fopen("/flash/reflexes/main.be", "r");
-  if (!f) return httpd_resp_send(req, "# no script yet\n", HTTPD_RESP_USE_STRLEN);
+  if (!f) {
+    // Only "there is none" may look like a script: the editor lets the owner
+    // save over whatever arrives here.
+    if (errno == ENOENT) return httpd_resp_send(req, "# no script yet\n", HTTPD_RESP_USE_STRLEN);
+    return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "fs");
+  }
   char buf[512];
   size_t n;
-  while ((n = fread(buf, 1, sizeof buf, f)) > 0) httpd_resp_send_chunk(req, buf, n);
+  esp_err_t err = ESP_OK;
+  while (err == ESP_OK && (n = fread(buf, 1, sizeof buf, f)) > 0)
+    err = httpd_resp_send_chunk(req, buf, n);
+  if (ferror(f)) err = ESP_FAIL;
   fclose(f);
-  return httpd_resp_send_chunk(req, nullptr, 0);
+  // Failing here drops the connection without the final chunk, so the browser
+  // reports an error instead of showing half a script as the whole one.
+  return err == ESP_OK ? httpd_resp_send_chunk(req, nullptr, 0) : ESP_FAIL;
 }
 
-// A reflex is a few kilobytes; anything near this is a mistake or an attempt
-// to fill the pack partition, which is 2.06 MB on the classic board.
-constexpr size_t kMaxReflexBytes = 64 * 1024;
+// kMaxScriptBytes in berry_host.cpp. It reads anything longer as "no script" and
+// drops the reflexes that were running, so a larger file must never be saved.
+constexpr size_t kMaxReflexBytes = 32 * 1024;
 
 // text/plain is on the CORS safelist, so a POST carrying it is a "simple
 // request" and any page the owner visits can write here with no preflight and
@@ -304,7 +318,7 @@ esp_err_t post_reflex(httpd_req_t* req) {
   // content_len is size_t and 0 for chunked transfers. Refusing both up front
   // is what keeps the truncation below from ever being reachable.
   if (req->content_len == 0 || req->content_len > kMaxReflexBytes)
-    return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "body must be 1..65536 bytes");
+    return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "body must be 1..32768 bytes");
 
   mkdir("/flash/reflexes", 0755);
   // Written beside the real file and renamed only on success. Opening the
@@ -358,6 +372,9 @@ struct Route {
 
 constexpr Route kRoutes[] = {
     {"/", HTTP_GET, get_root},
+    {"/app.js", HTTP_GET, get_app_js},
+    {"/style.css", HTTP_GET, get_style_css},
+    {"/favicon.svg", HTTP_GET, get_favicon},
     {"/setup", HTTP_GET, get_setup},
     {"/setup", HTTP_POST, post_setup},
     {"/reflex", HTTP_GET, get_reflex},
@@ -365,7 +382,7 @@ constexpr Route kRoutes[] = {
     {"/hotspot-detect.html", HTTP_GET, get_captive_portal},
     {"/generate_204", HTTP_GET, get_captive_portal},
     {"/generate_204", HTTP_HEAD, get_captive_portal},
-    {"/*", HTTP_GET, get_captive_portal}, 
+    {"/*", HTTP_GET, get_captive_portal},   // last: the first match wins
 };
 
 // Takes the AP down and goes back to being a creature. With saved credentials

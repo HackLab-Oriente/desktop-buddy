@@ -163,7 +163,7 @@ components/bus/          bus de eventos (testeable en host — ver host_test/)
 components/senses/       tacto, RC522 → eventos
 components/expressions/  cara a color, anillo WS2812 ← acciones
 components/brain/        contrato de cerebro: adaptador cloud (Claude)
-components/webui/        WiFi STA + editor de reflejos + recarga en caliente
+components/webui/        WiFi STA + editor de reflejos (la página, en www/) + recarga en caliente
 components/berry_host/   VM Berry, API buddy.*, despacho de eventos
 main/                    arranque + el único reflejo del framework (brain.reply)
 ../packs/zero/           los reflejos Berry de Buddy Zero

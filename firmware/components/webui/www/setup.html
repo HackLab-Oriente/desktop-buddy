@@ -1,0 +1,22 @@
+<!doctype html>
+<!-- Alone on purpose, with its styles inside: the iOS portal sheet is a limited
+     browser, and this page has to work on a board that has nothing else. -->
+<meta charset='utf-8'><title>Configuración de Buddy</title>
+<meta name='viewport' content='width=device-width, initial-scale=1.0'>
+<body style='font-family:sans-serif;max-width:400px;margin:2em auto;padding:1em;background:#f5f5f5'>
+  <div style='background:#fff;padding:2em;border-radius:12px;box-shadow:0 4px 12px rgba(0,0,0,0.1)'>
+    <h2 style='margin-top:0;color:#333'>Configuración Wi-Fi</h2>
+    <p style='color:#666;font-size:0.9em'>Ingresa los datos de tu red para conectar a Buddy.</p>
+    <form method='POST' action='/setup'>
+      <div style='margin-bottom:1em'>
+        <label style='display:block;margin-bottom:0.5em;font-weight:bold'>Nombre de red (SSID)</label>
+        <input name='ssid' type='text' required style='width:100%;box-sizing:border-box;padding:0.5em;border:1px solid #ccc;border-radius:4px'>
+      </div>
+      <div style='margin-bottom:1.5em'>
+        <label style='display:block;margin-bottom:0.5em;font-weight:bold'>Contraseña</label>
+        <input name='pass' type='password' style='width:100%;box-sizing:border-box;padding:0.5em;border:1px solid #ccc;border-radius:4px'>
+      </div>
+      <button type='submit' style='width:100%;padding:0.75em;background:#0066cc;color:#fff;border:none;border-radius:4px;font-size:1em;cursor:pointer;font-weight:bold'>Conectar</button>
+    </form>
+  </div>
+</body>
