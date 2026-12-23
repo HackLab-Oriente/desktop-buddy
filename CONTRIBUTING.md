@@ -138,7 +138,8 @@ cd firmware && idf.py set-target esp32s3 && idf.py build
   sección y su estado (vigente, propuesta o histórico).
 - Si cambias la API de los reflejos, un evento o un límite, actualiza también
   [packs/crear-con-ia.md](packs/crear-con-ia.md): es lo que lee una IA para
-  escribir packs, y lo que falte ahí se lo inventa.
+  escribir packs, y lo que falte ahí se lo inventa. Si es un evento, revisa
+  también los bloques: `firmware/components/webui/www/blockdefs.js`.
 - Para verlo antes de abrir el PR, con Node 22:
   `cd site && npm ci && npm run dev`. El buscador solo funciona con
   `npm run build && npx astro preview`.
@@ -165,8 +166,8 @@ compila perfecto y pinta franjas arcoíris. Verde significa "compila", no "la
 cara está bien". Flashea una placa antes de mergear.
 
 Lo que Dependabot **no** cubre: los componentes de ESP-IDF
-(`idf_component.yml` — littlefs, cJSON, led_strip) y la versión de ESP-IDF del
-CI. Esos se suben a mano y a conciencia. El razonamiento completo está
+(`idf_component.yml` — littlefs, cJSON, led_strip), la versión de ESP-IDF del
+CI y Blockly, que está copiado en `firmware/components/webui/www/blockly/`. Esos se suben a mano y a conciencia. El razonamiento completo está
 comentado en [`.github/dependabot.yml`](.github/dependabot.yml).
 
 Por eso los rangos de `idf_component.yml` están **acotados** (`^1.22.3`,

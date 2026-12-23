@@ -617,6 +617,11 @@ svg.wires .on path {
   min-height: 20px;
 }
 
+/* What Blockly draws would come through the panel over it */
+#blocks[inert] {
+  visibility: hidden;
+}
+
 .start {
   position: absolute;
   inset: 0;

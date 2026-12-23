@@ -31,8 +31,9 @@ contain secrets.
 
 ### Web UI
 **Location**: `firmware/components/webui/`
-**Purpose**: Device-hosted configuration and pack editor. Must stay small
-enough to serve from ESP32 flash.
+**Purpose**: Device-hosted configuration and pack editor (code or blocks). Must
+stay small enough to serve from ESP32 flash. A web library it needs is vendored
+under `www/`: the page works without internet.
 
 ### Optional hub
 **Location**: `hub/`

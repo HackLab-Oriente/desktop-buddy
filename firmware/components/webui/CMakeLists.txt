@@ -9,7 +9,7 @@ idf_component_register(
 # in a browser of their own.
 idf_build_get_property(python PYTHON)
 foreach(page index.html app.js settings.html settings.js buddy.js board.js terminal.js berry.js
-             blocks.js blockdefs.js style.css blocks.css favicon.svg
+             program.js blocks.js blockdefs.js style.css blocks.css favicon.svg
              blockly/blockly_compressed.js blockly/blocks_compressed.js blockly/es.js)
   get_filename_component(name ${page} NAME)
   set(source ${CMAKE_CURRENT_SOURCE_DIR}/www/${page})

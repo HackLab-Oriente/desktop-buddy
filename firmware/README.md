@@ -164,7 +164,7 @@ components/senses/       tacto, RC522 → eventos
 components/expressions/  cara a color, anillo WS2812 ← acciones
 components/brain/        contrato de cerebro: adaptador cloud (Claude)
 components/config/       ajustes del dueño: validación y NVS (contrato en docs/config-api.md)
-components/webui/        WiFi STA + editor de reflejos y ajustes (las páginas, en www/)
+components/webui/        WiFi STA + editor de reflejos (código o bloques) y ajustes. Las páginas, en www/
 components/berry_host/   VM Berry, API buddy.*, despacho de eventos
 main/                    arranque + el único reflejo del framework (brain.reply)
 ../packs/zero/           los reflejos Berry de Buddy Zero

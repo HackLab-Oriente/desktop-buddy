@@ -768,6 +768,35 @@ end)
 
 
 
+### Reflejos hechos con bloques
+
+El editor web también escribe `main.be` con bloques. Los bloques solo generan
+Berry: el buddy no sabe que existen, y un `main.be` escrito a mano no se puede
+abrir con ellos. El programa viaja en la última línea del archivo, como un
+comentario:
+
+```
+# blocks:<versión>:<huella>:<programa>
+```
+
+- **versión**: hoy `1`. Una página que no la conoce muestra el código, conserva
+  la línea y no abre los bloques.
+- **huella**: FNV-1a de 32 bits, en 8 dígitos hexadecimales, de todo lo que hay
+  antes de la línea, con su último salto. Se calcula sobre las unidades UTF-16
+  del texto, no sobre sus bytes. Si no coincide, alguien editó el código a mano
+  y la línea se ignora.
+- **programa**: el JSON que guarda Blockly, sin los `id` de los bloques.
+
+La huella no prueba de dónde viene un archivo: cualquiera puede calcularla. Por
+eso la página solo muestra los bloques si al generar de nuevo sale exactamente
+el código que los acompaña. Si no, enseña el código.
+
+Los tipos, campos y entradas de los bloques son parte del formato: cambiar uno
+rompe los programas guardados. `firmware/host_test/test_blocks.mjs` lo vigila.
+
+La línea pesa unas tres veces lo que el código que describe, y cuenta para los
+32 KB de `main.be`: caben unos 400 bloques.
+
 ## Responsabilidades del framework (C++)
 
 - **Resolvedor de assets**: búsqueda superpuesta (flash → SD), acotada al

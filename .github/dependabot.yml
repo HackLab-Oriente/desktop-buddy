@@ -8,6 +8,7 @@ version: 2
 #                                 Component Manager is not a Dependabot
 #                                 ecosystem; those are updated by hand.
 #                                 See the note at the bottom of this file.
+#   ✗ webui/www/blockly/        — vendored by hand, see its README.md
 #   ✗ esp_idf_version: v6.1   — an input value in build.yml, not an action
 #                                 reference, so nothing tracks it. Bumping
 #                                 ESP-IDF stays a deliberate decision.

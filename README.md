@@ -207,4 +207,7 @@ En construcción activa. El plan arrancó con los talleres (4 sesiones, del 29 d
 agosto al 19 de septiembre de 2026 — ver [docs/workshops.md](docs/workshops.md))
 y ahora se organiza por resultados: los milestones están en
 [CONTRIBUTING.md](CONTRIBUTING.md#dónde-está-el-trabajo). Todo lo que hay aquí
-es una propuesta — discútela. Licencia: [MIT](LICENSE).
+es una propuesta — discútela. Licencia: [MIT](LICENSE). El firmware incluye
+[Blockly](firmware/components/webui/www/blockly/README.md), de Google, con
+licencia [Apache 2.0](firmware/components/webui/www/blockly/LICENSE): si repartes
+el binario o una placa grabada, acompáñalo de esa licencia.

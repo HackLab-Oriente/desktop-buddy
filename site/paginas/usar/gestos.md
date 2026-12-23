@@ -22,7 +22,7 @@ Suelta apenas aparezca el QR si solo quieres cambiar de red.
 
 ## Cambiar cómo reacciona
 
-Con el buddy en tu red, abre `http://` y su dirección IP en el navegador. Ahí está el editor de reflejos: cambias el texto, guardas y el buddy lo aplica sin reiniciarse. Empieza por [qué es un pack](../../../packs/README.md).
+Con el buddy en tu red, abre `http://` y su dirección IP en el navegador. Ahí está el editor de reflejos: cambias el código o armas los reflejos con bloques, guardas y el buddy lo aplica sin reiniciarse. Empieza por [qué es un pack](../../../packs/README.md).
 
 :::caution
 El editor no pide contraseña. Cualquiera en tu misma red puede cambiar tu buddy.

@@ -1,7 +1,7 @@
 // The reflexes as blocks. Only loaded when somebody opens them: Blockly is ten
 // times the rest of the page.
 
-import { defineBlocks, EXAMPLES, memoryMenu, toBerry, TOOLBOX } from './blockdefs.js';
+import { check, defineBlocks, EXAMPLES, isLoop, memoryMenu, toBerry, TOOLBOX } from './blockdefs.js';
 
 // The version is in the path because the buddy lets browsers keep these files.
 const BLOCKLY = '/blockly-13.3.0/';
@@ -22,8 +22,8 @@ const WIRES = {
 let area = null;
 let ws = null;
 let themes = null;
-let changed = null;   // told the new code, and the program it comes from
-let ready = false;    // false while what is in them is half a program
+let changed = null;   // told of every change somebody makes
+let ready = false;    // false while there is no program in them, or only half
 
 function load(tag, props) {
   return new Promise((resolve, reject) => {
@@ -42,6 +42,7 @@ function loadBlockly() {
       // In order, and one at a time: the buddy serves one request at once.
       for (const file of ['blockly.js', 'blocks.js', 'es.js']) await load('script', { src: BLOCKLY + file });
       Blockly.Msg.NEW_VARIABLE_TITLE = '¿Cómo se llama?';
+      Blockly.Msg.CONTROLS_IF_HELPURL = '';   // a page on GitHub
       defineBlocks();
       themes = { day: createTheme(false), night: createTheme(true) };
     })();
@@ -80,6 +81,7 @@ const theme = () => (night.matches ? themes.night : themes.day);
 function inject() {
   ws = Blockly.inject(area, {
     toolbox: TOOLBOX, theme: theme(), renderer: 'zelos', rendererOverrides: { CORNER_RADIUS: 3 },
+    media: BLOCKLY,   // or it asks Blockly's own server
     sounds: false, trashcan: false,
     horizontalLayout: phone.matches, toolboxPosition: phone.matches ? 'end' : 'start',
     zoom: { wheel: true, pinch: true, startScale: phone.matches ? 0.75 : 0.85, minScale: 0.4, maxScale: 1.6 },
@@ -94,12 +96,20 @@ function inject() {
   ws.registerButtonCallback('NEW_COUNTER', create('Number'));
   ws.registerButtonCallback('NEW_NOTE', create('String'));
   ws.addChangeListener(Blockly.Events.disableOrphans);   // a loose block does nothing: let it show
-  ws.addChangeListener((ev) => { if (!ev.isUiEvent && !ws.isDragging()) tell(); });
+  ws.addChangeListener((ev) => {
+    if (ev.isUiEvent || ws.isDragging()) return;
+    warn();
+    if (ready) changed();
+  });
 }
 
-function tell() {
-  if (ready) changed(toBerry(ws), getProgram());
+function warn() {
+  for (const b of ws.getAllBlocks()) {
+    b.setWarningText(isLoop(b) ? 'Aquí no hace nada: volvería a causar este mismo evento, sin fin.' : null);
+  }
 }
+
+export const getCode = () => toBerry(ws);
 
 // What it takes to open it again. Without the ids, which say nothing and are a
 // third of it.
@@ -114,20 +124,22 @@ export function getProgram() {
 
 // Throws when it is not a program these blocks can open.
 export function openProgram(program, canUndo) {
+  check(program);
   ready = false;
   if (canUndo) Blockly.Events.setGroup(true);
   else Blockly.Events.disable();
   try {
     Blockly.serialization.workspaces.load(program, ws, { recordUndo: canUndo });
     if (program.blocks && program.blocks.blocks.some((b) => b.x === undefined)) tidy();
+    warn();
+    ready = true;
   } finally {
+    if (!ready) ws.clear();
     if (canUndo) Blockly.Events.setGroup(false);
     else Blockly.Events.enable();
   }
   if (!canUndo) ws.clearUndo();
-  ready = true;
   ws.scroll(0, 0);
-  tell();
 }
 
 export function openExample(name, canUndo) {
@@ -154,7 +166,8 @@ export function putAway() {
   if (ws) Blockly.hideChaff();
 }
 
-// `onChange(code, program)` hears of every change, also of where a block is.
+// `onChange` hears of every change, also of where a block is, but not of the
+// programs opened without undo.
 export async function start(node, onChange) {
   await loadBlockly();
   if (ws) return;
@@ -164,9 +177,9 @@ export async function start(node, onChange) {
   night.addEventListener('change', () => ws.setTheme(theme()));
   // The toolbox goes to the bottom or to the side, and only when injecting.
   phone.addEventListener('change', () => {
-    const program = getProgram();
+    const program = ready ? getProgram() : null;
     ws.dispose();
     inject();
-    openProgram(program, false);
+    if (program) openProgram(program, false);
   });
 }

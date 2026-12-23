@@ -129,6 +129,8 @@ Servida por el propio dispositivo (sin app, sin cuenta cloud):
   (la base garantizada: funciona sin tag, sin app, sin PN532)
 - ajustes: endpoint del brain, API key, volumen, nombre
 - gestor de packs: subir/cambiar/editar packs, recarga en vivo de Berry
+- editor de reflejos, con código o con bloques. Los bloques escriben Berry y
+  viajan dentro de `main.be` (ver [pack-format.md](pack-format.md#reflejos-hechos-con-bloques))
 - una pestaña de chat/consola: hablar con el buddy por texto y ver el bus de
   eventos en directo (a la vez es la herramienta de depuración — disfrutable
   para hackers). Ya existe la terminal, que se abre con `/` en cualquier página

@@ -1,7 +1,9 @@
 import { loadConfig, request } from './buddy.js';
 import { paint } from './berry.js';
+import { join, split } from './program.js';
 import './terminal.js';
 
+const NO_SCRIPT = '# no script yet\n';   // what /reflex says when there is none
 const MAX_BYTES = 32 * 1024;   // kMaxScriptBytes in berry_host.h
 
 const script = document.getElementById('script');
@@ -23,49 +25,35 @@ let unconfirmed = false;
 let busy = false;
 let wrongLine = 0;   // from 1, as Berry counts; 0 is none
 
-// The blocks travel in the last line of the script, as a comment: with nothing
-// else to store they cannot get lost nor belong to another script. Blocks only
-// write Berry, so the line also says which code they wrote: if that is not what
-// is above it, somebody edited it by hand and the blocks no longer tell the truth.
-const BLOCKS_LINE = /(?:^|\n)# bloques:1:([0-9a-f]{8}):(\{[^\n]*\})\n?$/;
-let program = null;      // { code, blocks }: what the blocks last wrote
+let program = null;      // what the blocks last wrote, as split() gives it
 let savedProgram = null; // the same, of what the buddy has
 let blocks = null;       // blocks.js, once somebody opens them
-let inBlocks = null;     // the code of what the blocks show
-
-function digest(text) {   // FNV-1a
-  let h = 0x811c9dc5;
-  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
-  return (h >>> 0).toString(16).padStart(8, '0');
-}
-
-function split(text) {
-  const at = BLOCKS_LINE.exec(text);
-  if (!at) return { code: text, program: null };
-  const code = text.slice(0, at.index) + (at.index ? '\n' : '');
-  try {
-    if (digest(code) === at[1]) return { code, program: { code, blocks: JSON.parse(at[2]) } };
-  } catch (err) {
-    console.error(err);
-  }
-  return { code, program: null };
-}
+let inBlocks = null;     // the code of what the blocks show; null is none
+let live = false;        // in sight and showing this code: what changes in them counts
+let opening = 0;         // one more each time, so that a slow one knows it is late
 
 const isFromBlocks = () => program !== null && script.value === program.code;
+const whole = () => (isFromBlocks() ? join(program) : script.value);
 
-function whole() {
-  if (!isFromBlocks()) return script.value;
-  return program.code + '# bloques:1:' + digest(program.code) + ':' + JSON.stringify(program.blocks) + '\n';
+// To compare two programs. Not in it: where each block is, as moving one is
+// nothing to save, nor their order, which undoing does not bring back.
+function inside(p) {
+  if (!p || !p.blocks) return null;
+  const { blocks: { blocks: loose = [] } = {}, variables = [] } = p.blocks;
+  const text = (v) => JSON.stringify(v, (key, it) => (key === 'x' || key === 'y' ? undefined : it));
+  return [...loose, ...variables].map(text).sort().join('\n');
 }
 
 function dirty() {
-  return onBuddy !== null && (unconfirmed || script.value !== onBuddy);
+  return onBuddy !== null && (unconfirmed || script.value !== onBuddy ||
+    (isFromBlocks() && inside(program) !== inside(savedProgram)));   // loose blocks write nothing
 }
 
 // Berry says "string:12: what went wrong" when it knows the line.
 function showScriptError(text) {
   const at = /^string:(\d+): ([^]*)$/.exec(text);
-  const what = at ? 'Error en la línea ' + at[1] + ': ' + at[2]
+  const what = /too deeply nested/.test(text) ? 'Hay demasiadas cosas una dentro de otra' + (at ? ' en la línea ' + at[1] : '')
+    : at ? 'Error en la línea ' + at[1] + ': ' + at[2]
     : text === 'ran too long' ? 'El código tarda demasiado: puede tener un ciclo que no termina'
     : 'Error: ' + text;
   show('error', what + '. No se guardó y nada cambió en el buddy.');
@@ -115,6 +103,9 @@ function follow() {
 async function load() {
   busy = true;
   onBuddy = null;
+  live = false;
+  inBlocks = null;
+  opening++;
   render();
   show('', 'Leyendo los reflejos…');
   try {
@@ -129,14 +120,19 @@ async function load() {
   } catch (err) {
     console.error(err);
     show('error', 'No se pudieron leer los reflejos. Revisa que el buddy esté encendido y en tu misma red.');
-    if (editor.dataset.view === 'blocks') startWith('No se pudieron leer los reflejos del buddy.', false);
+    if (editor.dataset.view === 'blocks') cover('No se pudieron leer los reflejos del buddy.');
   }
   busy = false;
   wrongLine = 0;
   repaint();
   render();
-  // Whoever works with blocks finds them open.
-  if (onBuddy !== null) await showView(program || editor.dataset.view === 'blocks' ? 'blocks' : 'code');
+  if (onBuddy === null) return;
+  // Whoever works with blocks finds them open. If they do not open, the code.
+  if (!program) await showView(editor.dataset.view);
+  else if (await showView('blocks') === false) {
+    showView('code');
+    show('error', 'No se pudieron abrir los bloques de estos reflejos. Aquí está su código.');
+  }
 }
 
 async function upload() {
@@ -149,11 +145,13 @@ async function upload() {
     return;
   }
   if (bytes > MAX_BYTES) {
-    show('error', 'El código pesa ' + Math.ceil(bytes / 1024) + ' KB y el máximo es 32 KB.');
+    show('error', (saving ? 'Los bloques y su código pesan ' : 'El código pesa ') + Math.ceil(bytes / 1024) + ' KB y el máximo es 32 KB.');
     return;
   }
 
-  if (saving && !savedProgram && dirty() &&
+  if (!saving && savedProgram &&
+      !confirm('Cambiaste el código a mano. Si lo guardas así, estos reflejos ya no se abrirán como bloques. ¿Guardar?')) return;
+  if (saving && !savedProgram && dirty() && onBuddy !== NO_SCRIPT &&
       !confirm('El buddy tiene reflejos escritos a mano. ¿Reemplazarlos por los de estos bloques?')) return;
 
   busy = true;
@@ -201,68 +199,115 @@ function edited() {
 
 // ---- Code or blocks: two views of the same reflexes -------------------------
 
+// Takes what the blocks say now. They tell of their changes a moment later.
+function take() {
+  if (!live) return;
+  const code = blocks.getCode();
+  program = { code, blocks: blocks.getProgram() };
+  inBlocks = code;
+  if (script.value !== code) {
+    script.value = code;
+    repaint();
+  }
+}
+
 function setView(view) {
-  if (blocks) blocks.putAway();
+  if (blocks) blocks.putAway();   // which ends what was being typed in them
+  take();
+  live = false;
+  opening++;
   editor.dataset.view = view;
+  document.getElementById('tools').hidden = true;
   for (const b of tabs) b.setAttribute('aria-pressed', b.dataset.view === view);
-  document.getElementById('tools').hidden = view !== 'blocks' || !startPanel.hidden;
   repaint();
-  if (view === 'blocks' && blocks) blocks.resize();
 }
 
 // Instead of the blocks: with something to choose, or only to say something.
-function startWith(text, choose) {
+function cover(text, { start = false, anyway = false } = {}) {
   document.getElementById('start-text').textContent = text;
-  document.getElementById('start-with').hidden = !choose;
+  document.getElementById('start-with').hidden = !start;
+  document.getElementById('open-anyway').hidden = !anyway;
   startPanel.hidden = text === '';
-  setView(editor.dataset.view);
+  // Covered is not enough: the keyboard would still reach them.
+  document.getElementById('blocks').inert = text !== '';
+  document.getElementById('tools').hidden = text !== '';
 }
 
-// `open` puts something in them once they are here.
-async function openBlocks(open) {
-  startWith('Cargando los bloques…', false);
+function uncover() {
+  cover('');
+  blocks.resize();
+  live = true;
+}
+
+// Puts a program in the blocks, and in the code what they write. With `sameAs`,
+// only if they write exactly that: the blocks are not to say one thing while the
+// buddy does another. True when they are open, null when it is no longer wanted.
+async function openBlocks(open, sameAs) {
+  const turn = ++opening;
+  live = false;
+  inBlocks = null;
+  cover('Cargando los bloques…');
   try {
     if (!blocks) {
       const module = await import('./blocks.js');
-      await module.start(document.getElementById('blocks'), (code, made) => {
-        // Hidden, they cannot be what changed: the text could be ahead.
-        if (editor.dataset.view !== 'blocks') return;
-        program = { code, blocks: made };
-        inBlocks = code;
-        if (script.value === code) return;
-        script.value = code;
+      await module.start(document.getElementById('blocks'), () => {
+        if (!live) return;
+        take();
         edited();
       });
       blocks = module;
     }
-    startWith('', false);
+    if (turn !== opening) return null;   // somebody went elsewhere, and may be typing
     open();
   } catch (err) {
     console.error(err);
-    inBlocks = null;
-    startWith('No se pudieron abrir los bloques. Tu código sigue en la otra pestaña.', false);
+    if (turn === opening) {
+      cover('No se pudieron abrir los bloques. Tu código sigue en la otra pestaña.', { start: program !== null });
+      return false;
+    }
+    return null;
   }
+  if (sameAs !== undefined && blocks.getCode() !== sameAs) {
+    cover('Estos bloques no escriben el mismo código que tiene el buddy. Si los abres, lo que ellos escriben ' +
+      'reemplaza ese código en esta página. Nada cambia en el buddy hasta que guardes.', { anyway: true });
+    return false;
+  }
+  uncover();
+  if (sameAs === undefined) {
+    take();
+    edited();
+  } else {
+    inBlocks = sameAs;
+  }
+  return true;
 }
 
+// False when it could not show the blocks.
 async function showView(view) {
   setView(view);
-  if (view === 'code') return;
-  if (isFromBlocks() && program.code === inBlocks) {
-    startWith('', false);   // they are there already, with what can be undone
-  } else if (isFromBlocks()) {
-    const { blocks: made } = program;
-    await openBlocks(() => blocks.openProgram(made, false));
-  } else {
-    startWith('Estos reflejos están escritos a mano y los bloques no saben leerlos. ' +
-      'Puedes empezar otros con bloques: nada cambia en el buddy hasta que guardes.', true);
+  if (view === 'code') return true;
+  if (isFromBlocks()) {
+    if (program.code === inBlocks) {   // they are there already, with what can be undone
+      uncover();
+      return true;
+    }
+    const { blocks: made, code } = program;
+    if (made) return openBlocks(() => blocks.openProgram(made, false), code);
+    cover('Estos bloques son de otra versión del buddy y esta página no sabe abrirlos. ' +
+      'Puedes empezar otros: nada cambia en el buddy hasta que guardes.', { start: true });
+    return false;
   }
+  cover(script.value === NO_SCRIPT ? 'Este buddy todavía no tiene reflejos.'
+    : 'Estos reflejos están escritos a mano y los bloques no saben leerlos. ' +
+      'Puedes empezar otros con bloques: nada cambia en el buddy hasta que guardes.', { start: true });
+  return false;
 }
 
 for (const b of tabs) {
   b.addEventListener('click', () => {
     const view = b.dataset.view;
     if (view === editor.dataset.view) return;
-    if (view === 'blocks' && program && !isFromBlocks()) {
+    if (view === 'blocks' && program && program.blocks && !isFromBlocks()) {
       if (!confirm('Cambiaste el código a mano y los bloques no saben leer esos cambios. ' +
         '¿Volver a los bloques y perderlos?')) return;
       script.value = program.code;
@@ -274,7 +319,13 @@ for (const b of tabs) {
 
 document.getElementById('start-with').addEventListener('click', (ev) => {
   const name = ev.target.value;
-  if (name) openBlocks(() => blocks.openExample(name, false));
+  if (!name) return;
+  if (script.value !== onBuddy && !confirm('Tu código tiene cambios sin guardar. ¿Reemplazarlo por bloques y perderlos?')) return;
+  openBlocks(() => blocks.openExample(name, false));
+});
+document.getElementById('open-anyway').addEventListener('click', () => {
+  const { blocks: made } = program;
+  openBlocks(() => blocks.openProgram(made, false));
 });
 document.getElementById('example').addEventListener('change', (ev) => {
   blocks.openExample(ev.target.value, true);
@@ -283,7 +334,22 @@ document.getElementById('example').addEventListener('change', (ev) => {
 document.getElementById('undo').addEventListener('click', () => blocks.undo());
 document.getElementById('redo').addEventListener('click', () => blocks.redo());
 
-script.addEventListener('input', edited);
+script.addEventListener('input', () => {
+  // Somebody else's reflexes, or a copy of these, pasted with their blocks.
+  const read = split(script.value);
+  if (read.program) {
+    script.value = read.code;
+    program = read.program;
+  }
+  edited();
+});
+
+// Copying all of it takes the blocks too: their line is not in the box.
+script.addEventListener('copy', (ev) => {
+  if (!isFromBlocks() || script.selectionStart !== 0 || script.selectionEnd !== script.value.length) return;
+  ev.clipboardData.setData('text/plain', whole());
+  ev.preventDefault();
+});
 
 script.addEventListener('scroll', follow);
 

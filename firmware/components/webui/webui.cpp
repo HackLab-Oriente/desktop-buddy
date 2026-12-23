@@ -125,6 +125,7 @@ WWW(buddy_js_gz);
 WWW(board_js_gz);
 WWW(terminal_js_gz);
 WWW(berry_js_gz);
+WWW(program_js_gz);
 WWW(blocks_js_gz);
 WWW(blockdefs_js_gz);
 WWW(style_css_gz);
@@ -147,7 +148,8 @@ esp_err_t send_asset(httpd_req_t* req, const char* type, const char* start, cons
 
 // Compressed when compiled, see CMakeLists.txt. Whole, style.css is twice what
 // lwIP takes in one go, and a phone that walks away while it loads would hold
-// the only httpd task until the send times out.
+// the only httpd task until the send times out: up to 10 s. Blockly is too big
+// for that in any case, but each browser asks for it once.
 esp_err_t send_gzip(httpd_req_t* req, const char* type, const char* start, const char* end,
                     const char* cache = "no-cache") {
   httpd_resp_set_hdr(req, "Content-Encoding", "gzip");
@@ -258,6 +260,7 @@ const Asset kAssets[] = {
     {"/terminal.js", kJs, terminal_js_gz_start, terminal_js_gz_end},
     {"/berry.js", kJs, berry_js_gz_start, berry_js_gz_end},
     {"/style.css", "text/css; charset=utf-8", style_css_gz_start, style_css_gz_end},
+    {"/program.js", kJs, program_js_gz_start, program_js_gz_end},
     {"/blocks.js", kJs, blocks_js_gz_start, blocks_js_gz_end},
     {"/blockdefs.js", kJs, blockdefs_js_gz_start, blockdefs_js_gz_end},
     {"/blocks.css", "text/css; charset=utf-8", blocks_css_gz_start, blocks_css_gz_end},
