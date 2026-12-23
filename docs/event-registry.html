@@ -209,9 +209,9 @@ const EV = [
   en:"Boot finished. The face glitches out of the splash and becomes a creature.",
   pub:["firmware/main/main.cpp"], sub:["firmware/components/expressions/round_face.cpp","firmware/components/berry_host/berry_host.cpp"]},
  {n:"system.reload", pl:"—", own:"Firmware", ns:"system",
-  es:"Recargar la VM de Berry. Es la recarga en caliente: se sube un reflejo desde la web y se aplica sin reiniciar.",
-  en:"Reload the Berry VM. This is the hot reload: upload a reflex from the web UI and it applies without a reboot.",
-  pub:["firmware/components/webui/webui.cpp"], sub:["firmware/components/berry_host/berry_host.cpp"]},
+  es:"Hay un reflejo recién subido por probar. Solo reemplaza al anterior si carga sin errores, y se aplica sin reiniciar.",
+  en:"An uploaded reflex is waiting to be tried. It replaces the previous one only if it loads, and applies without a reboot.",
+  pub:["firmware/components/berry_host/berry_host.cpp"], sub:["firmware/components/berry_host/berry_host.cpp"]},
 ];
 const GAPS = [
  {es:"<b>face.look</b> está suscrito pero nadie lo publica — sobra del experimento del logo. O se conecta a la mirada o se borra el suscriptor.",

@@ -252,8 +252,8 @@
               <tr><td class="name">expressions/round_face</td><td>Expression</td><td class="m">—</td><td class="m">face.emotion · face.say · face.look · boot.* · config.*</td></tr>
               <tr><td class="name">expressions/led_ring</td><td>Expression</td><td class="m">—</td><td class="m">face.emotion · led.mood</td></tr>
               <tr><td class="name">brain/brain_cloud</td><td>Brain</td><td class="m">brain.thinking · brain.reply · brain.error · brain.idle</td><td class="m">brain.ask</td></tr>
-              <tr><td class="name">berry_host</td><td>Reflexes</td><td class="m">(lo que emitan los scripts)</td><td class="m">* · system.reload</td></tr>
-              <tr><td class="name">webui</td><td>núcleo</td><td class="m">system.reload · time.synced · config.* · boot.status</td><td class="m">touch.hold</td></tr>
+              <tr><td class="name">berry_host</td><td>Reflexes</td><td class="m">system.reload · (lo que emitan los scripts)</td><td class="m">*</td></tr>
+              <tr><td class="name">webui</td><td>núcleo</td><td class="m">time.synced · config.* · boot.status</td><td class="m">touch.hold</td></tr>
               <tr><td class="name">main</td><td>cableado</td><td class="m">face.emotion · face.say · brain.idle · boot.*</td><td class="m">brain.reply · speech.say · *(traza)</td></tr>
             </tbody>
           </table>
@@ -382,8 +382,8 @@
         </div>
         <p style="margin-top:1rem">Por encima de la tabla está la capa que nadie recompila: los
           <strong>reflejos Berry</strong>. Los scripts se suben desde la propia web del dispositivo,
-          que escribe el archivo y publica <code>system.reload</code>; el host derriba la VM y la
-          reconstruye en sitio. Editar comportamiento nunca implica un cable de flasheo.</p>
+          y el host los prueba en una VM nueva: solo reemplazan a los anteriores si cargan sin
+          errores, y si no, la página muestra el mensaje. Editar comportamiento nunca implica un cable de flasheo.</p>
         <pre><span class="c"># packs/zero/reflexes/main.be — recarga en caliente, sin recompilar</span>
 buddy.on(<span class="k">"touch.pet"</span>, def (ev)
   buddy.face.emotion(<span class="k">"happy"</span>)

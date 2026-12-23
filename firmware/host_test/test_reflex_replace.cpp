@@ -1,0 +1,192 @@
+// Replacing main.be from the web. Saving a script before running it left a
+// buddy with no reflexes at the next restart (#65), and the first fix let a
+// script block its own replacement: with a deinit() that crashes or hangs, or
+// by flooding the bus so that the order to replace it was dropped. Both could
+// only be cleared by reflashing.
+#include <signal.h>
+#include <stdlib.h>
+#include <sys/resource.h>
+#include <sys/wait.h>
+
+#include <atomic>
+#include <cstdio>
+#include <fstream>
+#include <sstream>
+#include <thread>
+
+#define HAVE_BERRY 1
+#define BUDDY_FLASH "reflex_flash"
+#include "../components/berry_host/berry_host.cpp"
+
+FakeTimer g_timer;
+int g_wait_divisor = 1;
+esp_reset_reason_t g_reason = ESP_RST_POWERON;
+bool g_restarted = false;
+esp_reset_reason_t esp_reset_reason() { return g_reason; }
+void esp_restart() { g_restarted = true; }
+int64_t esp_timer_get_time() {
+  return std::chrono::duration_cast<std::chrono::microseconds>(
+             std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+// Sanitizer frames are far larger than the board's: give each thread plenty.
+uint8_t* pxTaskGetStackStart(void*) {
+  thread_local uint8_t* start = nullptr;
+  uint8_t here;
+  if (!start) start = &here - 1024 * 1024;
+  return start;
+}
+
+namespace {
+using namespace buddy;
+
+int failed = 0;
+void check(bool ok, const std::string& what) {
+  printf("%s  %s\n", ok ? "ok  " : "FAIL", what.c_str());
+  if (!ok) failed++;
+}
+
+std::string slurp(const char* path) {
+  std::ifstream f(path);
+  std::stringstream s;
+  s << f.rdbuf();
+  return s.str();
+}
+void put(const char* path, const std::string& text) { std::ofstream(path) << text; }
+
+std::string says(const std::string& word) {
+  return "buddy.on('touch.down', def (ev) buddy.say('" + word + "') end)\n";
+}
+
+std::string s_said, s_face;
+
+// The bus task, for as long as the call waits for it.
+ReloadResult upload(const std::string& script) {
+  put(kStagedScript, script);
+  std::atomic<bool> done{false};
+  std::thread bus_task([&] {
+    while (!done) if (!bus().pump()) std::this_thread::yield();
+  });
+  ReloadResult r = reflexes_replace();
+  done = true;
+  bus_task.join();
+  return r;
+}
+
+std::string touched() {
+  for (int i = 0; i < 5; i++) bus().pump();
+  s_said.clear();
+  bus().publish("touch.down");
+  for (int i = 0; i < 5; i++) bus().pump();
+  return s_said;
+}
+
+// In a child, because the old script takes the process down.
+void survives_old_script(const char* what, const std::string& old) {
+  put(kMainScript, old);
+  fflush(stdout);
+  const pid_t pid = fork();
+  if (pid == 0) {
+    const rlimit no_core = {0, 0};
+    setrlimit(RLIMIT_CORE, &no_core);
+    freopen("/dev/null", "w", stderr);
+    berry_host_start();
+    alarm(3);
+    upload(says("new"));
+    _exit(0);
+  }
+  int status = 0;
+  waitpid(pid, &status, 0);
+  check(slurp(kMainScript) == says("new"), what);
+}
+
+}  // namespace
+
+int main() {
+  mkdir(BUDDY_FLASH, 0755);
+  mkdir(BUDDY_FLASH "/reflexes", 0755);
+
+  survives_old_script("deinit() that raises", "class A def deinit() raise 'x', 'y' end end\na = A()\n");
+  survives_old_script("deinit() that never ends", "class A def deinit() while true end end end\na = A()\n");
+
+  bus().subscribe("speech.say", [](const Event& ev) { s_said += ev.payload; });
+  bus().subscribe("face.emotion", [](const Event& ev) { s_face = ev.payload; });
+  put(kMainScript, says("A"));
+  put(kStagedScript, "left over");
+  berry_host_start();
+  check(access(kStagedScript, F_OK) != 0, "a left-over upload is removed at boot");
+  check(touched() == "A", "boot script runs");
+  bus().publish("boot.ready");
+  bus().pump();
+  trial_expired(nullptr);
+
+  ReloadResult r = upload(says("B"));
+  check(r.status == ReloadStatus::kLoaded && touched() == "B" && slurp(kMainScript) == says("B"),
+        "a good script replaces the old one");
+
+  // Refused within B's own trial: B still has to answer for a crash.
+  r = upload("def x(");
+  check(r.status == ReloadStatus::kRefused && r.error.rfind("string:1: ", 0) == 0, "syntax error: " + r.error);
+  check(s_trial == kOnTrial && g_timer.armed, "a refusal keeps the previous trial");
+  trial_expired(nullptr);
+  check(s_trial == 0 && !g_restarted, "and it settles");
+
+  std::string long_text = "a";
+  for (int i = 0; i < 300; i++) long_text += "ñ";
+  const std::string bad[] = {
+      "x = 1\nnope()", "raise 'x', 'boom'", "while true end", "import nothere",
+      "buddy.face.emotion('angry')\nraise 'x', 'after acting'",
+      "for i: 0..99 buddy.emit('x.y', '') end\nraise 'x', 'after a flood'",
+      "raise 'x', '" + long_text + "'",
+  };
+  for (const std::string& script : bad) {
+    r = upload(script);
+    check(r.status == ReloadStatus::kRefused && !r.error.empty() && touched() == "B" &&
+              slurp(kMainScript) == says("B") && s_trial == 0 && !g_timer.armed &&
+              access(kStagedScript, F_OK) != 0,
+          "refused: " + r.error.substr(0, 60));
+  }
+  check(r.error.size() == 255, "a long error is cut between characters");
+  check(s_face.empty(), "a refused script does not reach the face");
+
+  r = upload(std::string(kMaxScriptBytes + 1, '#'));
+  check(r.status == ReloadStatus::kNotSaved && touched() == "B", "over the limit");
+  r = upload("for i: 0..99 buddy.emit('x.y', '') end\n" + says("C"));
+  check(r.status == ReloadStatus::kLoaded && touched() == "C", "a script that floods while loading");
+
+  // Every event fills the queue, so the wake-up is usually dropped.
+  r = upload("buddy.on('*', def (ev) for i: 1..64 buddy.emit('x.y', '') end end)\n");
+  check(r.status == ReloadStatus::kLoaded, "a script that floods the bus for good");
+  bus().publish("touch.down");
+  int replaced = 0;
+  for (int i = 0; i < 20; i++) {
+    r = upload("buddy.on('*', def (ev) for i: 1..64 buddy.emit('x.y', '') end end)\n");
+    replaced += r.status == ReloadStatus::kLoaded;
+  }
+  check(replaced == 20, "is replaced every time");
+  check(upload(says("D")).status == ReloadStatus::kLoaded && touched() == "D", "and for a quiet one");
+
+  // The filesystem fails after the script ran.
+  unlink(kMainScript);
+  mkdir(kMainScript, 0755);
+  r = upload(says("E"));
+  check(r.status == ReloadStatus::kNotSaved && touched() == "D", "not saved means not running");
+  rmdir(kMainScript);
+
+  // Nobody pumps: the upload is withdrawn and cannot be applied later.
+  g_wait_divisor = 100;
+  put(kStagedScript, says("F"));
+  check(reflexes_replace().status == ReloadStatus::kBusy && touched() == "D", "busy bus: withdrawn");
+  g_wait_divisor = 1;
+
+  // A hang while a candidate runs is not main.be's fault; after that, it is.
+  trial_begin_candidate();
+  trial_expired(nullptr);
+  check(g_restarted && s_trial == 0, "a candidate that hangs does not condemn main.be");
+  s_candidate = false;
+  upload(says("G"));
+  g_reason = ESP_RST_PANIC;
+  check(trial_failed(), "a crash after it was accepted does");
+
+  printf(failed ? "%d FAILED\n" : "reflex replace: all tests passed\n", failed);
+  return failed != 0;
+}

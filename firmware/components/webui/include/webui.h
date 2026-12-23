@@ -1,7 +1,7 @@
 #pragma once
 // Web UI: join WiFi, serve the reflex editor, accept uploads, hot-reload.
 //
-// Emits: system.reload (—) · time.synced (—)
+// Emits: time.synced (—)
 //        config.setup (AP ssid) · config.closed (—), the portal opened / closed
 // Consumes: touch.hold, only while the portal is open: it closes it
 //
@@ -27,7 +27,9 @@ void wifi_portal_open();
 
 // GET  /        → editor page for /flash/reflexes/main.be, embedded from www/
 // GET  /reflex  → that file, as text/plain
-// POST /reflex  → save (atomically) and publish system.reload.
+// POST /reflex  → try the script and answer how it went: 200 running and saved,
+//                 422 with Berry's message, 5xx otherwise. Unless it is 200,
+//                 nothing changed.
 //                 Requires content-type: application/json — text/plain is on
 //                 the CORS safelist and would let any page write here.
 //

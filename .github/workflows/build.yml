@@ -170,6 +170,14 @@ jobs:
             test_berry_guard.cpp $B/port/vm_guard.cpp berry_obj/*.o \
             -lm -o test_berry_guard
           ./test_berry_guard
+          # Replacing the reflexes: a refused upload changes nothing, and no
+          # script can stop itself from being replaced.
+          c++ -std=c++17 -Wall -Wextra -pthread \
+            -fsanitize=address,undefined -fno-sanitize-recover=all \
+            -Istubs -I$B/include -I../components/bus/include $INC \
+            test_reflex_replace.cpp $B/port/vm_guard.cpp ../components/bus/bus.cpp \
+            berry_obj/*.o -lm -o test_reflex_replace
+          ./test_reflex_replace
 
       - name: Latin-1 text normaliser (with sanitizers)
         # Same shape of code, same reason: it walks UTF-8 from an LLM into a

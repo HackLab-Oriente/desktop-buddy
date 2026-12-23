@@ -26,9 +26,10 @@ Después, para probar lo que te dio:
    La IP sale en el log del puerto serie y en la lista de dispositivos de tu router.
 2. Copia en otro archivo lo que hay ahí, por si quieres volver.
 3. Pega el código nuevo y pulsa **Guardar y recargar**. No hay que recompilar.
-4. Tócalo. Si sigue igual que antes, el código tenía un error y el buddy
-   conservó los reflejos anteriores, pero solo hasta que se reinicie. El error
-   sale en el log del puerto serie: pégaselo a la IA y sube la corrección.
+4. Si el código tiene un error, la página te lo dice, casi siempre con la línea, y el
+   buddy sigue con los reflejos anteriores. Pégale el mensaje a la IA y sube la corrección.
+5. Tócalo. Un error que solo aparece al reaccionar no lo ve la página: sale en
+   el log del puerto serie.
 
 Lee el código antes de subirlo, sobre todo si viene de alguien que no conoces.
 
