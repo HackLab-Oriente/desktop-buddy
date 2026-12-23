@@ -103,33 +103,50 @@ void survives_old_script(const char* what, const std::string& old) {
 // Comparing nested lists that share their parts takes exponential time inside
 // one native call, where vm_guard has no say. From the event after boot.ready
 // it blocked every upload, at every boot.
-void replaces_stuck_script() {
-  put(kMainScript,
-      "var a = [1], b = [1]\n"
-      "for i: 1..6 var x = [], y = [] for j: 1..64 x.push(a) y.push(b) end a = x b = y end\n"
-      "buddy.on('boot.ready', def (ev) buddy.emit('x.go', '') end)\n"
-      "buddy.on('x.go', def (ev) var c = a == b end)\n");
+constexpr char kStuckInCall[] =
+    "var a = [1], b = [1]\n"
+    "for i: 1..6 var x = [], y = [] for j: 1..64 x.push(a) y.push(b) end a = x b = y end\n"
+    "buddy.on('boot.ready', def (ev) buddy.emit('x.go', '') end)\n"
+    "buddy.on('x.go', def (ev) var c = a == b end)\n";
+// Here the host's own be_pushstring runs the collector, outside vm_guard.
+constexpr char kStuckInDeinit[] =
+    "class A def deinit() while true end end end\n"
+    "var pad = 'x' for i: 1..9 pad += pad end\n"
+    "buddy.on('boot.ready', def (ev) A() buddy.emit('x.go', '') end)\n"
+    "buddy.on('x.go', def (ev) buddy.emit('x.go', pad) end)\n";
+
+void replaces_stuck_script(const char* what, const char* script) {
+  put(kMainScript, script);
   fflush(stdout);
   const pid_t pid = fork();
   if (pid == 0) {
     alarm(20);
     g_wait_divisor = 20;
+    static std::atomic<int> events{0};
+    bus().subscribe("*", [](const Event&) { events++; });
     berry_host_start();
     bus().publish("boot.ready");
     std::thread([] { while (true) bus().pump(); }).detach();
-    while (!s_in_script || !s_settling) std::this_thread::yield();
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    for (int before = -1; before != events || !s_settling;) {
+      before = events;
+      std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    }
     trial_expired(nullptr);   // it settles, as if nothing were wrong
     put(kStagedScript, says("new"));
     if (reflexes_replace().status != ReloadStatus::kStuck) _exit(1);
     if (!g_timer.armed) _exit(2);
+    // Decided: neither another upload nor a late boot.ready calls it off.
+    put(kStagedScript, "nope(");
+    if (reflexes_replace().status != ReloadStatus::kStuck) _exit(4);
+    trial_settle();
+    if (s_settling) _exit(5);
     trial_expired(nullptr);
     g_reason = ESP_RST_SW;
     _exit(g_restarted && trial_failed() ? 0 : 3);
   }
   int status = 0;
   waitpid(pid, &status, 0);
-  check(WIFEXITED(status) && WEXITSTATUS(status) == 0, "a stuck script is left out of the next boot");
+  check(WIFEXITED(status) && WEXITSTATUS(status) == 0, std::string(what) + ": left out of the next boot");
 }
 
 }  // namespace
@@ -141,7 +158,8 @@ int main() {
 
   survives_old_script("deinit() that raises", "class A def deinit() raise 'x', 'y' end end\na = A()\n");
   survives_old_script("deinit() that never ends", "class A def deinit() while true end end end\na = A()\n");
-  replaces_stuck_script();
+  replaces_stuck_script("stuck in a native call", kStuckInCall);
+  replaces_stuck_script("stuck in a deinit() run by the collector", kStuckInDeinit);
 
   bus().subscribe("speech.say", [](const Event& ev) { s_said += ev.payload; });
   bus().subscribe("face.emotion", [](const Event& ev) { s_face = ev.payload; });

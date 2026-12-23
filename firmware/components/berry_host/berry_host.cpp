@@ -1,6 +1,8 @@
 #include "berry_host.h"
 #include "bus.h"
 
+#include <unistd.h>
+
 #include "esp_log.h"
 
 static const char* TAG = "berry";
@@ -12,7 +14,10 @@ bool berry_host_start() {
   ESP_LOGW(TAG, "Berry not compiled in (submodule missing) — using C reflexes");
   return false;
 }
-ReloadResult reflexes_replace() { return {ReloadStatus::kNoBerry, ""}; }
+ReloadResult reflexes_replace() {
+  unlink(kStagedScript);
+  return {ReloadStatus::kNoBerry, ""};
+}
 }  // namespace buddy
 
 #else  // HAVE_BERRY
@@ -26,7 +31,6 @@ ReloadResult reflexes_replace() { return {ReloadStatus::kNoBerry, ""}; }
 #include <vector>
 
 #include <sys/stat.h>
-#include <unistd.h>
 
 #include "berry.h"
 #include "esp_attr.h"
@@ -59,6 +63,7 @@ constexpr uint32_t kHung = 0xB007DEAD;
 RTC_NOINIT_ATTR uint32_t s_trial;
 esp_timer_handle_t s_trial_timer;
 volatile bool s_settling = false;
+std::atomic<bool> s_restarting{false};   // decided: no trial and no upload undoes it
 
 // An upload is being tried. What it publishes is held back until it is
 // accepted, so that a refused one leaves no trace on the face.
@@ -99,7 +104,7 @@ void trial_begin(int64_t limit_us) {
 // Nothing is stuck. Handlers of the first events may still crash, so the
 // marker stays a little longer.
 void trial_settle() {
-  if (!s_trial_timer || s_trial != kOnTrial) return;
+  if (!s_trial_timer || s_trial != kOnTrial || s_restarting) return;
   esp_timer_stop(s_trial_timer);
   s_settling = true;
   esp_timer_start_once(s_trial_timer, kSettleUs);
@@ -151,9 +156,7 @@ bool trial_failed() {
 
 // Prefixes a reflex may not publish into. The registry already assigns these
 // to firmware and to the web UI; this makes the ownership rule something the
-// code enforces rather than something a document asks for. Notably system.* --
-// a reflex emitting system.reload is an endless reload loop, which is the
-// hazard #55 goes to real trouble to prevent for pack_load.
+// code enforces rather than something a document asks for.
 //
 // touch.hold is reserved by its full name, unlike the rest of touch.*: it
 // closes the provisioning portal, and a reflex emitting it at boot would shut
@@ -350,6 +353,10 @@ ReloadResult replace_main() {
   return result;
 }
 
+// All of dispatch(), not only the guarded call: pushing its arguments can run
+// the garbage collector, and that runs a script's deinit().
+std::atomic<bool> s_in_script{false};
+
 // The one upload in progress. Only the bus task takes it from kPending.
 enum class Job : uint8_t { kIdle, kPending, kRunning };
 std::mutex s_job_mu;
@@ -376,8 +383,6 @@ void run_pending_job() {
   xSemaphoreGive(s_job_done);
 }
 
-std::atomic<bool> s_in_script{false};
-
 void dispatch(const Event& ev) {
   if (!s_vm) return;
   be_getglobal(s_vm, "_dispatch");
@@ -387,9 +392,7 @@ void dispatch(const Event& ev) {
   }
   be_pushstring(s_vm, ev.name.c_str());
   be_pushstring(s_vm, ev.payload.c_str());
-  s_in_script = true;
   const int err = vm_guard_call(2, kScriptBudgetUs);
-  s_in_script = false;
   if (err != 0)
     ESP_LOGE(TAG, "dispatch error: %.256s", vm_guard_error(err).c_str());
   be_pop(s_vm, be_top(s_vm));
@@ -421,7 +424,11 @@ bool berry_host_start() {
   s_job_done = xSemaphoreCreateBinary();
   bus().subscribe("*", [](const Event& ev) {
     run_pending_job();
-    if (ev.name != "system.reload") dispatch(ev);
+    if (ev.name != "system.reload") {
+      s_in_script = true;
+      dispatch(ev);
+      s_in_script = false;
+    }
     if (ev.name == "boot.ready") trial_settle();
   });
   return true;
@@ -431,6 +438,10 @@ ReloadResult reflexes_replace() {
   if (!s_job_done) return {ReloadStatus::kBusy, ""};
   {
     std::lock_guard<std::mutex> lock(s_job_mu);
+    if (s_restarting) {
+      unlink(kStagedScript);
+      return {ReloadStatus::kStuck, ""};
+    }
     if (s_job != Job::kIdle) return {ReloadStatus::kBusy, ""};
     s_job = Job::kPending;
   }
@@ -441,10 +452,12 @@ ReloadResult reflexes_replace() {
       s_job = Job::kIdle;   // withdrawn, so "nothing changed" stays true
       unlink(kStagedScript);
       if (!s_in_script || !s_trial_timer) return {ReloadStatus::kBusy, ""};
-      // One handler has run for the whole wait: a native call, which vm_guard
-      // cannot interrupt. No upload would ever get in, so restart without
-      // main.be, as for a script that hangs at boot.
+      // One event has kept the script busy for the whole wait, in something
+      // vm_guard cannot interrupt: a native call, or a deinit(). No upload
+      // would ever get in, so restart without main.be, as for a script that
+      // hangs at boot.
       trial_begin(kStuckRestartUs);
+      s_restarting = true;
       return {ReloadStatus::kStuck, ""};
     }
     lock.unlock();

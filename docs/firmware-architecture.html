@@ -261,7 +261,8 @@
         <p style="margin-top:.9rem">Fíjate en lo que <code>main</code> es: no un objeto-dios, solo
           cableado más el único reflejo propiedad del framework, el que convierte una respuesta del
           Brain en expresiones. Todo lo demás es un componente que se podría borrar sin romper a sus
-          vecinos. El contrato completo — con dueños por prefijo — está en
+          vecinos, con una excepción: <code>webui</code> llama a <code>berry_host</code> para cambiar
+          los reflejos, porque es una orden que necesita respuesta. El contrato completo — con dueños por prefijo — está en
           <code>docs/event-registry.md</code>.</p>
       </div>
     </section>
@@ -274,7 +275,8 @@
         <p>La red y TLS viven en el núcleo 0 junto al despachador del bus; todo lo que debe ir fluido —
           el renderizado, los sensores, el anillo LED — vive en el núcleo 1. La regla general:
           cualquier cosa que pueda bloquear durante segundos va al núcleo 0 y habla con el resto del
-          sistema solo a través del bus.</p>
+          sistema solo a través del bus. La excepción es subir reflejos: la tarea web espera hasta que el
+          host dice si cargaron.</p>
         <div class="tw">
           <table>
             <thead><tr><th>Tarea</th><th class="m">Núcleo</th><th class="m">Stack</th><th class="m">Prio</th><th class="m">Periodo</th><th>Por qué existe</th></tr></thead>
@@ -473,7 +475,7 @@ end)</pre>
     {id:"touch",  nm:"touch_sense", core:1, sub:"— (publica)"},
     {id:"rc522",  nm:"rc522",       core:1, sub:"— (publica)"},
     {id:"bus",    nm:"bus",         core:0, sub:"cola → pump()"},
-    {id:"berry",  nm:"berry_host",  core:0, sub:"* · system.reload"},
+    {id:"berry",  nm:"berry_host",  core:0, sub:"*"},
     {id:"main",   nm:"main",        core:0, sub:"brain.reply · *"},
     {id:"brain",  nm:"brain_cloud", core:0, sub:"brain.ask"},
     {id:"face",   nm:"round_face",  core:1, sub:"face.emotion · say · look"},
@@ -511,9 +513,9 @@ end)</pre>
       [180, "rc522", "nfc.text",    "game:catan", ["bus","berry","main"]],
       [260, "berry", "brain.ask",   "user showed you a card", ["bus","brain"], 1]
     ]},
-    reload: {hint:"Subir un script desde la web reconstruye la VM en sitio. Sin reflashear, sin reiniciar.", steps:[
-      [0,   "main",  "system.reload", "", ["bus","berry"]],
-      [500, "berry", "(vm reconstruida)",  "reflexes loaded", ["berry"], 1]
+    reload: {hint:"Subir un script desde la web lo prueba en una VM nueva, que reemplaza a la anterior solo si carga. Sin reflashear, sin reiniciar.", steps:[
+      [0,   "berry", "system.reload", "", ["bus","berry"]],
+      [500, "berry", "(vm reemplazada)",  "reflexes replaced", ["berry"], 1]
     ]},
     offline: {hint:"La misma caricia sin red: la pregunta vuelve como brain.error y el reflejo local sigue corriendo. Nunca roto.", steps:[
       [0,   "touch", "touch.pet",  "pad0",   ["bus","berry","main"]],

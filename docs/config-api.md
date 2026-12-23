@@ -146,7 +146,7 @@ Qué necesita reinicio y qué no, para que la UI pueda decirlo con honestidad:
 | sección | efecto |
 |---|---|
 | `brain`, `voice` | en caliente: el consumidor relee y sigue |
-| `pack.active` | en caliente: recarga la VM Berry (el camino ya existe para `POST /reflex`) |
+| `pack.active` | en caliente: carga el pack en una VM Berry nueva y cambia solo si carga. Así lo hace `POST /reflex` con `reflexes_replace()`, pero cambiar de pack necesita su propia llamada: `system.reload` no recarga nada |
 | `wifi` | reconecta — disruptivo, pero sin reiniciar |
 | `device.name` | al siguiente arranque (afecta al SSID del AP y a mDNS) |
 

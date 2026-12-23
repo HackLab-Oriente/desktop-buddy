@@ -51,8 +51,10 @@ struct ReloadResult {
 };
 
 // Tries kStagedScript on the bus task and moves it to main.be only if it
-// loads. A call and not an event: it is an order with one caller waiting for
-// one answer, and the bus drops events when a script floods it, which is when
+// loads. Takes over the staged file: the caller never deletes it.
+//
+// A call and not an event: it is an order with one caller waiting for one
+// answer, and the bus drops events when a script floods it, which is when
 // replacing the script matters most.
 //
 // Blocks for up to about 20 s. One caller at a time, never the bus task.

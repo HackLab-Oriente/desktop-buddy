@@ -39,7 +39,7 @@ function showScriptError(text) {
   const what = at ? 'Error en la línea ' + at[1] + ': ' + at[2]
     : text === 'ran too long' ? 'El código tarda demasiado: puede tener un ciclo que no termina'
     : 'Error: ' + text;
-  show('error', 'Con errores', what + '. No se guardó: el buddy sigue con los reflejos anteriores.');
+  show('error', 'Con errores', what + '. No se guardó y nada cambió en el buddy.');
   if (!at) return;
   const lines = script.value.split('\n');
   const n = Math.max(1, Math.min(Number(at[1]), lines.length));

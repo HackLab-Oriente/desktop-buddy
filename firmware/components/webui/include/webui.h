@@ -29,7 +29,8 @@ void wifi_portal_open();
 // GET  /reflex  → that file, as text/plain
 // POST /reflex  → try the script and answer how it went: 200 running and saved,
 //                 422 with Berry's message, 5xx otherwise. Unless it is 200,
-//                 nothing changed.
+//                 nothing changed; except 503 "restarting", when main.be was
+//                 stuck and the board restarts without it.
 //                 Requires content-type: application/json — text/plain is on
 //                 the CORS safelist and would let any page write here.
 //
