@@ -125,24 +125,33 @@ WWW(buddy_js_gz);
 WWW(board_js_gz);
 WWW(terminal_js_gz);
 WWW(berry_js_gz);
+WWW(blocks_js_gz);
+WWW(blockdefs_js_gz);
 WWW(style_css_gz);
+WWW(blocks_css_gz);
 WWW(favicon_svg_gz);
+WWW(blockly_compressed_js_gz);
+WWW(blocks_compressed_js_gz);
+WWW(es_js_gz);
 WWW(setup_html);
 #undef WWW
 
-esp_err_t send_asset(httpd_req_t* req, const char* type, const char* start, const char* end) {
+// "no-cache": a new firmware brings a new page, and a cached half of the old one
+// breaks it.
+esp_err_t send_asset(httpd_req_t* req, const char* type, const char* start, const char* end,
+                     const char* cache = "no-cache") {
   httpd_resp_set_type(req, type);
-  // A new firmware brings a new page; a cached half of the old one breaks it.
-  httpd_resp_set_hdr(req, "Cache-Control", "no-cache");
+  httpd_resp_set_hdr(req, "Cache-Control", cache);
   return httpd_resp_send(req, start, end - start);
 }
 
 // Compressed when compiled, see CMakeLists.txt. Whole, style.css is twice what
 // lwIP takes in one go, and a phone that walks away while it loads would hold
 // the only httpd task until the send times out.
-esp_err_t send_gzip(httpd_req_t* req, const char* type, const char* start, const char* end) {
+esp_err_t send_gzip(httpd_req_t* req, const char* type, const char* start, const char* end,
+                    const char* cache = "no-cache") {
   httpd_resp_set_hdr(req, "Content-Encoding", "gzip");
-  return send_asset(req, type, start, end);
+  return send_asset(req, type, start, end, cache);
 }
 
 // The address the client connected to, in network order. It tells the AP from
@@ -200,10 +209,16 @@ bool owner_only(httpd_req_t* req) {
   return true;
 }
 
-esp_err_t send_page(httpd_req_t* req, const char* start, const char* end) {
-  // This origin can rewrite the reflexes and the config: no scripts from
-  // anywhere else, and no framing to trick a click out of the owner.
-  httpd_resp_set_hdr(req, "Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'");
+// This origin can rewrite the reflexes and the config: no scripts from anywhere
+// else, and no framing to trick a click out of the owner.
+constexpr char kPolicy[] = "default-src 'self'; frame-ancestors 'none'";
+// Blockly writes its own <style> and draws its arrows from a data: URI. Neither
+// can run anything, and nothing here can be sent out through them.
+constexpr char kBlocksPolicy[] =
+    "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'";
+
+esp_err_t send_page(httpd_req_t* req, const char* start, const char* end, const char* policy = kPolicy) {
+  httpd_resp_set_hdr(req, "Content-Security-Policy", policy);
   return send_gzip(req, "text/html; charset=utf-8", start, end);
 }
 
@@ -214,7 +229,7 @@ esp_err_t get_root(httpd_req_t* req) {
     return httpd_resp_send(req, nullptr, 0);
   }
   if (!owner_only(req)) return ESP_OK;
-  return send_page(req, index_html_gz_start, index_html_gz_end);
+  return send_page(req, index_html_gz_start, index_html_gz_end, kBlocksPolicy);
 }
 
 esp_err_t get_settings(httpd_req_t* req) {
@@ -228,9 +243,13 @@ struct Asset {
   const char* type;
   const char* start;
   const char* end;
+  const char* cache = "no-cache";
 };
 
 constexpr char kJs[] = "text/javascript; charset=utf-8";
+// Blockly is 200 KB and changes only with its version, which is in the path.
+constexpr char kForever[] = "max-age=31536000, immutable";
+#define BLOCKLY "/blockly-13.3.0/"
 const Asset kAssets[] = {
     {"/app.js", kJs, app_js_gz_start, app_js_gz_end},
     {"/settings.js", kJs, settings_js_gz_start, settings_js_gz_end},
@@ -239,12 +258,19 @@ const Asset kAssets[] = {
     {"/terminal.js", kJs, terminal_js_gz_start, terminal_js_gz_end},
     {"/berry.js", kJs, berry_js_gz_start, berry_js_gz_end},
     {"/style.css", "text/css; charset=utf-8", style_css_gz_start, style_css_gz_end},
+    {"/blocks.js", kJs, blocks_js_gz_start, blocks_js_gz_end},
+    {"/blockdefs.js", kJs, blockdefs_js_gz_start, blockdefs_js_gz_end},
+    {"/blocks.css", "text/css; charset=utf-8", blocks_css_gz_start, blocks_css_gz_end},
     {"/favicon.svg", "image/svg+xml", favicon_svg_gz_start, favicon_svg_gz_end},
+    {BLOCKLY "blockly.js", kJs, blockly_compressed_js_gz_start, blockly_compressed_js_gz_end, kForever},
+    {BLOCKLY "blocks.js", kJs, blocks_compressed_js_gz_start, blocks_compressed_js_gz_end, kForever},
+    {BLOCKLY "es.js", kJs, es_js_gz_start, es_js_gz_end, kForever},
 };
+#undef BLOCKLY
 
 esp_err_t get_asset(httpd_req_t* req) {
   const Asset& a = *static_cast<const Asset*>(req->user_ctx);
-  return send_gzip(req, a.type, a.start, a.end);
+  return send_gzip(req, a.type, a.start, a.end, a.cache);
 }
 
 esp_err_t get_setup(httpd_req_t* req) {

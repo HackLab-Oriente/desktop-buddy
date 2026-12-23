@@ -1,0 +1,187 @@
+/* Blockly, with the lines of the rest of the page. It writes its own styles
+   from its script, after this file: hence every !important. */
+#blocks > .injectionDiv {
+  position: absolute;
+  inset: 0;
+}
+
+.injectionDiv,
+.injectionDiv * {
+  --blockly-active-node-color: var(--focus) !important;
+  --blockly-active-tree-color: var(--focus) !important;
+  --blockly-selection-width: 2px !important;
+}
+
+.blocklySvg {
+  outline: 0;
+}
+
+/* The box: a list with the colour of each wire */
+.blocklyToolbox {
+  padding: 0 !important;
+  border-right: 1.5px solid var(--line);
+}
+
+.blocklyToolbox .blocklyToolboxCategory {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 118px;
+  height: 48px !important;
+  margin: 0 !important;
+  padding: 0 14px !important;
+  border: 0 !important;
+  border-bottom: 1px solid var(--line) !important;
+  background: none !important;
+  line-height: 48px !important;
+}
+
+.blocklyToolbox .blocklyToolboxCategory::before {
+  content: "";
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 2px;
+  background: var(--wire);
+}
+
+.blocklyToolbox .blocklyToolboxCategoryIcon {
+  display: none !important;
+}
+
+.blocklyToolbox .blocklyToolboxCategoryLabel {
+  color: var(--ink) !important;
+  font: 15px/48px var(--sans) !important;
+}
+
+.blocklyToolbox .blocklyToolboxSelected {
+  background: var(--field) !important;
+}
+
+.blocklyToolbox .blocklyToolboxSelected .blocklyToolboxCategoryLabel {
+  font-weight: 700 !important;
+}
+
+.blocklyFlyoutBackground {
+  stroke: var(--line);
+  stroke-width: 1.5px;
+}
+
+.blocklyFlyoutButtonBackground,
+.blocklyFlyoutButton {
+  fill: var(--field) !important;
+  stroke: var(--line);
+}
+
+.blocklyFlyoutButtonShadow {
+  display: none;
+}
+
+.blocklyFlyoutButton .blocklyText {
+  fill: var(--ink) !important;
+}
+
+/* The blocks */
+.blocklyIconShape {
+  fill: #ffffff2e !important;
+}
+
+.blocklyIconGroup {
+  opacity: 1 !important;
+}
+
+.blocklyEditableField:not(.blocklyDropdownField) > .blocklyText,
+.blocklyHtmlInput {
+  fill: #15191b !important;
+  color: #15191b !important;
+}
+
+/* A loose one does nothing: only its outline. */
+.blocklyDisabledPattern > .blocklyPath:not(.blocklyPathSelected) {
+  fill: var(--field) !important;
+  stroke: var(--line) !important;
+  stroke-dasharray: 4 3;
+}
+
+.blocklyDisabledPattern .blocklyText {
+  fill: var(--muted) !important;
+}
+
+.blocklyDropDownDiv,
+.blocklyWidgetDiv {
+  font-family: var(--sans);
+}
+
+.blocklyDropDownDiv {
+  border-radius: 3px !important;
+  box-shadow: none !important;
+}
+
+/* What it asks, such as the name of a counter */
+dialog {
+  width: min(92vw, 400px);
+  margin: auto !important;
+  padding: 20px !important;
+  border: 1.5px solid var(--ink) !important;
+  border-radius: 3px !important;
+  box-shadow: none !important;
+  background: var(--paper) !important;
+  color: var(--ink) !important;
+}
+
+dialog input,
+dialog button {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1.5px solid var(--line);
+  border-radius: 3px;
+  background: var(--field);
+  color: var(--ink);
+}
+
+@media (prefers-color-scheme: dark) {
+  .blocklyToolbox .blocklyToolboxCategory::before {
+    box-shadow: 0 0 0 1px var(--line);
+  }
+}
+
+/* A phone: the box goes below, like the tabs of an app. */
+@media (max-width: 820px) {
+  .blocklyToolbox {
+    display: block;
+    border: 0;
+    border-top: 1.5px solid var(--line);
+  }
+
+  .blocklyToolbox .blocklyToolboxCategoryGroup {
+    display: flex;
+    flex-wrap: nowrap;
+  }
+
+  .blocklyToolbox .blocklyToolboxCategoryContainer {
+    flex: 1;
+  }
+
+  .blocklyToolbox .blocklyToolboxCategory {
+    justify-content: center;
+    min-width: 0;
+    height: 52px !important;
+    padding: 0 2px !important;
+    border: 0 !important;
+  }
+
+  .blocklyToolbox .blocklyToolboxCategory::before {
+    position: absolute;
+    top: 0;
+    left: 50%;
+    width: 30px;
+    height: 7px;
+    margin-left: -15px;
+    border-radius: 0 0 2px 2px;
+  }
+
+  .blocklyToolbox .blocklyToolboxCategoryLabel {
+    font-size: 13px !important;
+  }
+}

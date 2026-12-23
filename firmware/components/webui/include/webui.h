@@ -1,5 +1,5 @@
 #pragma once
-// Web UI: join WiFi, serve the reflex editor and the settings page.
+// Web UI: join WiFi, serve the reflex editor (text or blocks) and the settings page.
 //
 // Emits: time.synced (—)
 //        config.setup (AP ssid) · config.closed (—), the portal opened / closed
@@ -27,6 +27,8 @@ void wifi_portal_open();
 
 // GET  /        → editor page for /flash/reflexes/main.be, embedded from www/
 // GET  /reflex  → that file, as text/plain
+//                 A program made with blocks ends in a `# bloques:1:…` line,
+//                 a comment to Berry, which is how the page draws it again.
 // POST /reflex  → try the script and answer how it went: 200 running and saved,
 //                 422 with Berry's message, 5xx otherwise. Unless it is 200,
 //                 nothing changed; except 503 "restarting", when main.be was

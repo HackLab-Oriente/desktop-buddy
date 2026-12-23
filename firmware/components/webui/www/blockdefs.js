@@ -1,0 +1,299 @@
+// The blocks there are, and the Berry they write. It goes one way: nothing here
+// reads Berry. Needs Blockly, which blocks.js loads.
+//
+// The types, the fields and the inputs are what a saved program is made of:
+// renaming one breaks the programs people already have.
+
+const EVENTS = [
+  ['empiecen a tocarme', 'touch.down'],
+  ['me den un toque corto', 'touch.poke'],
+  ['me acaricien', 'touch.pet'],
+  ['me dejen el dedo 10 segundos', 'touch.hold'],
+  ['acerquen una tarjeta', 'nfc.tag'],
+  ['lea el texto de una tarjeta', 'nfc.text'],
+  ['retiren la tarjeta', 'nfc.gone'],
+  ['empiece a pensar', 'brain.thinking'],
+  ['termine de pensar', 'brain.idle'],
+  ['no pueda pensar', 'brain.error'],
+];
+
+// Those of packs/zero. Another pack can have more: their names fit in a text
+// block, until the buddy can say which ones it has (#64).
+const FACES = [
+  ['normal', 'neutral'], ['feliz', 'happy'], ['curiosa', 'curious'], ['con sueño', 'sleepy'],
+  ['sorprendida', 'surprised'], ['enojada', 'angry'], ['triste', 'sad'],
+  ['desconfiada', 'suspicious'], ['huraña', 'huraño'],
+];
+const LIGHTS = [
+  ['tranquila', 'calm'], ['emocionada', 'excited'], ['pensando', 'thinking'],
+  ['apagada', 'off'], ['intensa', 'intense'],
+];
+
+export function defineBlocks() {
+  const value = (name, check) => ({ type: 'input_value', name, check });
+  const text = (name) => value(name, ['String', 'Number']);
+  const menu = (name, options) => ({ type: 'field_dropdown', name, options });
+  const variable = (type, name) => (
+    { type: 'field_variable', name: 'VAR', variable: name, variableTypes: [type], defaultType: type });
+  const action = (type, message0, args0, tooltip, style = 'action_blocks') => (
+    { type, message0, args0, previousStatement: null, nextStatement: null, style, inputsInline: true, tooltip });
+  const operator = (type, message0, args0, output, style, tooltip) => (
+    { type, message0, args0, output, style, inputsInline: true, tooltip });
+  const trigger = (type, message0, field, tooltip) => ({
+    type, message0, style: 'event_blocks', tooltip,
+    args0: [field, { type: 'input_dummy' }, { type: 'input_statement', name: 'DO' }],
+  });
+
+  Blockly.defineBlocksWithJsonArray([
+    trigger('when', 'cuando %1 %2 %3', menu('EVENT', EVENTS), 'Lo que está adentro pasa cada vez que ocurre esto.'),
+    trigger('when_other', 'cuando pase %1 %2 %3', { type: 'field_input', name: 'EVENT', text: 'time.synced' },
+      'Para un evento que no está en la lista. Acepta touch.* para todos los de un grupo.'),
+    { type: 'payload', message0: 'el dato del evento', output: 'String', style: 'event_blocks',
+      tooltip: 'En «lea el texto de una tarjeta» es ese texto. En «acerquen una tarjeta», su número.' },
+
+    action('face', 'poner cara %1', [text('X')], 'Cambia la cara y también la luz que la acompaña.'),
+    action('light', 'poner luz %1', [text('X')], 'Va después de «poner cara», porque la cara trae su propia luz.'),
+    action('say', 'decir %1', [text('X')], 'Muestra estas palabras exactas.'),
+    action('ask', 'pedirle al cerebro %1', [text('X')], 'La IA decide qué responder. Necesita internet y una clave.'),
+    { type: 'face_menu', message0: '%1', args0: [menu('X', FACES)], output: 'String', style: 'action_blocks' },
+    { type: 'light_menu', message0: '%1', args0: [menu('X', LIGHTS)], output: 'String', style: 'action_blocks' },
+
+    operator('compare', '%1 %2 %3', [value('A', 'Number'),
+      menu('OP', [['=', '=='], ['≠', '!='], ['<', '<'], ['≤', '<='], ['>', '>'], ['≥', '>=']]),
+      value('B', 'Number')], 'Boolean', 'logic_blocks', 'Compara dos números.'),
+    operator('text_is', '%1 %2 %3', [value('A', 'String'),
+      menu('OP', [['es igual a', 'is'], ['no es igual a', 'not'], ['empieza con', 'starts']]),
+      value('B', 'String')], 'Boolean', 'logic_blocks', 'Compara dos textos. Distingue mayúsculas de minúsculas.'),
+    operator('and_or', '%1 %2 %3', [value('A', 'Boolean'), menu('OP', [['y', '&&'], ['o', '||']]),
+      value('B', 'Boolean')], 'Boolean', 'logic_blocks', ''),
+    operator('not', 'no pasa que %1', [value('A', 'Boolean')], 'Boolean', 'logic_blocks', ''),
+
+    { type: 'number', message0: '%1', output: 'Number', style: 'data_blocks',
+      args0: [{ type: 'field_number', name: 'N', value: 0, min: -999999, max: 999999, precision: 1 }] },
+    operator('math', '%1 %2 %3', [value('A', 'Number'), menu('OP', [['+', '+'], ['−', '-'], ['×', '*']]),
+      value('B', 'Number')], 'Number', 'data_blocks', ''),
+    { type: 'text', message0: '“%1”', output: 'String', style: 'data_blocks',
+      args0: [{ type: 'field_input', name: 'T', text: '' }] },
+    operator('join', '%1 junto a %2', [text('A'), text('B')], 'String', 'data_blocks',
+      'Pega dos textos, sin espacio en medio.'),
+    operator('without_start', '%1 sin %2 al inicio', [value('A', 'String'), value('B', 'String')], 'String', 'data_blocks',
+      'Si la tarjeta dice «say:Hola», sin «say:» queda «Hola».'),
+
+    { type: 'counter', message0: '%1', args0: [variable('Number', 'toques')], output: 'Number', style: 'memory_blocks' },
+    action('counter_set', 'poner %1 en %2', [variable('Number', 'toques'), value('X', 'Number')],
+      'Los contadores empiezan en 0 y vuelven a 0 cuando el buddy se reinicia.', 'memory_blocks'),
+    action('counter_add', 'sumar %2 a %1', [variable('Number', 'toques'), value('X', 'Number')], '', 'memory_blocks'),
+    { type: 'note', message0: '%1', args0: [variable('String', 'tarjeta')], output: 'String', style: 'memory_blocks' },
+    action('note_set', 'guardar en %1 %2', [variable('String', 'tarjeta'), text('X')],
+      'Los textos guardados se borran cuando el buddy se reinicia.', 'memory_blocks'),
+  ]);
+}
+
+// ---- Berry ------------------------------------------------------------------
+
+const ATOM = 0, NOT = 2, BINARY = 5, ANY = 99;   // how tightly each one binds
+
+// What the generated code needs and Berry does not have.
+const HELPERS = {
+  empieza: 'def empieza(t, x)\n  var n = size(x)\n  return n == 0 || (size(t) >= n && t[0..n-1] == x)\nend\n',
+  sin_inicio: "def sin_inicio(t, x)\n  if !empieza(t, x) return t end\n  return size(t) > size(x) ? t[size(x)..] : ''\nend\n",
+};
+
+let generator = null;
+let names;     // variable id -> its name in Berry
+let helpers;   // the ones this program uses
+
+function createGenerator() {
+  const gen = new Blockly.Generator('Berry');
+  gen.isInitialized = true;
+  gen.INDENT = '  ';
+  gen.scrub_ = (block, code, onlyThis) => {
+    const next = !onlyThis && block.nextConnection && block.nextConnection.targetBlock();
+    return code + (next ? gen.blockToCode(next) : '');
+  };
+
+  // Berry has no use for half an emoji nor for a stray line break.
+  const clean = (s) => s.replace(/\p{Surrogate}/gu, '\ufffd').replace(/[\u0000-\u001f\u007f]/g, ' ');
+  const literal = (s) => '"' + clean(s).replace(/[\\"]/g, '\\$&') + '"';
+  const code = (empty) => (b, name, order = ANY) => gen.valueToCode(b, name, order) || empty;
+  const text = code('""');
+  const number = code('0');
+  const bool = code('false');
+  // Berry does not turn a number into text by itself.
+  const asText = (b, name, order) => {
+    const inside = b.getInputTargetBlock(name);
+    return inside && inside.outputConnection.getCheck().includes('Number')
+      ? 'str(' + number(b, name) + ')' : text(b, name, order);
+  };
+  const variable = (b) => names.get(b.getFieldValue('VAR'));
+  const operation = (b, operand) => [
+    operand(b, 'A', BINARY) + ' ' + b.getFieldValue('OP') + ' ' + operand(b, 'B', BINARY), BINARY];
+  const trigger = (b) =>
+    'buddy.on(' + literal(b.getFieldValue('EVENT').trim()) + ', def (ev)\n' + gen.statementToCode(b, 'DO') + 'end)\n';
+
+  Object.assign(gen.forBlock, {
+    when: trigger,
+    when_other: trigger,
+    payload: () => ["ev['payload']", ATOM],
+    face: (b) => 'buddy.face.emotion(' + asText(b, 'X') + ')\n',
+    light: (b) => 'buddy.led.mood(' + asText(b, 'X') + ')\n',
+    say: (b) => 'buddy.say(' + asText(b, 'X') + ')\n',
+    ask: (b) => 'buddy.ask(' + asText(b, 'X') + ')\n',
+    face_menu: (b) => [literal(b.getFieldValue('X')), ATOM],
+    light_menu: (b) => [literal(b.getFieldValue('X')), ATOM],
+    compare: (b) => operation(b, number),
+    and_or: (b) => operation(b, bool),
+    math: (b) => operation(b, number),
+    text_is: (b) => {
+      if (b.getFieldValue('OP') === 'starts') {
+        helpers.add('empieza');
+        return ['empieza(' + text(b, 'A') + ', ' + text(b, 'B') + ')', ATOM];
+      }
+      return [text(b, 'A', BINARY) + (b.getFieldValue('OP') === 'is' ? ' == ' : ' != ') + text(b, 'B', BINARY), BINARY];
+    },
+    not: (b) => ['!' + bool(b, 'A', NOT), NOT],
+    number: (b) => {
+      const n = Number(b.getFieldValue('N'));
+      return [String(n), n < 0 ? BINARY : ATOM];
+    },
+    text: (b) => [literal(b.getFieldValue('T')), ATOM],
+    join: (b) => [asText(b, 'A', BINARY) + ' + ' + asText(b, 'B', BINARY), BINARY],
+    without_start: (b) => {
+      helpers.add('empieza').add('sin_inicio');
+      return ['sin_inicio(' + text(b, 'A') + ', ' + text(b, 'B') + ')', ATOM];
+    },
+    counter: (b) => [variable(b), ATOM],
+    note: (b) => [variable(b), ATOM],
+    counter_set: (b) => variable(b) + ' = ' + number(b, 'X') + '\n',
+    counter_add: (b) => variable(b) + ' += ' + number(b, 'X') + '\n',
+    note_set: (b) => variable(b) + ' = ' + asText(b, 'X') + '\n',
+    controls_if: (b) => {
+      let out = '';
+      for (let i = 0; b.getInput('IF' + i); i++) {
+        out += (i ? 'elif ' : 'if ') + bool(b, 'IF' + i) + '\n' + gen.statementToCode(b, 'DO' + i);
+      }
+      if (b.getInput('ELSE')) out += 'else\n' + gen.statementToCode(b, 'ELSE');
+      return out + 'end\n';
+    },
+  });
+  return gen;
+}
+
+// "mi_" keeps them apart from Berry's words and from what the buddy defines.
+function nameVariables(used) {
+  names = new Map();
+  const taken = new Set();
+  for (const v of used) {
+    const base = 'mi_' + v.getName().normalize('NFD').toLowerCase()
+      .replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '_');
+    let name = base;
+    for (let i = 2; taken.has(name); i++) name = base + '_' + i;
+    taken.add(name);
+    names.set(v.getId(), name);
+  }
+}
+
+export function toBerry(ws) {
+  if (!generator) generator = createGenerator();
+  const used = Blockly.Variables.allUsedVarModels(ws);
+  nameVariables(used);
+  helpers = new Set();
+  const triggers = ws.getTopBlocks(true)
+    .filter((b) => (b.type === 'when' || b.type === 'when_other') && b.isEnabled())
+    .map((b) => generator.blockToCode(b)).join('\n');
+  const variables = used.map((v) => names.get(v.getId()) + (v.getType() === 'Number' ? ' = 0\n' : ' = ""\n')).join('');
+  const needed = Object.keys(HELPERS).filter((h) => helpers.has(h)).map((h) => HELPERS[h]).join('\n');
+  return ['# Hecho con los bloques del Desktop Buddy.\n', variables, needed, triggers].filter(Boolean).join('\n');
+}
+
+// ---- What is in the box, and the programs to start from ---------------------
+
+const block = (type, fields, inputs, extra) => ({
+  type, fields,
+  inputs: inputs && Object.fromEntries(
+    Object.entries(inputs).map(([k, v]) => [k, v.shadow ? v : { block: v }])),
+  ...extra,
+});
+const chain = (...blocks) => blocks.reduceRight((next, b) => (next ? { ...b, next: { block: next } } : b), null);
+const T = (text) => ({ shadow: { type: 'text', fields: { T: text } } });
+const N = (n) => ({ shadow: { type: 'number', fields: { N: n } } });
+const over = (shadow, b) => ({ ...shadow, block: b });
+const face = (x) => block('face', {}, { X: { shadow: { type: 'face_menu', fields: { X: x } } } });
+const light = (x) => block('light', {}, { X: { shadow: { type: 'light_menu', fields: { X: x } } } });
+const say = (x) => block('say', {}, { X: typeof x === 'string' ? T(x) : over(T(''), x) });
+const ask = (x) => block('ask', {}, { X: typeof x === 'string' ? T(x) : over(T(''), x) });
+const payload = () => block('payload');
+const when = (event, ...blocks) => block('when', { EVENT: event }, { DO: chain(...blocks) });
+const either = (condition, yes, no) =>
+  block('controls_if', {}, { IF0: condition, DO0: yes, ELSE: no }, { extraState: { hasElse: true } });
+const starts = (x) => block('text_is', { OP: 'starts' }, { A: over(T(''), payload()), B: T(x) });
+const without = (x) => block('without_start', {}, { A: over(T(''), payload()), B: T(x) });
+
+const POKES = { VAR: { id: 'toques', name: 'toques', type: 'Number' } };
+const program = (...blocks) => ({
+  blocks: { languageVersion: 0, blocks },
+  variables: [{ name: 'toques', id: 'toques', type: 'Number' }, { name: 'tarjeta', id: 'tarjeta', type: 'String' }],
+});
+
+const petting = () => [
+  when('touch.pet', block('counter_set', POKES, { X: N(0) }), face('happy'), ask('Te acariciaron: agradece.')),
+  when('touch.poke', block('counter_add', POKES, { X: N(1) }),
+    either(block('compare', { OP: '>=' }, { A: over(N(0), block('counter', POKES)), B: N(3) }),
+      chain(face('angry'), say('¡HMPH!')), chain(face('surprised'), light('calm')))),
+];
+const cards = () => [
+  when('nfc.tag', face('curious')),
+  when('nfc.text',
+    either(starts('mood:'),
+      block('face', {}, { X: over({ shadow: { type: 'face_menu', fields: { X: 'happy' } } }, without('mood:')) }),
+      either(starts('say:'), say(without('say:')), say(payload())))),
+  when('nfc.gone', face('neutral')),
+];
+const brain = () => [
+  when('touch.down', light('thinking')),
+  when('brain.thinking', light('thinking')),
+  when('brain.idle', light('calm')),
+  when('brain.error', face('sad'), say('No pude pensar eso.')),
+];
+export const EXAMPLES = {
+  todo: program(...petting(), ...cards(), ...brain()),
+  caricias: program(...petting()),
+  tarjetas: program(...cards()),
+  vacio: program(),
+};
+
+export const TOOLBOX = {
+  kind: 'categoryToolbox',
+  contents: [
+    ['Cuando', 'event_blocks', [block('when', { EVENT: 'touch.pet' }), block('when_other'), payload()]],
+    ['Hacer', 'action_blocks', [face('happy'), light('calm'), say('Hola'), ask('Cuenta un chiste corto.')]],
+    ['Si', 'logic_blocks', [block('controls_if'), block('controls_if', {}, null, { extraState: { hasElse: true } }),
+      block('compare', { OP: '>=' }, { A: N(0), B: N(3) }), block('text_is', { OP: 'is' }, { A: T(''), B: T('') }),
+      block('and_or'), block('not')]],
+    ['Datos', 'data_blocks', [block('text'), block('join', {}, { A: T('Van '), B: T('') }),
+      block('without_start', {}, { A: T(''), B: T('say:') }), block('number'),
+      block('math', { OP: '+' }, { A: N(1), B: N(1) })]],
+    ['Memoria', 'memory_blocks', 'MEMORY'],
+  ].map(([name, categorystyle, inside]) => ({
+    kind: 'category', name, categorystyle,
+    ...(typeof inside === 'string' ? { custom: inside }
+      : { contents: inside.map((b) => ({ kind: 'block', ...b })) }),
+  })),
+};
+
+// "Memoria" depends on the variables there are.
+export function memoryMenu(ws) {
+  const of = (type, get, sets) => {
+    const all = ws.getVariableMap().getVariablesOfType(type);
+    if (!all.length) return [];
+    const field = (v) => ({ VAR: { id: v.getId(), name: v.getName(), type } });
+    return [...sets(field(all[all.length - 1])), ...all.map((v) => block(get, field(v)))]
+      .map((b) => ({ kind: 'block', ...b }));
+  };
+  return [
+    { kind: 'button', text: 'Nuevo contador…', callbackkey: 'NEW_COUNTER' },
+    ...of('Number', 'counter', (f) => [block('counter_add', f, { X: N(1) }), block('counter_set', f, { X: N(0) })]),
+    { kind: 'button', text: 'Nuevo texto guardado…', callbackkey: 'NEW_NOTE' },
+    ...of('String', 'note', (f) => [block('note_set', f, { X: over(T(''), payload()) })]),
+  ];
+}
