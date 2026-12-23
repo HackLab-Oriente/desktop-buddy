@@ -121,7 +121,9 @@ WWW(index_html);
 WWW(app_js);
 WWW(settings_html);
 WWW(settings_js);
-WWW(request_js);
+WWW(buddy_js);
+WWW(board_js);
+WWW(terminal_js);
 WWW(style_css);
 WWW(favicon_svg);
 WWW(setup_html);
@@ -219,8 +221,16 @@ esp_err_t get_settings_js(httpd_req_t* req) {
   return send_asset(req, "text/javascript; charset=utf-8", settings_js_start, settings_js_end);
 }
 
-esp_err_t get_request_js(httpd_req_t* req) {
-  return send_asset(req, "text/javascript; charset=utf-8", request_js_start, request_js_end);
+esp_err_t get_buddy_js(httpd_req_t* req) {
+  return send_asset(req, "text/javascript; charset=utf-8", buddy_js_start, buddy_js_end);
+}
+
+esp_err_t get_board_js(httpd_req_t* req) {
+  return send_asset(req, "text/javascript; charset=utf-8", board_js_start, board_js_end);
+}
+
+esp_err_t get_terminal_js(httpd_req_t* req) {
+  return send_asset(req, "text/javascript; charset=utf-8", terminal_js_start, terminal_js_end);
 }
 
 esp_err_t get_style_css(httpd_req_t* req) {
@@ -525,7 +535,9 @@ constexpr Route kRoutes[] = {
     {"/app.js", HTTP_GET, get_app_js},
     {"/settings", HTTP_GET, get_settings},
     {"/settings.js", HTTP_GET, get_settings_js},
-    {"/request.js", HTTP_GET, get_request_js},
+    {"/buddy.js", HTTP_GET, get_buddy_js},
+    {"/board.js", HTTP_GET, get_board_js},
+    {"/terminal.js", HTTP_GET, get_terminal_js},
     {"/config", HTTP_GET, get_config},
     {"/config", HTTP_POST, post_config},
     {"/style.css", HTTP_GET, get_style_css},

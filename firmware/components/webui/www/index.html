@@ -6,42 +6,29 @@
   <title>Desktop Buddy: reflejos</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="stylesheet" href="/style.css">
-  <script src="/request.js" defer></script>
-  <script src="/app.js" defer></script>
+  <script type="module" src="/app.js"></script>
 </head>
 <body>
-  <div class="container">
-    <header class="header">
-      <div class="brand">
-        <span class="logo-icon" aria-hidden="true">🤖</span>
-        <h1>Desktop Buddy</h1>
-      </div>
-      <span class="badge" id="badge">Cargando…</span>
-    </header>
-
-    <nav class="nav">
-      <a href="/" aria-current="page">Reflejos</a>
+  <header>
+    <h1 id="title">Desktop Buddy</h1>
+    <p class="status" id="badge">Cargando…</p>
+    <nav aria-label="Páginas">
       <a href="/settings">Ajustes</a>
+      <a href="/" aria-current="page">Reflejos</a>
     </nav>
+    <button class="open-terminal" type="button"><kbd>/</kbd> terminal</button>
+  </header>
 
-    <main class="card">
-      <div class="card-header">
-        <h2><label for="script">Editor de reflejos</label></h2>
-        <p class="subtitle">Cambia el código Berry y el buddy lo aplica sin reiniciarse.</p>
-      </div>
-
-      <textarea id="script" disabled spellcheck="false" autocapitalize="off"
-                autocomplete="off" autocorrect="off"></textarea>
-
-      <p class="message" id="message" role="status"></p>
-
-      <div class="card-footer">
-        <button id="revert" class="btn btn-secondary" type="button" disabled>Descartar cambios</button>
-        <button id="save" class="btn btn-primary" type="button" disabled>Guardar y recargar</button>
-      </div>
-    </main>
-
-    <footer class="footer">HackLab Oriente</footer>
-  </div>
+  <main class="editor">
+    <h2><label for="script">Editor de reflejos</label></h2>
+    <p class="hint">Cambia el código Berry y el buddy lo aplica sin reiniciarse.</p>
+    <textarea id="script" disabled spellcheck="false" autocapitalize="off"
+              autocomplete="off" autocorrect="off"></textarea>
+    <p class="message" id="message" role="status"></p>
+    <div class="buttons">
+      <button id="save" class="primary" type="button" disabled>Guardar y recargar</button>
+      <button id="revert" type="button" disabled>Descartar cambios</button>
+    </div>
+  </main>
 </body>
 </html>

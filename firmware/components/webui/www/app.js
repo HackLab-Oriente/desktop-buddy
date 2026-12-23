@@ -1,4 +1,5 @@
-'use strict';
+import { config, loadConfig, request } from './buddy.js';
+import './terminal.js';
 
 const MAX_BYTES = 32 * 1024;   // kMaxScriptBytes in berry_host.h
 
@@ -42,7 +43,7 @@ function render() {
 }
 
 function show(state, label, text) {
-  badge.className = 'badge ' + state;
+  badge.className = 'status ' + state;
   badge.textContent = label;
   message.className = 'message ' + state;
   message.textContent = text || '';
@@ -131,4 +132,8 @@ window.addEventListener('beforeunload', (ev) => {
   ev.returnValue = '';   // older Chrome ignores preventDefault() alone
 });
 
+document.addEventListener('config', () => {
+  document.getElementById('title').textContent = config.device.name;
+});
+loadConfig().catch(console.error);   // only for the name: load() says what is wrong
 load();

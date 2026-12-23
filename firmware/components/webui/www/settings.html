@@ -6,75 +6,27 @@
   <title>Desktop Buddy: ajustes</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="stylesheet" href="/style.css">
-  <script src="/request.js" defer></script>
-  <script src="/settings.js" defer></script>
+  <script type="module" src="/settings.js"></script>
 </head>
 <body>
-  <div class="container">
-    <header class="header">
-      <div class="brand">
-        <span class="logo-icon" aria-hidden="true">🤖</span>
-        <h1>Desktop Buddy</h1>
-      </div>
-      <span class="badge" id="badge">Cargando…</span>
-    </header>
-
-    <nav class="nav">
-      <a href="/">Reflejos</a>
+  <header>
+    <h1 id="title">Desktop Buddy</h1>
+    <p class="status" id="status" role="status">Cargando…</p>
+    <nav aria-label="Páginas">
       <a href="/settings" aria-current="page">Ajustes</a>
+      <a href="/">Reflejos</a>
     </nav>
+    <button class="open-terminal" type="button"><kbd>/</kbd> terminal</button>
+  </header>
 
-    <main class="sections">
-      <form class="card" id="brain" novalidate>
-        <div class="card-header">
-          <h2>Cerebro</h2>
-          <p class="subtitle">Con una clave de Anthropic, el buddy piensa y responde. Sin ella, solo reacciona.</p>
-        </div>
-        <label for="api_key">Clave de API</label>
-        <input id="api_key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="256">
-        <p class="hint" id="api_key_hint"></p>
-        <label for="model">Modelo</label>
-        <input id="model" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="64">
-        <p class="hint">El buddy se probó con claude-haiku-4-5. Déjalo vacío para volver a ese.</p>
-        <p class="message" role="status"></p>
-        <div class="card-footer">
-          <button class="btn btn-secondary" id="forget" type="button">Borrar la clave</button>
-          <button class="btn btn-primary" type="submit">Guardar cerebro</button>
-        </div>
-      </form>
-
-      <form class="card" id="wifi" novalidate>
-        <div class="card-header">
-          <h2>Red WiFi</h2>
-          <p class="subtitle">El buddy se reinicia para conectarse. Solo usa redes de 2,4 GHz.</p>
-        </div>
-        <label for="ssid">Nombre de la red</label>
-        <input id="ssid" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="32">
-        <label for="psk">Contraseña</label>
-        <input id="psk" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="63">
-        <p class="hint">Escríbela aunque no haya cambiado. Déjala vacía si la red es abierta.</p>
-        <p class="message" role="status"></p>
-        <div class="card-footer">
-          <button class="btn btn-primary" type="submit">Cambiar de red</button>
-        </div>
-      </form>
-
-      <form class="card" id="device" novalidate>
-        <div class="card-header">
-          <h2>Nombre</h2>
-          <p class="subtitle">Sirve para abrir esta página sin saber la dirección IP.</p>
-        </div>
-        <label for="name">Nombre del buddy</label>
-        <input id="name" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="32">
-        <p class="hint" id="name_hint"></p>
-        <p class="message" role="status"></p>
-        <div class="card-footer">
-          <button class="btn btn-primary" type="submit">Guardar nombre</button>
-        </div>
-      </form>
-    </main>
-
-    <footer class="footer">HackLab Oriente</footer>
-  </div>
+  <main class="sheet" id="sheet">
+    <svg class="wires" id="wires" aria-hidden="true"></svg>
+    <div class="side" id="left"></div>
+    <div class="middle">
+      <svg class="board" id="board" role="img" aria-label="El buddy por dentro: placa, pantalla redonda, anillo de luces, pad táctil y bocina"></svg>
+      <button id="retry" type="button" hidden>Reintentar</button>
+    </div>
+    <div class="side" id="right"></div>
+  </main>
 </body>
 </html>
