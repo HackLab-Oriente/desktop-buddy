@@ -119,8 +119,12 @@ nav a[aria-current] {
 }
 
 footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
   margin-top: auto;
-  padding-top: 14px;
+  padding-top: 4px;
   color: var(--muted);
   font-size: 14px;
 }
@@ -145,17 +149,20 @@ footer {
 }
 
 .open-terminal {
+  flex: none;
   border: 0;
   background: none;
   color: var(--muted);
-  padding: 10px 0;
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.open-terminal:hover {
+  color: var(--ink);
 }
 
 kbd {
-  font: 600 15px var(--mono);
-  border: 1.5px solid;
-  border-radius: 3px;
-  padding: 1px 7px;
+  font: 13px var(--mono);
 }
 
 /* Forms */
@@ -402,17 +409,11 @@ svg.wires .on path {
   }
 
   header {
-    flex-wrap: wrap;
     margin-bottom: 8px;
   }
 
   h1 {
-    flex-basis: 100%;
     font-size: 22px;
-  }
-
-  nav {
-    flex: 1;
   }
 
   .sheet {
