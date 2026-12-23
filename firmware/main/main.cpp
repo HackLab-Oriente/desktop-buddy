@@ -1,4 +1,4 @@
-// Buddy Zero — the framework seed, wired up. ESP32-S3: a touch wire for
+// Desktop Buddy — the framework, wired up. ESP32-S3: a touch wire for
 // petting, the GC9A01 round color face, a WS2812 mood ring, and a real Brain.
 // Everything talks through the event bus; nothing here calls a driver directly.
 //
@@ -161,7 +161,7 @@ extern "C" void app_main() {
 
 #if CONFIG_BUDDY_DEBUG
   // Event tracer: every bus event in the serial log. First subscriber, so it
-  // prints before any reflex reacts. Disable via menuconfig → Buddy Zero.
+  // prints before any reflex reacts. Disable via menuconfig → Desktop Buddy.
   buddy::bus().subscribe("*", [](const buddy::Event &ev) {
     ESP_LOGI("trace", "[%s] %.120s", ev.name.c_str(), ev.payload.c_str());
   });
@@ -309,7 +309,7 @@ extern "C" void app_main() {
         return buddy::BrainAccess{config.brain_api_key, config.brain_model};
       },
       .system_prompt =
-          "You are Buddy Zero, a tiny cheerful desktop robot made of spare "
+          "You are Desktop Buddy, a tiny cheerful desktop robot made of spare "
           "parts on a breadboard. You are curious, easily delighted, and a "
           "little dramatic. Keep utterances under 20 words.",
       .online = buddy::wifi_online,
@@ -321,5 +321,5 @@ extern "C" void app_main() {
   // already seeded. A hard-coded "calm" would override the pack's choice.
   // Tells the face to glitch out of the splash and become a creature.
   buddy::bus().publish("boot.ready");
-  ESP_LOGI(TAG, "buddy zero is alive");
+  ESP_LOGI(TAG, "desktop buddy is alive");
 }

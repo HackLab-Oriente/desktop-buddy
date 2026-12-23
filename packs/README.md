@@ -7,7 +7,7 @@ puede compartir.
 
 - **Formato y contrato**: [../docs/pack-format.md](../docs/pack-format.md)
   (borrador — se convierte en spec cuando el grupo lo bendiga).
-- **`zero/`** — el pack semilla de Buddy Zero. Su
+- **`zero/`** — el pack semilla de Desktop Buddy. Su
   [`reflexes/main.be`](zero/reflexes/main.be) es la demo del framework:
   unas pocas líneas de Berry que definen cómo reacciona a caricias, toques y tarjetas
   NFC. Empieza leyéndolo — se entiende sin saber Berry.

@@ -1,4 +1,4 @@
-# Buddy Zero's reflexes — upload via the web UI (http://<device-ip>/) and
+# Desktop Buddy's reflexes — upload via the web UI (http://<device-ip>/) and
 # edit live: no recompile, no reflash. This file IS the demo.
 #
 # API: buddy.on(pattern, fn)

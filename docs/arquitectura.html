@@ -442,21 +442,20 @@
       </div>
     </section>
 
-    <!-- BUDDY ZERO -->
+    <!-- HOY -->
     <section id="zero">
       <div class="wrap">
-        <div class="eyebrow">La prueba de concepto</div>
-        <h2>Buddy Zero: el marco, hoy, en un protoboard</h2>
-        <p class="lede">Todo lo anterior ya corre sobre un ESP32 DevKit V1 con piezas sueltas.
-          Cada componente es un módulo independiente que habla por el bus. Cuando lleguen las
-          placas S3, el bus, Berry, el Brain y la web se mudan intactos; solo cambian los drivers.</p>
+        <div class="eyebrow">Lo que ya funciona</div>
+        <h2>El marco, hoy, en un protoboard</h2>
+        <p class="lede">Estas piezas ya corren sobre un ESP32-S3 con componentes sueltos.
+          Cada una es un módulo independiente que habla por el bus.</p>
         <div class="grid g3">
           <div class="card"><span class="tag">Núcleo</span><h3>bus</h3>
             <p>El bus de eventos. Compila y pasa sus tests en la laptop, sin hardware.</p></div>
           <div class="card"><span class="tag">Sentidos</span><h3>touch · rc522</h3>
             <p>Un cable pelado como pad de caricias; el lector RFID emite <span class="k">nfc.tag</span>.</p></div>
-          <div class="card"><span class="tag">Expresiones</span><h3>oled · led</h3>
-            <p>Ojos paramétricos con emociones y texto; el LED respira según el humor.</p></div>
+          <div class="card"><span class="tag">Expresiones</span><h3>round_face · led_ring</h3>
+            <p>Ojos paramétricos con emociones y texto; el anillo de luz se mueve según el humor.</p></div>
           <div class="card warm"><span class="tag">Brain</span><h3>brain_cloud</h3>
             <p>Adaptador a Claude sobre TLS, con la conexión reutilizada entre pedidos.</p></div>
           <div class="card"><span class="tag">Web</span><h3>webui</h3>
@@ -626,7 +625,7 @@
   // ---- brain tabs ----
   var backends = {
     nube:{warm:false, h:"Adaptador en el dispositivo → Claude",
-      p:"Un adaptador liviano en C++ arma el pedido y llama al proveedor por TLS. Solo hace falta WiFi y una API key. Es lo que corre hoy en Buddy Zero."},
+      p:"Un adaptador liviano en C++ arma el pedido y llama al proveedor por TLS. Solo hace falta WiFi y una API key. Es lo que corre hoy en el buddy."},
     hub:{warm:false, h:"El mismo contrato, servido por un hub",
       p:"Un servidor compañero (una Pi o una laptop) implementa el mismo contrato. Recién ahí aparecen webhooks entrantes, integraciones con OAuth y memoria de largo plazo — cosas imposibles en el ESP32 solo. Es opcional."},
     off:{warm:true, h:"Sin cerebro: solo reflejos",
