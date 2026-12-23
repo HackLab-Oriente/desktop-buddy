@@ -149,7 +149,7 @@ async function upload() {
     return;
   }
 
-  if (!saving && savedProgram &&
+  if (!saving && program &&
       !confirm('Cambiaste el código a mano. Si lo guardas así, estos reflejos ya no se abrirán como bloques. ¿Guardar?')) return;
   if (saving && !savedProgram && dirty() && onBuddy !== NO_SCRIPT &&
       !confirm('El buddy tiene reflejos escritos a mano. ¿Reemplazarlos por los de estos bloques?')) return;
@@ -169,6 +169,7 @@ async function upload() {
     if (res.ok) {
       onBuddy = text;
       savedProgram = saving;
+      if (!saving && !isFromBlocks()) program = null;
       unconfirmed = false;
       show('', 'Guardado. El buddy ya usa estos reflejos.' + (dirty() ? ' Lo que escribiste después está sin guardar.' : ''));
     } else if (res.status === 422) {
@@ -201,7 +202,7 @@ function edited() {
 
 // Takes what the blocks say now. They tell of their changes a moment later.
 function take() {
-  if (!live) return;
+  if (!live || !blocks.isReady()) return;
   const code = blocks.getCode();
   program = { code, blocks: blocks.getProgram() };
   inBlocks = code;
@@ -287,7 +288,7 @@ async function showView(view) {
   setView(view);
   if (view === 'code') return true;
   if (isFromBlocks()) {
-    if (program.code === inBlocks) {   // they are there already, with what can be undone
+    if (program.code === inBlocks && blocks.isReady()) {   // they are there already, with what can be undone
       uncover();
       return true;
     }

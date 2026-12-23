@@ -795,7 +795,7 @@ Los tipos, campos y entradas de los bloques son parte del formato: cambiar uno
 rompe los programas guardados. `firmware/host_test/test_blocks.mjs` lo vigila.
 
 La línea pesa unas tres veces lo que el código que describe, y cuenta para los
-32 KB de `main.be`: caben unos 400 bloques.
+32 KB de `main.be`: caben unos 250 bloques.
 
 ## Responsabilidades del framework (C++)
 

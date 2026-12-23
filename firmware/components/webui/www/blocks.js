@@ -109,6 +109,7 @@ function warn() {
   }
 }
 
+export const isReady = () => ready;
 export const getCode = () => toBerry(ws);
 
 // What it takes to open it again. Without the ids, which say nothing and are a
@@ -178,6 +179,7 @@ export async function start(node, onChange) {
   // The toolbox goes to the bottom or to the side, and only when injecting.
   phone.addEventListener('change', () => {
     const program = ready ? getProgram() : null;
+    ready = false;
     ws.dispose();
     inject();
     if (program) openProgram(program, false);

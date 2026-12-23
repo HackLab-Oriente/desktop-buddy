@@ -17,7 +17,8 @@ export function digest(text) {   // FNV-1a
 }
 
 // The code, and the program when it belongs to it: { code, blocks, line }. Its
-// `blocks` are null when they come from a version this page does not know.
+// `blocks` are null when they come from a version this page does not know, or are
+// not a program.
 export function split(text) {
   const at = LINE.exec(text);
   if (!at) return { code: text, program: null };
@@ -25,12 +26,22 @@ export function split(text) {
   const code = text.slice(0, at.index) + (at.index ? '\n' : '');
   if (version !== VERSION) return { code, program: { code, blocks: null, line } };
   if (rest.slice(0, 9) !== digest(code) + ':') return { code, program: null };
+  let blocks = null;
   try {
-    return { code, program: { code, blocks: JSON.parse(rest.slice(9)), line } };
+    blocks = JSON.parse(rest.slice(9));
   } catch (err) {
     console.error(err);
-    return { code, program: { code, blocks: null, line } };
   }
+  return { code, program: { code, blocks: looksRight(blocks) ? blocks : null, line } };
+}
+
+// { blocks: { blocks: [] }, variables: [] }, either of them optional. What is
+// in the lists is for blockdefs.js to check.
+function looksRight(it) {
+  const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+  if (!isObject(it)) return false;
+  const { blocks = { blocks: [] }, variables = [] } = it;
+  return isObject(blocks) && Array.isArray(blocks.blocks) && Array.isArray(variables);
 }
 
 // What split() takes apart. A line that came with the program goes back as it was.

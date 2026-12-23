@@ -16,7 +16,7 @@ globalThis.Blockly = require(new URL('blockly/blockly_compressed.js', www).pathn
 require(new URL('blockly/blocks_compressed.js', www).pathname);
 Blockly.setLocale(require(new URL('blockly/es.js', www).pathname));
 const { check, defineBlocks, EXAMPLES, toBerry } = await import(new URL('blockdefs.js', www));
-const { join, split } = await import(new URL('program.js', www));
+const { digest, join, split } = await import(new URL('program.js', www));
 defineBlocks();
 
 function berry(program) {
@@ -47,6 +47,36 @@ for (const type of Object.keys(Blockly.Blocks).filter(known)) {
   assert(saved.includes(`"type":"${type}"`), 'not in v1.be: ' + type);
 }
 
+// v1.be has one choice of each menu; these are all the others of version 1
+const menus = {
+  when: ['EVENT', 'touch.down touch.poke touch.pet touch.hold nfc.tag nfc.text nfc.gone brain.thinking brain.idle brain.error'],
+  face_menu: ['X', 'neutral happy curious sleepy surprised angry sad suspicious huraño'],
+  light_menu: ['X', 'calm excited thinking off intense'],
+  compare: ['OP', '== != < <= > >='],
+  text_is: ['OP', 'is not starts'],
+  and_or: ['OP', '&& ||'],
+  math: ['OP', '+ - *'],
+};
+for (const [type, [field, values]] of Object.entries(menus)) {
+  const there = new Blockly.Workspace().newBlock(type).getField(field).getOptions().map(([, value]) => value);
+  for (const value of values.split(' ')) assert(there.includes(value), type + ' lost ' + value);
+}
+
+// The code does not depend on what was connected first, which is not saved
+{
+  const ws = new Blockly.Workspace();
+  const [low, high] = ['meta', 'cuenta'].map((name) => ws.getVariableMap().createVariable(name, 'Number'));
+  const counter = (v) => { const b = ws.newBlock('counter'); b.setFieldValue(v.getId(), 'VAR'); return b; };
+  const top = ws.newBlock('when');
+  const branch = ws.newBlock('controls_if');
+  const compare = ws.newBlock('compare');
+  top.getInput('DO').connection.connect(branch.previousConnection);
+  branch.getInput('IF0').connection.connect(compare.outputConnection);
+  compare.getInput('B').connection.connect(counter(high).outputConnection);
+  compare.getInput('A').connection.connect(counter(low).outputConnection);
+  assert.equal(berry(Blockly.serialization.workspaces.save(ws)), toBerry(ws));
+}
+
 // Edited by hand: the blocks no longer tell the truth
 assert.equal(split(saved.replace('happy', 'sad')).program, null);
 // From a page newer than this one: kept, and not opened
@@ -54,6 +84,13 @@ const newer = 'x = 1\n# blocks:2:whatever it is\n';
 assert.equal(split(newer).code, 'x = 1\n');
 assert.equal(split(newer).program.blocks, null);
 assert.equal(join(split(newer).program), newer);
+
+// Right digest, and not a program
+for (const json of ['null', '[]', '7', '{"blocks":null}', '{"blocks":{"blocks":{}}}', '{"blocks":{"blocks":[]},"variables":{}}', '{oops']) {
+  const text = 'x = 1\n# blocks:1:' + digest('x = 1\n') + ':' + json + '\n';
+  assert.equal(split(text).program.blocks, null, json);
+  assert.equal(join(split(text).program), text);
+}
 
 // A face this page does not have must not pass for another one: the code differs
 const proud = when('touch.pet', put('face', { type: 'face_menu', fields: { X: 'orgulloso' } }));

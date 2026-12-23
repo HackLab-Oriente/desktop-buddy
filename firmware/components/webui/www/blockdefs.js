@@ -95,7 +95,7 @@ export function defineBlocks() {
 // come from anybody, and a block that asks for a million branches would freeze
 // the page each time it opens.
 const types = new Set(['controls_if']);
-const MAX_BRANCHES = 50;
+const MAX_BRANCHES = 500;   // far more than anybody adds one by one
 export function check(program) {
   const visit = (node) => {
     if (!node || typeof node !== 'object') return;
@@ -253,10 +253,16 @@ function nameVariables(used) {
 
 export function toBerry(ws) {
   if (!generator) generator = createGenerator();
-  const used = Blockly.Variables.allUsedVarModels(ws);
+  // The same program has to write the same code after opening it again, so
+  // nothing here can follow the order in which somebody put it together, nor
+  // more of the positions than what is saved.
+  const key = (v) => v.getName() + '\n' + v.getId();
+  const used = Blockly.Variables.allUsedVarModels(ws).sort((a, b) => (key(a) < key(b) ? -1 : 1));
   nameVariables(used);
   helpers = new Set();
-  const triggers = ws.getTopBlocks(true)
+  const at = (b) => b.getRelativeToSurfaceXY();
+  const down = (a, b) => Math.round(at(a).y) - Math.round(at(b).y) || Math.round(at(a).x) - Math.round(at(b).x);
+  const triggers = ws.getTopBlocks(false).sort(down)
     .filter((b) => (b.type === 'when' || b.type === 'when_other') && b.isEnabled())
     .map((b) => generator.blockToCode(b)).join('\n');
   const variables = used.map((v) => names.get(v.getId()) + (v.getType() === 'Number' ? ' = 0\n' : ' = ""\n')).join('');
