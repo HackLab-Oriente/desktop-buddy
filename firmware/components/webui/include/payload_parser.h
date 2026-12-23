@@ -7,7 +7,7 @@ namespace buddy {
 
 struct setup_payload_t {
   char ssid[64];
-  char pass[64];
+  char pass[65];   // one more than fits in WPA, so that too long is seen and not cut
 };
 
 inline void parse_setup_payload(char* buf, setup_payload_t* out) {

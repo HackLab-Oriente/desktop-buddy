@@ -1,6 +1,8 @@
 #include "webui.h"
 #include "berry_host.h"
 #include "bus.h"
+#include "config.h"
+#include "host_header.h"
 #include "payload_parser.h"
 #include "urldecode.h"
 #include "dns_parser.h"
@@ -17,6 +19,7 @@
 #include <mutex>
 
 #include "bootloader_random.h"
+#include "cJSON.h"
 #include "esp_event.h"
 #include "esp_http_server.h"
 #include "esp_log.h"
@@ -50,11 +53,16 @@ std::atomic<bool> s_need_connect{false};
 std::atomic<bool> s_sta_started{false};
 bool s_has_creds = false;             // written once, before the net task exists
 
-// Held by whichever of the two ways out of the portal is running. POST /setup
+// Held by whoever is changing what the radio does: opening the portal, closing
+// it, or saving a network. That last one, from POST /setup or POST /config,
 // takes it and never lets go, because it ends in a restart: closing the AP
 // under it would make its esp_wifi_set_config fail and lose the credentials
 // the owner was just told were saved.
 std::mutex s_portal_mu;
+
+// The name changed and net_task has to announce it: mdns is not safe to use
+// from httpd while the portal opens or closes.
+std::atomic<bool> s_announce{false};
 
 // Only takes notes; net_task acts on them. Reconnecting from here meant that one
 // esp_wifi_connect() returning an error ended the retries until the next boot.
@@ -109,10 +117,16 @@ void save_unproven(bool on) {
 #define WWW(sym)                                                 \
   extern const char sym##_start[] asm("_binary_" #sym "_start"); \
   extern const char sym##_end[] asm("_binary_" #sym "_end")
-WWW(index_html);
-WWW(app_js);
-WWW(style_css);
-WWW(favicon_svg);
+WWW(index_html_gz);
+WWW(app_js_gz);
+WWW(settings_html_gz);
+WWW(settings_js_gz);
+WWW(buddy_js_gz);
+WWW(board_js_gz);
+WWW(terminal_js_gz);
+WWW(berry_js_gz);
+WWW(style_css_gz);
+WWW(favicon_svg_gz);
 WWW(setup_html);
 #undef WWW
 
@@ -121,6 +135,14 @@ esp_err_t send_asset(httpd_req_t* req, const char* type, const char* start, cons
   // A new firmware brings a new page; a cached half of the old one breaks it.
   httpd_resp_set_hdr(req, "Cache-Control", "no-cache");
   return httpd_resp_send(req, start, end - start);
+}
+
+// Compressed when compiled, see CMakeLists.txt. Whole, style.css is twice what
+// lwIP takes in one go, and a phone that walks away while it loads would hold
+// the only httpd task until the send times out.
+esp_err_t send_gzip(httpd_req_t* req, const char* type, const char* start, const char* end) {
+  httpd_resp_set_hdr(req, "Content-Encoding", "gzip");
+  return send_asset(req, type, start, end);
 }
 
 // The address the client connected to, in network order. It tells the AP from
@@ -162,28 +184,67 @@ bool surely_portal(httpd_req_t* req) {
   return s_ap_mode && local_address(req, &v4) && v4 == htonl(kApAddress);
 }
 
+// Everything that reads or changes what the owner has here: not from the
+// provisioning AP, which is for whoever scanned the QR, and not through a name
+// that is not ours. Answers for itself when it says no.
+bool owner_only(httpd_req_t* req) {
+  if (from_portal(req)) {
+    httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "Not in provisioning mode");
+    return false;
+  }
+  char host[80] = {0};
+  if (httpd_req_get_hdr_value_str(req, "Host", host, sizeof host) != ESP_OK || !host_ok(host)) {
+    httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "Open the buddy by its IP address or .local name");
+    return false;
+  }
+  return true;
+}
+
+esp_err_t send_page(httpd_req_t* req, const char* start, const char* end) {
+  // This origin can rewrite the reflexes and the config: no scripts from
+  // anywhere else, and no framing to trick a click out of the owner.
+  httpd_resp_set_hdr(req, "Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'");
+  return send_gzip(req, "text/html; charset=utf-8", start, end);
+}
+
 esp_err_t get_root(httpd_req_t* req) {
   if (s_ap_mode) {
     httpd_resp_set_status(req, "302 Found");
     httpd_resp_set_hdr(req, "Location", "http://192.168.4.1/setup");
     return httpd_resp_send(req, nullptr, 0);
   }
-  // This origin can rewrite the reflexes, and one day the config: no scripts from
-  // anywhere else, and no framing to trick a click out of the owner.
-  httpd_resp_set_hdr(req, "Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'");
-  return send_asset(req, "text/html; charset=utf-8", index_html_start, index_html_end);
+  if (!owner_only(req)) return ESP_OK;
+  return send_page(req, index_html_gz_start, index_html_gz_end);
 }
 
-esp_err_t get_app_js(httpd_req_t* req) {
-  return send_asset(req, "text/javascript; charset=utf-8", app_js_start, app_js_end);
+esp_err_t get_settings(httpd_req_t* req) {
+  if (!owner_only(req)) return ESP_OK;
+  return send_page(req, settings_html_gz_start, settings_html_gz_end);
 }
 
-esp_err_t get_style_css(httpd_req_t* req) {
-  return send_asset(req, "text/css; charset=utf-8", style_css_start, style_css_end);
-}
+// What a page loads. Static and the same for everyone: no guard.
+struct Asset {
+  const char* uri;
+  const char* type;
+  const char* start;
+  const char* end;
+};
 
-esp_err_t get_favicon(httpd_req_t* req) {
-  return send_asset(req, "image/svg+xml", favicon_svg_start, favicon_svg_end);
+constexpr char kJs[] = "text/javascript; charset=utf-8";
+const Asset kAssets[] = {
+    {"/app.js", kJs, app_js_gz_start, app_js_gz_end},
+    {"/settings.js", kJs, settings_js_gz_start, settings_js_gz_end},
+    {"/buddy.js", kJs, buddy_js_gz_start, buddy_js_gz_end},
+    {"/board.js", kJs, board_js_gz_start, board_js_gz_end},
+    {"/terminal.js", kJs, terminal_js_gz_start, terminal_js_gz_end},
+    {"/berry.js", kJs, berry_js_gz_start, berry_js_gz_end},
+    {"/style.css", "text/css; charset=utf-8", style_css_gz_start, style_css_gz_end},
+    {"/favicon.svg", "image/svg+xml", favicon_svg_gz_start, favicon_svg_gz_end},
+};
+
+esp_err_t get_asset(httpd_req_t* req) {
+  const Asset& a = *static_cast<const Asset*>(req->user_ctx);
+  return send_gzip(req, a.type, a.start, a.end);
 }
 
 esp_err_t get_setup(httpd_req_t* req) {
@@ -191,6 +252,44 @@ esp_err_t get_setup(httpd_req_t* req) {
     return httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "Provisioning only allowed in AP mode");
   }
   return send_asset(req, "text/html; charset=utf-8", setup_html_start, setup_html_end);
+}
+
+// The whole body, for the small ones. Answers for itself when it fails.
+bool read_body(httpd_req_t* req, char* buf) {
+  size_t received = 0;
+  int timeouts = 0;
+  while (received < req->content_len) {
+    const int ret = httpd_req_recv(req, buf + received, req->content_len - received);
+    if (ret == HTTPD_SOCK_ERR_TIMEOUT) {
+      // A pause is not an ending, but a client that announced N bytes and
+      // then stops sending would park the only httpd task here for good.
+      if (++timeouts < 3) continue;
+      httpd_resp_send_err(req, HTTPD_408_REQ_TIMEOUT, "Request Timeout");
+      return false;
+    }
+    if (ret <= 0) {
+      httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Bad Request");
+      return false;
+    }
+    received += ret;
+  }
+  return true;
+}
+
+// Call it with s_portal_mu held, and after answering. The network is new until
+// it connects: if it never does, the portal opens by itself.
+void save_network_and_restart(wifi_config_t* cfg) {
+  vTaskDelay(pdMS_TO_TICKS(1000));   // the answer is still on its way
+
+  ESP_ERROR_CHECK(esp_wifi_stop());
+  ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
+  ESP_ERROR_CHECK(esp_wifi_set_storage(WIFI_STORAGE_FLASH));
+  ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, cfg));
+  // After the credentials: the other way round, a rejected password would leave
+  // the mark on the old network, which did work.
+  save_unproven(true);
+
+  esp_restart();
 }
 
 esp_err_t post_setup(httpd_req_t* req) {
@@ -203,37 +302,25 @@ esp_err_t post_setup(httpd_req_t* req) {
   }
 
   char buf[256] = {0};
-  size_t remaining = req->content_len;
-  size_t received = 0;
-  int timeouts = 0;
-  while (remaining > 0) {
-    int ret = httpd_req_recv(req, buf + received, remaining);
-    if (ret == HTTPD_SOCK_ERR_TIMEOUT) {
-      // A pause is not an ending, but a client that announced N bytes and
-      // then stops sending would park the only httpd task here for good.
-      if (++timeouts >= 3)
-        return httpd_resp_send_err(req, HTTPD_408_REQ_TIMEOUT, "Request Timeout");
-      continue;
-    }
-    if (ret <= 0) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Bad Request");
-    received += ret;
-    remaining -= ret;
-  }
+  if (!read_body(req, buf)) return ESP_FAIL;
 
   buddy::setup_payload_t payload;
   buddy::parse_setup_payload(buf, &payload);
 
-  if (strlen(payload.ssid) == 0) {
-    return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Missing SSID");
+  if (const char* wrong = network_error({payload.ssid, payload.pass})) {
+    // Not httpd_resp_send_err: it names no charset, and the accents break.
+    httpd_resp_set_status(req, "400 Bad Request");
+    httpd_resp_set_type(req, "text/plain; charset=utf-8");
+    return httpd_resp_sendstr(req, strcmp(wrong, "wifi.psk") == 0
+                                       ? "La contraseña debe tener entre 8 y 63 caracteres. Vuelve atrás y corrígela."
+                                       : "El nombre de la red debe tener entre 1 y 32 caracteres. Vuelve atrás y corrígelo.");
   }
-  
+
   ESP_LOGI(TAG, "Captive portal received SSID: '%s' (len: %d)", payload.ssid, strlen(payload.ssid));
   ESP_LOGI(TAG, "Captive portal received Pass len: %d", strlen(payload.pass));
 
   wifi_config_t cfg = {};
-  size_t ssid_len = strlen(payload.ssid);
-  if (ssid_len > 32) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "SSID too long");
-  memcpy(cfg.sta.ssid, payload.ssid, ssid_len);
+  memcpy(cfg.sta.ssid, payload.ssid, strlen(payload.ssid));
   strlcpy(reinterpret_cast<char*>(cfg.sta.password), payload.pass, sizeof(cfg.sta.password));
   
   s_portal_mu.lock();   // not released: the only way on from here is esp_restart()
@@ -244,18 +331,7 @@ esp_err_t post_setup(httpd_req_t* req) {
 
   const char* resp = "<!doctype html><meta charset='utf-8'><title>Guardado</title><body style='font-family:sans-serif;text-align:center;margin-top:2em'><h2>Credenciales guardadas.</h2><p>Buddy se reiniciar&aacute; y se conectar&aacute; a la red.</p></body>";
   httpd_resp_send(req, resp, HTTPD_RESP_USE_STRLEN);
-  
-  vTaskDelay(pdMS_TO_TICKS(1000));
-  
-  ESP_ERROR_CHECK(esp_wifi_stop());
-  ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
-  ESP_ERROR_CHECK(esp_wifi_set_storage(WIFI_STORAGE_FLASH));
-  ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &cfg));
-  // After the credentials: the other way round, a rejected password would leave
-  // the mark on the old network, which did work.
-  save_unproven(true);
-
-  esp_restart();
+  save_network_and_restart(&cfg);
   return ESP_OK;
 }
 
@@ -269,9 +345,7 @@ esp_err_t get_captive_portal(httpd_req_t* req) {
 }
 
 esp_err_t get_reflex(httpd_req_t* req) {
-  // The reflex editor is for the owner on the home LAN; the provisioning AP
-  // is for whoever scanned the QR, and those are not the same person.
-  if (from_portal(req)) return httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "Not in provisioning mode");
+  if (!owner_only(req)) return ESP_OK;
 
   // ESP-IDF's default response type is text/html, so a reflex containing a
   // <script> tag executes in the browser of whoever opens this URL.
@@ -308,7 +382,7 @@ bool content_type_ok(httpd_req_t* req) {
 }
 
 esp_err_t post_reflex(httpd_req_t* req) {
-  if (from_portal(req)) return httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "Not in provisioning mode");
+  if (!owner_only(req)) return ESP_OK;
 
   if (!content_type_ok(req))
     return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "send content-type: application/json");
@@ -378,6 +452,88 @@ esp_err_t post_reflex(httpd_req_t* req) {
   return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "not saved");
 }
 
+// The .local name, while on the home network. The portal has its own, "config",
+// and takes the responder down when it closes; hence every time, and not once.
+// Only from net_task, which is also the one that opens the portal.
+// False when some of it did not go in: the responder refuses while its queue is
+// full, which happens during a TLS handshake. Then it has to be asked again.
+bool announce() {
+  return mdns_init() == ESP_OK &&
+         mdns_hostname_set(config_get().device_name.c_str()) == ESP_OK &&
+         mdns_instance_name_set("Desktop Buddy") == ESP_OK &&
+         (mdns_service_exists("_http", "_tcp", nullptr) ||
+          mdns_service_add(nullptr, "_http", "_tcp", 80, nullptr, 0) == ESP_OK);
+}
+
+// Never the secrets: only whether there is one.
+esp_err_t get_config(httpd_req_t* req) {
+  if (!owner_only(req)) return ESP_OK;
+  const Config config = config_get();
+  wifi_config_t wifi = {};
+  esp_wifi_get_config(WIFI_IF_STA, &wifi);
+  char ssid[sizeof wifi.sta.ssid + 1] = {};   // 32 bytes come without a NUL
+  memcpy(ssid, wifi.sta.ssid, sizeof wifi.sta.ssid);
+
+  cJSON* root = cJSON_CreateObject();
+  cJSON_AddNumberToObject(root, "schema", 1);
+  cJSON* device = cJSON_AddObjectToObject(root, "device");
+  cJSON_AddStringToObject(device, "name", config.device_name.c_str());
+  cJSON* net = cJSON_AddObjectToObject(root, "wifi");
+  cJSON_AddStringToObject(net, "ssid", ssid);
+  cJSON_AddBoolToObject(net, "psk_set", wifi.sta.password[0] != 0);
+  cJSON* brain = cJSON_AddObjectToObject(root, "brain");
+  cJSON_AddStringToObject(brain, "provider", "anthropic");
+  cJSON_AddStringToObject(brain, "model", config.brain_model.c_str());
+  cJSON_AddBoolToObject(brain, "api_key_set", !config.brain_api_key.empty());
+  char* text = cJSON_PrintUnformatted(root);
+  cJSON_Delete(root);
+  if (!text) return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "no memory");
+
+  httpd_resp_set_type(req, "application/json");
+  httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+  const esp_err_t err = httpd_resp_sendstr(req, text);
+  cJSON_free(text);
+  return err;
+}
+
+esp_err_t post_config(httpd_req_t* req) {
+  if (!owner_only(req)) return ESP_OK;
+  if (!content_type_ok(req))
+    return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "send content-type: application/json");
+  constexpr size_t kMaxConfigBytes = 1024;
+  if (req->content_len == 0 || req->content_len > kMaxConfigBytes)
+    return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "body must be 1..1024 bytes");
+  std::string body(req->content_len, '\0');
+  if (!read_body(req, body.data())) return ESP_FAIL;
+
+  ConfigChange change;
+  std::string field;
+  httpd_resp_set_type(req, "text/plain; charset=utf-8");
+  if (!config_parse(body.data(), body.size(), &change, &field)) {
+    httpd_resp_set_status(req, "422 Unprocessable Content");
+    return httpd_resp_sendstr(req, field.c_str());
+  }
+
+  std::unique_lock<std::mutex> lock(s_portal_mu, std::defer_lock);
+  if (change.wifi) {
+    lock.lock();   // to the end, which is a restart: see s_portal_mu
+    if (from_portal(req))
+      return httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "Not in provisioning mode");
+  }
+
+  if (!config_apply(change))
+    return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "not saved");
+  if (change.device_name) s_announce = true;
+  if (!change.wifi) return httpd_resp_sendstr(req, "saved");
+
+  wifi_config_t cfg = {};
+  memcpy(cfg.sta.ssid, change.wifi->ssid.data(), change.wifi->ssid.size());
+  memcpy(cfg.sta.password, change.wifi->psk.data(), change.wifi->psk.size());
+  httpd_resp_sendstr(req, "restarting");
+  save_network_and_restart(&cfg);
+  return ESP_OK;
+}
+
 struct Route {
   const char* uri;
   httpd_method_t method;
@@ -386,9 +542,9 @@ struct Route {
 
 constexpr Route kRoutes[] = {
     {"/", HTTP_GET, get_root},
-    {"/app.js", HTTP_GET, get_app_js},
-    {"/style.css", HTTP_GET, get_style_css},
-    {"/favicon.svg", HTTP_GET, get_favicon},
+    {"/settings", HTTP_GET, get_settings},
+    {"/config", HTTP_GET, get_config},
+    {"/config", HTTP_POST, post_config},
     {"/setup", HTTP_GET, get_setup},
     {"/setup", HTTP_POST, post_setup},
     {"/reflex", HTTP_GET, get_reflex},
@@ -503,6 +659,9 @@ void make_ap_pass(char (&out)[kApPassLen + 1]) {
 // Runs on net_task. On failure it leaves s_portal_alive false, which the policy
 // reads as "closed" and goes back to the station.
 void open_portal() {
+  // Without it, a network being saved finds the radio in AP mode and its
+  // ESP_ERROR_CHECK restarts the buddy on the old one.
+  std::unique_lock<std::mutex> lock(s_portal_mu);
   s_portal_alive = true;
   s_close_asked = false;   // a gesture meant for the previous portal
 
@@ -539,9 +698,11 @@ void open_portal() {
     return;
   }
 
+  lock.unlock();   // close_portal(), below, takes it
+
   mdns_init();
   mdns_hostname_set("config");
-  mdns_instance_name_set("Buddy Zero");
+  mdns_instance_name_set("Desktop Buddy");
 
   // Before anything that can close the portal: config.closed overtaking
   // config.setup would leave the QR of a dead AP on screen for good.
@@ -577,6 +738,7 @@ void went_online() {
     if (err != ESP_OK) ESP_LOGE(TAG, "no sntp: %s", esp_err_to_name(err));
   }
   if (load_unproven()) save_unproven(false);
+  s_announce = true;
   xEventGroupSetBits(s_wifi_events, kOnline);
 }
 
@@ -602,6 +764,7 @@ void kick_station() {
 void net_task(void*) {
   auto now_ms = [] { return esp_timer_get_time() / 1000; };
   NetPolicy policy(s_has_creds, load_unproven(), now_ms());
+  int64_t announce_at = 0;
   for (;;) {
     NetPolicy::Input in = {};
     in.now_ms = now_ms();
@@ -626,6 +789,11 @@ void net_task(void*) {
         break;
       case NetPolicy::Action::kNone:
         break;
+    }
+
+    if (s_has_ip && !s_portal_alive && in.now_ms >= announce_at && s_announce.exchange(false) && !announce()) {
+      s_announce = true;
+      announce_at = in.now_ms + 2000;
     }
 
     if (policy.state() == NetPolicy::State::kJoining && s_need_connect.exchange(false)) {
@@ -710,7 +878,7 @@ bool webui_start() {
   // the portal's DNS takes another. One more here and an accept() fails while
   // httpd still sees a free slot, so the LRU purge never runs.
   cfg.max_open_sockets = 5;
-  cfg.max_uri_handlers = sizeof kRoutes / sizeof *kRoutes;
+  cfg.max_uri_handlers = sizeof kAssets / sizeof *kAssets + sizeof kRoutes / sizeof *kRoutes;
   cfg.uri_match_fn = httpd_uri_match_wildcard;
 
   const esp_err_t err = httpd_start(&server, &cfg);
@@ -718,11 +886,12 @@ bool webui_start() {
     ESP_LOGE(TAG, "no web ui: %s", esp_err_to_name(err));
     return false;
   }
-  for (const Route& r : kRoutes) {
-    const httpd_uri_t u = {r.uri, r.method, r.fn, nullptr};
+  const auto add = [&](const httpd_uri_t& u) {
     const esp_err_t e = httpd_register_uri_handler(server, &u);
-    if (e != ESP_OK) ESP_LOGE(TAG, "route %s: %s", r.uri, esp_err_to_name(e));
-  }
+    if (e != ESP_OK) ESP_LOGE(TAG, "route %s: %s", u.uri, esp_err_to_name(e));
+  };
+  for (const Asset& a : kAssets) add({a.uri, HTTP_GET, get_asset, const_cast<Asset*>(&a)});
+  for (const Route& r : kRoutes) add({r.uri, r.method, r.fn, nullptr});   // after: it ends in /*
   ESP_LOGI(TAG, "web ui up — open http://<device-ip>/");
   return true;
 }

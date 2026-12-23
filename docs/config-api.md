@@ -1,34 +1,50 @@
-# API de configuración — propuesta de contrato
+# API de configuración
 
-> **PROPUESTA. De esto solo existe en código el [portal SoftAP](#portal-softap),
-> con sus eventos.** Lo demás es el contrato que
-> firmware y web necesitan acordar *antes* de escribir cada uno su mitad, para
-> que las dos mitades se encuentren. La autenticación está decidida (ver
-> [Autenticación](#autenticación-decidido-en-la-sesión-1)), pero sin implementar.
+> **Existen el [portal SoftAP](#portal-softap), `GET /config`, `POST /config` y
+> la página `/settings`**, con `device.name`, `wifi` y `brain`. Faltan `voice`,
+> `pack.active` y la autenticación, que está decidida (ver
+> [Autenticación](#autenticación-decidido-en-la-sesión-1)) y va en
+> [#54](https://github.com/HackLab-Oriente/desktop-buddy/issues/54). El firmware
+> rechaza los campos que todavía no conoce.
 >
 > Relacionado: [#5](https://github.com/HackLab-Oriente/desktop-buddy/issues/5)
-> (UI de configuración), [#26](https://github.com/HackLab-Oriente/desktop-buddy/issues/26)
-> (adaptadores de voz), [#21](https://github.com/HackLab-Oriente/desktop-buddy/issues/21)
-> (selección de pack).
+> (núcleo), [#11](https://github.com/HackLab-Oriente/desktop-buddy/issues/11)
+> (pantalla de ajustes), [#26](https://github.com/HackLab-Oriente/desktop-buddy/issues/26)
+> (adaptadores de voz).
 
 ## Qué hay hoy
 
-Tres hechos, porque explican por qué este documento existe:
-
-1. **La clave de API está compilada.** `BUDDY_ANTHROPIC_API_KEY` vive en
-   `Kconfig.projbuild`, y cambiarla significa recompilar, que va contra las
-   reglas de la casa. El propio Kconfig ya lo admite: *«PoC only — v1 stores this
-   in NVS via web UI»*. El WiFi ya no tiene ese problema: `BUDDY_WIFI_SSID` y
-   `BUDDY_WIFI_PASS` son solo el valor de fábrica, y la red guardada desde el
-   portal manda sobre ellos.
-2. **La partición NVS casi no se usa.** 24 KB en `0x9000`. La red del portal la
-   guarda el driver de WiFi en su propio namespace. En el nuestro, `buddy`, hay
-   una sola clave, `wifi.unproven`. No hay nada que migrar.
-3. **El web UI no tiene autenticación.** El editor de reflejos (`GET /`,
-   `GET /reflex`, `POST /reflex`) no pide nada. Hoy eso significa
-   «cualquiera en tu WiFi puede cambiar el comportamiento de tu buddy». Con
-   config significa otra cosa. Ver
+1. **Lo que se compila es solo el valor de fábrica.** `BUDDY_ANTHROPIC_API_KEY`,
+   `BUDDY_WIFI_SSID` y `BUDDY_WIFI_PASS` siguen en `Kconfig.projbuild`, y lo que
+   el dueño guarda manda sobre ellos. Una clave compilada se puede leer en el
+   binario: mejor dejarla vacía y ponerla en la página.
+2. **La partición NVS tiene 24 KB**, en `0x9000`. La red la guarda el driver de
+   WiFi en su propio namespace; lo demás va en el nuestro, `buddy`.
+3. **El web UI no tiene autenticación.** Cualquiera en tu WiFi puede cambiar los
+   reflejos y los ajustes, pasar el buddy a otra red o gastar tu clave.
+   `/config` nunca devuelve los secretos, pero quien sube un reflejo ejecuta
+   código en el buddy, y Berry no es una barrera de seguridad. Las páginas solo
+   se abren por la IP o por un nombre `.local`. Ver
    [Autenticación](#autenticación-decidido-en-la-sesión-1).
+4. **La página va por HTTP, sin cifrar.** Quien pueda escuchar tu red ve la clave
+   y la contraseña mientras las guardas. Hazlo en una red de confianza, no en la
+   de un taller.
+
+### Los dos endpoints
+
+`GET /config` devuelve el esquema de abajo, sin secretos. `POST /config` recibe
+solo lo que cambia, con `content-type: application/json` y 1024 bytes como
+máximo:
+
+| respuesta | qué significa |
+|---|---|
+| 200 `saved` | guardado y ya en uso |
+| 200 `restarting` | cambia la red: el buddy se reinicia para conectarse |
+| 422 y un nombre de campo, como `wifi.psk` | ese campo está mal y no se guardó nada. Nunca repite el valor |
+| 500 `not saved` | falló la memoria. Puede haberse guardado una parte |
+
+Un campo vacío en `device.name`, `brain.model` o `brain.api_key` vuelve al valor
+de fábrica. En `wifi` van siempre `ssid` y `psk`; vacía significa red abierta.
 
 ## El límite: qué es config y qué es pack
 
@@ -80,7 +96,7 @@ suposición de que un proveedor hace las dos cosas.
 
 **Los proveedores se validan contra una lista, no son texto libre.** Una errata
 en `"opanai"` no debe descubrirse como un 401 raro tres capas más abajo; se
-rechaza al escribir, con un mensaje que diga cuáles valen. Esto es lógica pura
+rechaza al escribir, con el nombre del campo. Esto es lógica pura
 y se prueba en el host, igual que `ndef.h` y `latin1.h`.
 
 **El formato de la API y el de almacenamiento no son el mismo**, y la razón es
@@ -90,16 +106,16 @@ plano, con una tabla de traducción:
 
 | ruta JSON | clave NVS | | ruta JSON | clave NVS |
 |---|---|---|---|---|
-| `schema` | `schema` | | `voice.stt.provider` | `stt.prov` |
+| `schema` | (no se guarda) | | `voice.stt.provider` | `stt.prov` |
 | `device.name` | `dev.name` | | `voice.stt.model` | `stt.model` |
-| `wifi.ssid` | `wifi.ssid` | | `voice.stt.api_key` | `stt.key` |
-| `wifi.psk` | `wifi.psk` | | `voice.tts.provider` | `tts.prov` |
-| `brain.provider` | `brain.prov` | | `voice.tts.voice` | `tts.voice` |
+| `wifi.ssid` | (driver de WiFi) | | `voice.stt.api_key` | `stt.key` |
+| `wifi.psk` | (driver de WiFi) | | `voice.tts.provider` | `tts.prov` |
+| `brain.provider` | (solo hay uno) | | `voice.tts.voice` | `tts.voice` |
 | `brain.model` | `brain.model` | | `voice.tts.api_key` | `tts.key` |
 | `brain.api_key` | `brain.key` | | `pack.active` | `pack.active` |
 
 `wifi.unproven` ya existe y no es configuración: es estado interno, dice que la
-red puesta en el portal todavía no conectó nunca. `GET /config` no lo devuelve.
+red nueva, puesta en el portal o en los ajustes, todavía no conectó nunca. `GET /config` no lo devuelve.
 
 Namespace único: `buddy`. Claves planas en vez de un blob JSON entero por dos
 razones: NVS da atomicidad por clave (cambiar el modelo no reescribe la clave
@@ -130,7 +146,7 @@ hacerlo — y dejar constancia de que fue una decisión, no un olvido.
 ## Los eventos
 
 ```
-config.changed   payload: nombres de sección, separados por coma → "wifi,brain"
+config.changed   payload: nombres de sección, separados por coma → "device,brain"
 config.setup     payload: el SSID del AP de aprovisionamiento    → "buddy-a3f2"
 config.closed    sin payload: el portal se cerró y el AP está apagado
 ```
@@ -138,23 +154,21 @@ config.closed    sin payload: el portal se cerró y el AP está apagado
 **El payload de `config.changed` son nombres de sección, nunca valores, y esto
 no es estilo.** Los packs Berry se suscriben al bus. Si el evento llevara la
 config, cualquier pack podría leerte la clave de API en tres líneas de Berry.
-Con nombres de sección, el cerebro sabe que tiene que releer su clave y nadie
-más se entera de cuál es.
+Con nombres de sección, quien quiera reaccionar sabe qué cambió y nadie se
+entera de los valores.
 
 Qué necesita reinicio y qué no, para que la UI pueda decirlo con honestidad:
 
 | sección | efecto |
 |---|---|
-| `brain`, `voice` | en caliente: el consumidor relee y sigue |
+| `brain`, `voice` | en caliente: el cerebro lee la configuración en cada pregunta, sin depender del evento, que se puede perder con la cola llena |
 | `pack.active` | en caliente: carga el pack en una VM Berry nueva y cambia solo si carga. Así lo hace `POST /reflex` con `reflexes_replace()`, pero cambiar de pack necesita su propia llamada: `system.reload` no recarga nada |
-| `wifi` | reconecta — disruptivo, pero sin reiniciar |
-| `device.name` | al siguiente arranque (afecta al SSID del AP y a mDNS) |
+| `wifi` | reinicia. Es el mismo camino del portal: si la red nueva no conecta en 30 s, el portal se abre |
+| `device.name` | en caliente: cambia `http://<nombre>.local/`. El SSID del portal no lo usa, porque un nombre largo agranda el QR |
 
-**`config.changed` no está entre los eventos vivos de
-[`event-registry.md`](event-registry.md) todavía, a propósito.** El registro se queja explícitamente de los eventos «documentados
-pero no implementados» porque le cuestan una tarde a alguien; entran ahí en el
-PR que los implemente, como ya pasó con `config.setup` y `config.closed`. Y `config.*` es espacio del equipo de Web, así que los
-nombres finales los firma Juan Esteban.
+`wifi` nunca sale en `config.changed`, porque cambiar la red termina en un
+reinicio.
+`config.*` es espacio del equipo de Web: los nombres los firma Juan Esteban.
 
 ## Precedencia: Kconfig sigue existiendo
 
@@ -177,19 +191,22 @@ no tiene por qué vivir en un repositorio público.
 La pregunta no es «¿cuántas puertas?» sino «¿cuántas implementaciones?». Una:
 
 ```
-config_apply(json) → validar → escribir NVS → emitir config.changed
+config_parse(json)    → valida todo, o dice qué campo está mal
+config_apply(cambio)  → escribe en NVS y publica config.changed
 ```
 
 Con eso, cada transporte es fino:
 
 | puerta | cuándo | tamaño |
 |---|---|---|
-| **Portal SoftAP** | no hay red guardada, alguien mantiene BOOT 3 s, o la red puesta en el portal nunca conectó | `webui` (falta pasarla por el núcleo) |
-| **Web UI normal** | ya está en la red | el `webui` que ya existe |
+| **Portal SoftAP** | no hay red guardada, alguien mantiene BOOT 3 s, o la red nueva nunca conectó | `webui` (recibe un formulario; valida con `network_error()` y escribe la red igual que `POST /config`) |
+| **Página `/settings`** | ya está en la red | el `webui` que ya existe |
+| **Terminal** (`/` en cualquier página) | igual, para quien prefiere escribir | `terminal.js`: usa `POST /config`, como los formularios |
 
 Que el núcleo esté separado no se justifica por tener muchas puertas: se
 justifica porque la validación, la escritura y el evento ocurren en un solo
-sitio. Una consola serie de depuración, o lo que venga después, son veinte
+sitio. La red es la excepción: la escribe `webui`, porque la guarda el driver y
+termina en un reinicio. Una consola serie de depuración, o lo que venga después, son veinte
 líneas en vez de una segunda implementación con sus propios fallos.
 
 ### Portal SoftAP
@@ -218,7 +235,7 @@ el portal, y el buddy sigue vivo mientras reintenta la red en segundo plano.
 |---|---|
 | no hay red guardada | abre el portal al arrancar |
 | la red guardada no responde | reintenta sin límite y sin QR |
-| la red se puso en el portal y nunca conectó (casi siempre, una clave mal escrita) | a los 30 s vuelve a abrir el portal, una vez por arranque |
+| la red se puso en el portal o en los ajustes y nunca conectó (casi siempre, una clave mal escrita) | a los 30 s vuelve a abrir el portal, una vez por arranque |
 | BOOT mantenido 3 s | abre el portal, aunque esté conectado. Es la salida para un buddy que cambia de casa |
 | BOOT mantenido 10 s | reset de fábrica: borra la partición NVS entera |
 | 10 min sin nadie unido al AP, o 30 min en total | cierra el portal y vuelve a la red guardada. Sin red guardada, el WiFi queda apagado hasta mantener BOOT 3 s o reiniciar |
@@ -308,7 +325,7 @@ firmware no le quita ningún espacio de nombres a nadie.
 ## Autenticación: decidido en la sesión 1
 
 **El dueño elige.** La configuración lleva un selector con tres modos, y el
-firmware no impone ninguno:
+firmware solo pone el valor de fábrica:
 
 | modo | qué pide para escribir | para quién |
 |---|---|---|
@@ -319,9 +336,9 @@ firmware no impone ninguno:
 Las lecturas no piden nada en ningún modo; el selector cubre las escrituras.
 `GET /config` no devuelve secretos, así que no hay nada que proteger ahí.
 
-**Por defecto `none`, y en v1 el instalador pregunta.** Durante el desarrollo
-nadie quiere teclear un PIN para probar un reflejo, y una autenticación que
-estorba se acaba desactivando y no se vuelve a activar.
+**De fábrica, con autenticación. El desarrollo la apaga en su `sdkconfig`.** El
+valor de fábrica es el que le llega a quien nunca abre los ajustes. Durante el
+desarrollo nadie quiere teclear un PIN para probar un reflejo.
 
 ### Por qué tres y no el PIN solo
 

@@ -1,0 +1,146 @@
+// What every page shares: talking to the buddy, and what it has saved.
+
+const TIMEOUT_MS = 20000;
+
+// AbortSignal.timeout() is missing on phones still in use (iOS 15). The timer
+// also covers the body, so it returns the text and not the response.
+export async function request(path, options) {
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), TIMEOUT_MS);
+  try {
+    const res = await fetch(path, { ...options, signal: abort.signal });
+    const text = await res.text();
+    setLink(true);
+    return { ok: res.ok, status: res.status, text };
+  } catch (err) {
+    setLink(false);
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// A new element. Text goes in as text and never as markup: a network can be
+// called <script>.
+export function el(tag, props, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+}
+
+export function address(name) {
+  return 'http://' + name + '.local/';
+}
+
+// The frame around every page: the name on top, the connection at the foot. It
+// is the same everywhere and nothing in it moves from one page to the next, so
+// what it said last is kept to be there from the first moment.
+const REMEMBERED = 'buddy-frame';
+let online = true;   // this page has just come from the buddy
+let known = null;    // { name, ssid }
+
+function setLink(value) {
+  if (online === value) return;
+  online = value;
+  renderFrame();
+}
+
+function renderFrame() {
+  if (known) {
+    document.getElementById('title').textContent = known.name;
+    document.title = known.name + ': ' + document.body.dataset.page;
+  }
+  const link = document.getElementById('link');
+  link.className = restarting ? '' : online ? 'on' : 'off';
+  link.textContent = restarting ? 'Reiniciando…'
+    : !online ? 'Sin conexión con el buddy'
+    : known ? 'Conectado a ' + known.ssid : 'Conectado';
+}
+
+const WRONG = {
+  'brain.api_key': 'La clave no puede tener espacios ni tildes. Cópiala completa y pégala otra vez.',
+  'brain.model': 'El nombre del modelo solo lleva letras, números, puntos y guiones.',
+  'wifi.ssid': 'Escribe el nombre de la red, de 32 letras como máximo.',
+  'wifi.psk': 'La contraseña debe tener entre 8 y 63 caracteres.',
+  'device.name': 'El nombre solo lleva letras minúsculas sin tildes, números y guiones, y no empieza ni termina con guion.',
+};
+
+// What the buddy has, or null while that is unknown. The secrets never come,
+// only whether there is one. Whoever shows it listens for "config".
+export let config = null;
+export let restarting = false;
+
+function setConfig(value) {
+  config = value;
+  if (value) known = { name: value.device.name, ssid: value.wifi.ssid };
+  try { sessionStorage.setItem(REMEMBERED, JSON.stringify(known)); } catch (err) { /* only a convenience */ }
+  renderFrame();
+  document.dispatchEvent(new Event('config'));
+}
+
+export async function loadConfig() {
+  const res = await request('/config', { cache: 'no-store' });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  setConfig(JSON.parse(res.text));
+}
+
+function savedText(change) {
+  const { device, brain } = config;
+  if (change.device) {
+    const now = address(device.name);
+    return location.hostname.endsWith('.local') && now !== 'http://' + location.hostname + '/'
+      ? 'Guardado. La dirección de esta página ya no sirve. Ábrela en ' + now
+      : 'Guardado. También abre en ' + now;
+  }
+  if (change.brain && change.brain.api_key === '') {
+    return brain.api_key_set
+      ? 'Se borró la clave guardada aquí. Queda la que se puso al compilar.'
+      : 'Clave borrada. El buddy ya no responde con IA.';
+  }
+  return 'Guardado. El buddy lo usa desde la próxima pregunta.';
+}
+
+// Never throws: `text` is always something to show the owner.
+export async function saveConfig(change) {
+  let sent = false;
+  try {
+    const res = await request('/config', {
+      method: 'POST',
+      // Not a form: a type that forces a CORS preflight, see content_type_ok().
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(change),
+    });
+    if (res.status === 422) {
+      return { ok: false, text: WRONG[res.text] || 'El buddy no entendió el cambio (' + res.text + ').' };
+    }
+    if (!res.ok) throw new Error('HTTP ' + res.status + ' ' + res.text);
+    if (res.text === 'restarting') {
+      restarting = true;   // this page has nobody to talk to any more
+      setConfig(config);
+      return {
+        ok: true,
+        text: 'El buddy se está reiniciando para conectarse a «' + change.wifi.ssid +
+          '». Si no lo logra en medio minuto, muestra otra vez el código QR para configurar la red.',
+      };
+    }
+    sent = true;
+    await loadConfig();
+    return { ok: true, text: savedText(change) };
+  } catch (err) {
+    console.error(err);
+    if (!sent) {
+      return { ok: false, text: 'El buddy no confirmó el cambio. Revisa la conexión y vuelve a intentarlo.' };
+    }
+    return {
+      ok: false,
+      text: 'Se guardó, pero el buddy dejó de responder. ' + (change.device && change.device.name
+        ? 'Ábrelo en ' + address(change.device.name)
+        : 'Vuelve a cargar la página.'),
+    };
+  }
+}
+
+try {
+  known = JSON.parse(sessionStorage.getItem(REMEMBERED));
+} catch (err) { /* only a convenience */ }
+renderFrame();

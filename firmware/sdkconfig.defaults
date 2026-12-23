@@ -35,3 +35,9 @@ CONFIG_MBEDTLS_CLIENT_SSL_SESSION_TICKETS=y
 # (~35.8 fps). What takes the full 1.5x is everything off the panel — the TLS
 # handshake, the SDF eye renderer and sentence generation.
 CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+
+# mDNS stays up while the buddy is online, and every packet waiting for its task
+# holds a receive buffer of up to 1.5 KB. The brain's TLS handshake keeps that
+# task waiting ~2 s with about 14 KB of internal RAM free (measured), less than
+# the default of 16 could take.
+CONFIG_MDNS_ACTION_QUEUE_LEN=8

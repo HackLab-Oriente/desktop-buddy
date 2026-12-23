@@ -64,7 +64,7 @@ cd desktop-buddy/firmware
   python3 tools/coc/coc -o generate src default -c ../port/berry_conf.h)
 
 idf.py set-target esp32s3
-idf.py menuconfig           # menú "Buddy Zero": WiFi, API key (opcional)
+idf.py menuconfig           # menú "Buddy Zero" (opcional): WiFi y API key van en la página del buddy
 idf.py build flash monitor
 ```
 
@@ -159,7 +159,7 @@ Según el equipo en el que estés (o quieras estar):
   [docs/event-registry.md](docs/event-registry.md) — el contrato entre equipos.
 - **Web UI / PWA** → el servidor vive en `firmware/components/webui/`; el
   esquema de configuración, el manejo de secretos y el aprovisionamiento por
-  SoftAP están propuestos en [docs/config-api.md](docs/config-api.md) — léelo
+  SoftAP están en [docs/config-api.md](docs/config-api.md) — léelo
   antes de empezar.
 - **Voz** → [docs/services.md](docs/services.md) y los eventos `voice.*` que
   aún no existen ([docs/event-registry.md](docs/event-registry.md), sección

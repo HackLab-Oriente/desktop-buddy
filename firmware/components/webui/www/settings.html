@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Desktop Buddy: ajustes</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/settings.js" blocking="render"></script>
+</head>
+<body data-page="ajustes">
+  <header>
+    <h1 id="title">Desktop Buddy</h1>
+    <nav aria-label="Páginas">
+      <a href="/settings" aria-current="page">Ajustes</a>
+      <a href="/">Reflejos</a>
+    </nav>
+  </header>
+
+  <main class="sheet" id="sheet">
+    <svg class="wires" id="wires" aria-hidden="true"></svg>
+    <div class="side" id="left"></div>
+    <div class="middle">
+      <div id="problem" hidden>
+        <p class="message error">No se pudieron leer los ajustes. Revisa que el buddy esté encendido y en tu misma red.</p>
+        <button id="retry" type="button">Reintentar</button>
+      </div>
+      <svg class="board" id="board" role="img" aria-label="El buddy por dentro: placa, pantalla redonda, anillo de luces, pad táctil y parlante"></svg>
+    </div>
+    <div class="side" id="right"></div>
+  </main>
+
+  <footer>
+    <p id="link" role="status"></p>
+    <button class="open-terminal" type="button"><kbd>/</kbd> terminal</button>
+  </footer>
+</body>
+</html>

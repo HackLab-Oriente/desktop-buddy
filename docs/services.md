@@ -2,8 +2,8 @@
 
 Precios verificados el 2026-07-13. El contrato de Brain mantiene todo esto
 intercambiable — son valores por defecto, no compromisos. Las claves
-nunca van en packs. En v1 vivirán en la NVS y se pondrán desde la web UI ([#5](https://github.com/HackLab-Oriente/desktop-buddy/issues/5));
-**hoy la clave de Anthropic se compila en el firmware**, así que el binario la contiene.
+nunca van en packs. La de Anthropic vive en la NVS y se pone en la página de ajustes del buddy.
+Si además se compila como valor de fábrica, **el binario la contiene**.
 
 ## Servicios que necesita el buddy
 

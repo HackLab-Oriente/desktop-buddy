@@ -136,6 +136,7 @@ reflejo diría las cosas dos veces.
 | `boot.status` | texto corto de estado | main | cada paso del arranque; mueve la línea del splash |
 | `boot.ready` | — | main | arranque terminado; la cara sale del splash con glitch |
 | `system.reload` | — | berry_host | hay un script subido por probar. Solo despierta a la tarea del bus: para reemplazar los reflejos se llama a `reflexes_replace()`, que contesta si cargaron |
+| `config.changed` | secciones, separadas por coma (`"device,brain"`) | config | se guardaron ajustes y esas secciones cambiaron de verdad. **Nunca lleva valores**: los packs están suscritos al bus. `wifi` nunca aparece, porque cambiar la red reinicia |
 | `config.setup` | SSID del AP (`"buddy-a3f2"`) | web UI | se abrió el portal, al arrancar o después; la cara enseña el QR. Cuándo se abre: [config-api.md](config-api.md). **Nunca lleva la clave del AP**: los packs están suscritos al bus, así que la cara la lee con `esp_wifi_get_config` |
 | `config.closed` | — | web UI | el portal se cerró, con `touch.hold` o por tiempo, y el AP ya está apagado; la cara quita el QR. No sale al guardar credenciales, porque eso reinicia |
 
@@ -162,7 +163,6 @@ Tres reglas para esta sección:
 | `voice.thinking` | — | Voz | [#9](https://github.com/HackLab-Oriente/desktop-buddy/issues/9) | soltaste el pad: empieza el viaje de 1,5–3 s de STT + cerebro + TTS. **Es el evento que deja al pack tapar la espera**, y sin él la espera se ve como un cuelgue |
 | `sound.done` | ruta del sonido | Voz | [pack-format.md](pack-format.md) | terminó de sonar un `buddy.sound.play` |
 | `sound.error` | razón | Voz | [pack-format.md](pack-format.md) | no se pudo reproducir |
-| `config.changed` | nombres de sección separados por coma (`"wifi,brain"`) | Web UI | [config-api.md](config-api.md) | cambió la configuración. **Nunca valores**: los packs Berry están suscritos al bus, así que un payload con la config dentro es una clave de API legible desde un pack |
 | `timer.idle` | — | Firmware | [architecture.md](architecture.md) | pasó el tiempo sin interacción que fije el pack (300 s por defecto). **Sin el `_5m` en el nombre**: la propuesta de sentidos hace el intervalo configurable, y un nombre con el número dentro se vuelve falso el día que alguien lo cambie |
 | `timer.active` | — | Firmware | [architecture.md](architecture.md) | vuelve la interacción tras un `timer.idle`. Va en pareja: un umbral suelto tartamudea en el borde |
 | `storage.sd.gone` | — | Firmware | [pack-format.md](pack-format.md) | se quitó la tarjeta SD y los assets de `media/` dejan de resolver. Un evento, no un crash |
@@ -183,7 +183,7 @@ responsable de ese equipo.
 | `pack.*` | Firmware | **ninguno vivo**; 1 propuesto (`pack.changed`) |
 | `face.*`, `led.*` | Personalidad + Firmware | vivos |
 | `speech.*` | Firmware | `speech.say` vivo |
-| `config.*` | Web UI | `config.setup` y `config.closed` vivos; `config.changed` propuesto en [config-api.md](config-api.md) |
+| `config.*` | Web UI | vivos: `config.changed`, `config.setup` y `config.closed`. Contrato en [config-api.md](config-api.md) |
 | `time.*` | Firmware | `time.synced` vivo. Hoy lo publica `webui.cpp`, que es donde vive el SNTP; se muda con el componente `net` |
 | `brain.*`, `boot.*`, `system.*`, `timer.*`, `storage.*` | Firmware y arquitectura | `brain.*`, `boot.*`, `system.*` vivos; `timer.*` y `storage.*` solo propuestos |
 
@@ -217,6 +217,8 @@ y estado.*
 
 5. **`time.synced` no tiene suscriptor.** Inofensivo hoy, pero significa que
    nada espera al reloj; cualquier cosa basada en la hora lo necesitará.
+6. **`config.changed` tampoco.** El cerebro pide la configuración en cada
+   pregunta, a propósito: un evento se puede perder con la cola llena.
 
 ## Añadir un evento — checklist
 

@@ -22,6 +22,7 @@
 #include "boot_button.h"
 #include "brain.h"
 #include "bus.h"
+#include "config.h"
 #include "expressions.h"
 #include "face_model.h"
 #include "mood_model.h"
@@ -34,6 +35,7 @@
 #include "esp_err.h"
 #include "esp_littlefs.h"
 #include "esp_log.h"
+#include "esp_mac.h"
 #include "esp_system.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -120,6 +122,19 @@ void boot_button_task(void *) {
 }
 #endif
 
+// The one place that says what a buddy is before its owner changes anything.
+void load_config() {
+  uint8_t mac[6] = {};
+  esp_read_mac(mac, ESP_MAC_WIFI_STA);
+  char name[16];
+  snprintf(name, sizeof name, "buddy-%02x%02x", mac[4], mac[5]);
+  buddy::config_start({
+      .device_name = name,
+      .brain_model = "claude-haiku-4-5",
+      .brain_api_key = CONFIG_BUDDY_ANTHROPIC_API_KEY,
+  });
+}
+
 } // namespace
 
 extern "C" void app_main() {
@@ -136,6 +151,7 @@ extern "C" void app_main() {
   }
   if (nvs != ESP_OK)
     ESP_LOGE(TAG, "no nvs (%s) — wifi will not start", esp_err_to_name(nvs));
+  load_config();
 
 #if CONFIG_BUDDY_PIN_BOOT >= 0
   xTaskCreatePinnedToCore(boot_button_task, "boot_button", 3072, nullptr, 5, nullptr, 0);
@@ -288,8 +304,10 @@ extern "C" void app_main() {
   // every ask with brain.error "offline" instead of swallowing it.
   buddy::bus().publish("boot.status", online ? "waking brain" : "offline");
   buddy::brain_start({
-      .api_key = CONFIG_BUDDY_ANTHROPIC_API_KEY,
-      .model = "claude-haiku-4-5",
+      .access = [] {
+        const buddy::Config config = buddy::config_get();
+        return buddy::BrainAccess{config.brain_api_key, config.brain_model};
+      },
       .system_prompt =
           "You are Buddy Zero, a tiny cheerful desktop robot made of spare "
           "parts on a breadboard. You are curious, easily delighted, and a "
