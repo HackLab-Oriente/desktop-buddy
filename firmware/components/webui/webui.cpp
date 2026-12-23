@@ -102,8 +102,9 @@ void save_unproven(bool on) {
   if (err != ESP_OK) ESP_LOGW(TAG, "wifi mark not saved: %s", esp_err_to_name(err));
 }
 
-// The editor, from www/. In the app image and not in LittleFS because that
-// partition belongs to the pack: updating the page there would erase it.
+// The pages, from www/. In the app image and not in LittleFS because the portal
+// has to exist on a blank board, and because that partition belongs to the
+// pack: updating a page there would erase it.
 #define WWW(sym)                                                 \
   extern const char sym##_start[] asm("_binary_" #sym "_start"); \
   extern const char sym##_end[] asm("_binary_" #sym "_end")
@@ -111,6 +112,7 @@ WWW(index_html);
 WWW(app_js);
 WWW(style_css);
 WWW(favicon_svg);
+WWW(setup_html);
 #undef WWW
 
 esp_err_t send_asset(httpd_req_t* req, const char* type, const char* start, const char* end) {
@@ -119,28 +121,6 @@ esp_err_t send_asset(httpd_req_t* req, const char* type, const char* start, cons
   httpd_resp_set_hdr(req, "Cache-Control", "no-cache");
   return httpd_resp_send(req, start, end - start);
 }
-
-constexpr char kSetupPage[] =
-    "<!doctype html><meta charset='utf-8'><title>Configuraci&oacute;n de Buddy</title>"
-    "<meta name='viewport' content='width=device-width, initial-scale=1.0'>"
-    "<body style='font-family:sans-serif;max-width:400px;margin:2em auto;padding:1em;background:#f5f5f5'>"
-    "<div style='background:#fff;padding:2em;border-radius:12px;box-shadow:0 4px 12px rgba(0,0,0,0.1)'>"
-    "<h2 style='margin-top:0;color:#333'>Configuraci&oacute;n Wi-Fi</h2>"
-    "<p style='color:#666;font-size:0.9em'>Ingresa los datos de tu red para conectar a Buddy.</p>"
-    "<form method='POST' action='/setup'>"
-    "<div style='margin-bottom:1em'>"
-    "<label style='display:block;margin-bottom:0.5em;font-weight:bold'>Nombre de red (SSID)</label>"
-    "<input name='ssid' type='text' required style='width:100%;box-sizing:border-box;padding:0.5em;border:1px solid #ccc;border-radius:4px'>"
-    "</div>"
-    "<div style='margin-bottom:1.5em'>"
-    "<label style='display:block;margin-bottom:0.5em;font-weight:bold'>Contrase&ntilde;a</label>"
-    "<input name='pass' type='password' style='width:100%;box-sizing:border-box;padding:0.5em;border:1px solid #ccc;border-radius:4px'>"
-    "</div>"
-    "</div>"
-    "<button type='submit' style='width:100%;padding:0.75em;background:#0066cc;color:#fff;border:none;border-radius:4px;font-size:1em;cursor:pointer;font-weight:bold'>Conectar</button>"
-    "</form>"
-    "</div>"
-    "</body>";
 
 // The address the client connected to, in network order. It tells the AP from
 // the home LAN for good, which s_ap_mode cannot: httpd outlives both switches,
@@ -209,7 +189,7 @@ esp_err_t get_setup(httpd_req_t* req) {
   if (!s_ap_mode) {
     return httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "Provisioning only allowed in AP mode");
   }
-  return httpd_resp_send(req, kSetupPage, HTTPD_RESP_USE_STRLEN);
+  return send_asset(req, "text/html; charset=utf-8", setup_html_start, setup_html_end);
 }
 
 esp_err_t post_setup(httpd_req_t* req) {
