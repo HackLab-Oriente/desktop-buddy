@@ -550,7 +550,12 @@ svg.wires .on path {
   margin-left: auto;
 }
 
-.tools > * {
+.tools > div {
+  display: contents;
+}
+
+.tools select,
+.tools button {
   min-height: 44px;
   border: 0;
   border-radius: 3px;
@@ -560,6 +565,7 @@ svg.wires .on path {
 }
 
 .tools select {
+  min-width: 0;
   max-width: 130px;
 }
 
@@ -580,6 +586,30 @@ svg.wires .on path {
   stroke-width: 1.8;
 }
 
+@media (max-width: 640px) {
+  .views > button {
+    flex: none;
+    padding: 0 10px;
+  }
+
+  .tools {
+    gap: 0;
+  }
+}
+
+/* Nothing but the editor, from side to side */
+.wide {
+  max-width: none;
+  padding: 6px 12px 10px;
+}
+
+.wide > header,
+.wide > footer,
+.wide .grow,
+body:not(.wide) .shrink {
+  display: none;
+}
+
 .editor[data-view="code"] .blocks,
 .editor[data-view="blocks"] .code {
   display: none;
@@ -589,7 +619,7 @@ svg.wires .on path {
   position: relative;
   flex: 1;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 390px);
+  grid-template-columns: minmax(0, 1fr) 36%;
   min-height: 340px;
   overflow: hidden;
   background: var(--field);
@@ -642,8 +672,13 @@ svg.wires .on path {
   max-width: 460px;
 }
 
+.wide .blocks {
+  grid-template-columns: minmax(0, 1fr) 42%;
+}
+
 @media (max-width: 1000px) {
-  .blocks {
+  .blocks,
+  .wide .blocks {
     grid-template-columns: minmax(0, 1fr);
   }
 

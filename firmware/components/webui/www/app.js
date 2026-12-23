@@ -354,6 +354,19 @@ script.addEventListener('copy', (ev) => {
 
 script.addEventListener('scroll', follow);
 
+const wide = document.getElementById('wide');
+function setWide(on) {
+  document.body.classList.toggle('wide', on);
+  wide.setAttribute('aria-pressed', on);
+  wide.title = on ? 'Salir de pantalla completa' : 'Pantalla completa';
+  if (blocks) blocks.resize();
+}
+wide.addEventListener('click', () => setWide(!document.body.classList.contains('wide')));
+document.addEventListener('keydown', (ev) => {
+  // In the text and in the blocks Escape already means something.
+  if (ev.key === 'Escape' && (ev.target === document.body || ev.target.closest('.views, .bar'))) setWide(false);
+});
+
 save.addEventListener('click', upload);
 
 revert.addEventListener('click', () => {
