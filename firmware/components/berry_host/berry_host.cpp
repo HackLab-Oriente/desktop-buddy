@@ -17,6 +17,7 @@ ReloadResult reflexes_replace() { return {ReloadStatus::kNoBerry, ""}; }
 
 #else  // HAVE_BERRY
 
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -68,6 +69,7 @@ std::vector<Event> s_held;
 constexpr int64_t kBootTrialUs = 60 * 1000 * 1000;
 constexpr int64_t kReloadTrialUs = 10 * 1000 * 1000;
 constexpr int64_t kSettleUs = 10 * 1000 * 1000;
+constexpr int64_t kStuckRestartUs = 1000 * 1000;   // time for the answer to leave
 
 void trial_expired(void*) {
   if (s_settling) {
@@ -314,6 +316,8 @@ bool load_vm(const std::string& script, std::string* error) {
 ReloadResult replace_main() {
   const std::string script = read_file(kStagedScript);
   if (script.empty()) return {ReloadStatus::kNotSaved, ""};
+  if (script.find('\0') != std::string::npos)   // Berry would stop reading there
+    return {ReloadStatus::kRefused, "the script contains a NUL byte"};
 
   bvm* previous = s_vm;
   const Trial trial = trial_begin_candidate();
@@ -330,16 +334,16 @@ ReloadResult replace_main() {
   }
   if (result.status != ReloadStatus::kLoaded) {
     ESP_LOGW(TAG, "upload refused, keeping the previous reflexes");
+    trial_restore(trial);
     s_candidate = false;
     s_held.clear();
-    trial_restore(trial);
     return result;
   }
 
   if (previous) be_vm_delete(previous);
-  s_candidate = false;
   s_trial = kOnTrial;
   trial_settle();
+  s_candidate = false;
   for (Event& ev : s_held) bus().publish(std::move(ev));
   s_held.clear();
   ESP_LOGI(TAG, "reflexes replaced");
@@ -372,6 +376,8 @@ void run_pending_job() {
   xSemaphoreGive(s_job_done);
 }
 
+std::atomic<bool> s_in_script{false};
+
 void dispatch(const Event& ev) {
   if (!s_vm) return;
   be_getglobal(s_vm, "_dispatch");
@@ -381,7 +387,9 @@ void dispatch(const Event& ev) {
   }
   be_pushstring(s_vm, ev.name.c_str());
   be_pushstring(s_vm, ev.payload.c_str());
+  s_in_script = true;
   const int err = vm_guard_call(2, kScriptBudgetUs);
+  s_in_script = false;
   if (err != 0)
     ESP_LOGE(TAG, "dispatch error: %.256s", vm_guard_error(err).c_str());
   be_pop(s_vm, be_top(s_vm));
@@ -432,7 +440,12 @@ ReloadResult reflexes_replace() {
     if (s_job == Job::kPending) {
       s_job = Job::kIdle;   // withdrawn, so "nothing changed" stays true
       unlink(kStagedScript);
-      return {ReloadStatus::kBusy, ""};
+      if (!s_in_script || !s_trial_timer) return {ReloadStatus::kBusy, ""};
+      // One handler has run for the whole wait: a native call, which vm_guard
+      // cannot interrupt. No upload would ever get in, so restart without
+      // main.be, as for a script that hangs at boot.
+      trial_begin(kStuckRestartUs);
+      return {ReloadStatus::kStuck, ""};
     }
     lock.unlock();
     // Already running. It ends, or the trial timer restarts the board.

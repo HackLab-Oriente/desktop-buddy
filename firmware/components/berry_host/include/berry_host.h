@@ -42,6 +42,7 @@ enum class ReloadStatus : uint8_t {
   kRefused,   // it has an error; nothing changed
   kNotSaved,  // the filesystem failed; nothing changed
   kBusy,      // the bus task did not get to it in time; nothing changed
+  kStuck,     // main.be is blocking the bus; the board restarts without it
   kNoBerry,   // this firmware was built without Berry
 };
 struct ReloadResult {

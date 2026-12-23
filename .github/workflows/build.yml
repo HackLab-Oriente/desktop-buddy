@@ -170,8 +170,8 @@ jobs:
             test_berry_guard.cpp $B/port/vm_guard.cpp berry_obj/*.o \
             -lm -o test_berry_guard
           ./test_berry_guard
-          # Replacing the reflexes: a refused upload changes nothing, and no
-          # script can stop itself from being replaced.
+          # Replacing the reflexes: a refused upload changes nothing, and a
+          # script that crashes, hangs or floods the bus can still be replaced.
           c++ -std=c++17 -Wall -Wextra -pthread \
             -fsanitize=address,undefined -fno-sanitize-recover=all \
             -Istubs -I$B/include -I../components/bus/include $INC \

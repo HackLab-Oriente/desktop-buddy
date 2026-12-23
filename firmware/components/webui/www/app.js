@@ -42,7 +42,7 @@ function showScriptError(text) {
   show('error', 'Con errores', what + '. No se guardó: el buddy sigue con los reflejos anteriores.');
   if (!at) return;
   const lines = script.value.split('\n');
-  const n = Math.min(Number(at[1]), lines.length);
+  const n = Math.max(1, Math.min(Number(at[1]), lines.length));
   const start = lines.slice(0, n - 1).reduce((sum, line) => sum + line.length + 1, 0);
   script.focus();
   script.setSelectionRange(start, start + lines[n - 1].length);
@@ -110,6 +110,8 @@ async function upload() {
       show('ok', dirty() ? 'Sin guardar' : 'Guardado', 'Guardado. El buddy ya usa estos reflejos.');
     } else if (res.status === 422) {
       showScriptError(res.text);
+    } else if (res.status === 503 && res.text === 'restarting') {
+      show('error', 'Sin guardar', 'Los reflejos anteriores se trabaron. El buddy se está reiniciando sin ellos: espera un minuto y vuelve a guardar.');
     } else if (res.status === 503) {
       show('error', 'Sin guardar', 'El buddy está ocupado y no aplicó los cambios. Intenta otra vez en unos segundos.');
     } else {

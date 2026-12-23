@@ -366,6 +366,9 @@ esp_err_t post_reflex(httpd_req_t* req) {
     case ReloadStatus::kBusy:
       httpd_resp_set_status(req, "503 Service Unavailable");
       return httpd_resp_sendstr(req, "busy");
+    case ReloadStatus::kStuck:
+      httpd_resp_set_status(req, "503 Service Unavailable");
+      return httpd_resp_sendstr(req, "restarting");
     case ReloadStatus::kNoBerry:
       httpd_resp_set_status(req, "501 Not Implemented");
       return httpd_resp_sendstr(req, "built without Berry");

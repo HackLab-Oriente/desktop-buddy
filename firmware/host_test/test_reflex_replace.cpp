@@ -96,17 +96,52 @@ void survives_old_script(const char* what, const std::string& old) {
   }
   int status = 0;
   waitpid(pid, &status, 0);
-  check(slurp(kMainScript) == says("new"), what);
+  check(!(WIFEXITED(status) && WEXITSTATUS(status) == 0), std::string(what) + " takes the board down");
+  check(slurp(kMainScript) == says("new"), "and the next boot finds the new script");
+}
+
+// Comparing nested lists that share their parts takes exponential time inside
+// one native call, where vm_guard has no say. From the event after boot.ready
+// it blocked every upload, at every boot.
+void replaces_stuck_script() {
+  put(kMainScript,
+      "var a = [1], b = [1]\n"
+      "for i: 1..6 var x = [], y = [] for j: 1..64 x.push(a) y.push(b) end a = x b = y end\n"
+      "buddy.on('boot.ready', def (ev) buddy.emit('x.go', '') end)\n"
+      "buddy.on('x.go', def (ev) var c = a == b end)\n");
+  fflush(stdout);
+  const pid_t pid = fork();
+  if (pid == 0) {
+    alarm(20);
+    g_wait_divisor = 20;
+    berry_host_start();
+    bus().publish("boot.ready");
+    std::thread([] { while (true) bus().pump(); }).detach();
+    while (!s_in_script || !s_settling) std::this_thread::yield();
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    trial_expired(nullptr);   // it settles, as if nothing were wrong
+    put(kStagedScript, says("new"));
+    if (reflexes_replace().status != ReloadStatus::kStuck) _exit(1);
+    if (!g_timer.armed) _exit(2);
+    trial_expired(nullptr);
+    g_reason = ESP_RST_SW;
+    _exit(g_restarted && trial_failed() ? 0 : 3);
+  }
+  int status = 0;
+  waitpid(pid, &status, 0);
+  check(WIFEXITED(status) && WEXITSTATUS(status) == 0, "a stuck script is left out of the next boot");
 }
 
 }  // namespace
 
 int main() {
+  alarm(90);   // a lost wake-up would wait for ever
   mkdir(BUDDY_FLASH, 0755);
   mkdir(BUDDY_FLASH "/reflexes", 0755);
 
   survives_old_script("deinit() that raises", "class A def deinit() raise 'x', 'y' end end\na = A()\n");
   survives_old_script("deinit() that never ends", "class A def deinit() while true end end end\na = A()\n");
+  replaces_stuck_script();
 
   bus().subscribe("speech.say", [](const Event& ev) { s_said += ev.payload; });
   bus().subscribe("face.emotion", [](const Event& ev) { s_face = ev.payload; });
@@ -115,11 +150,14 @@ int main() {
   berry_host_start();
   check(access(kStagedScript, F_OK) != 0, "a left-over upload is removed at boot");
   check(touched() == "A", "boot script runs");
+  ReloadResult r = upload("nope(");
+  check(r.status == ReloadStatus::kRefused && s_trial == kOnTrial && !s_settling && g_timer.armed,
+        "a refusal before boot.ready keeps the boot trial");
   bus().publish("boot.ready");
   bus().pump();
   trial_expired(nullptr);
 
-  ReloadResult r = upload(says("B"));
+  r = upload(says("B"));
   check(r.status == ReloadStatus::kLoaded && touched() == "B" && slurp(kMainScript) == says("B"),
         "a good script replaces the old one");
 
@@ -148,10 +186,16 @@ int main() {
   check(r.error.size() == 255, "a long error is cut between characters");
   check(s_face.empty(), "a refused script does not reach the face");
 
+  r = upload(std::string("\0", 1) + says("Z"));
+  check(r.status == ReloadStatus::kRefused && touched() == "B", "a NUL byte");
   r = upload(std::string(kMaxScriptBytes + 1, '#'));
   check(r.status == ReloadStatus::kNotSaved && touched() == "B", "over the limit");
   r = upload("for i: 0..99 buddy.emit('x.y', '') end\n" + says("C"));
   check(r.status == ReloadStatus::kLoaded && touched() == "C", "a script that floods while loading");
+  check(s_face.empty(), "nor when the next one is accepted");
+  r = upload("buddy.face.emotion('happy')\n" + says("C"));
+  touched();
+  check(s_face == "happy", "an accepted script does");
 
   // Every event fills the queue, so the wake-up is usually dropped.
   r = upload("buddy.on('*', def (ev) for i: 1..64 buddy.emit('x.y', '') end end)\n");
@@ -178,8 +222,18 @@ int main() {
   check(reflexes_replace().status == ReloadStatus::kBusy && touched() == "D", "busy bus: withdrawn");
   g_wait_divisor = 1;
 
+  // Taken in time, but slower than the wait: the answer is still the real one.
+  g_wait_divisor = 40;
+  r = upload("while true end");
+  check(r.status == ReloadStatus::kRefused && r.error == "ran too long", "waits for a job that started");
+  g_wait_divisor = 1;
+  r = upload("nope(");
+  check(r.error.rfind("string:1: ", 0) == 0, "and the next answer is its own");
+
   // A hang while a candidate runs is not main.be's fault; after that, it is.
   trial_begin_candidate();
+  g_reason = ESP_RST_PANIC;
+  check(!trial_failed(), "nor is a crash");
   trial_expired(nullptr);
   check(g_restarted && s_trial == 0, "a candidate that hangs does not condemn main.be");
   s_candidate = false;
