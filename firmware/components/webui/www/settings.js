@@ -60,8 +60,8 @@ const PARTS = [
     change: ({ name }) => ({ device: { name: name.toLowerCase() } }),
   },
   { id: 'leds', side: 'right', piece: 'Anillo', title: 'Luces', missing: true, value: () => 'Todavía no se ajustan' },
-  { id: 'voice', side: 'right', piece: 'Bocina', title: 'Voz', missing: true, value: () => 'Todavía no habla' },
   { id: 'reflexes', side: 'right', piece: 'Pad táctil', title: 'Reflejos', href: '/', value: () => 'Qué hace cuando lo tocas' },
+  { id: 'voice', side: 'right', piece: 'Bocina', title: 'Voz', missing: true, value: () => 'Todavía no habla' },
 ];
 
 let openId = null;
@@ -169,7 +169,10 @@ function render() {
   status.className = 'status';
   if (restarting) status.textContent = 'Reiniciando…';
   else if (config) status.textContent = 'conectado a ' + config.wifi.ssid;
-  if (config) $('title').textContent = config.device.name;
+  if (config) {
+    $('title').textContent = config.device.name;
+    document.title = config.device.name + ': ajustes';
+  }
   board.classList.toggle('asleep', restarting);
   for (const part of PARTS) {
     part.valueNode.textContent = config || !(part.fields) ? part.value() : '…';

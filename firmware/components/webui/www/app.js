@@ -134,6 +134,7 @@ window.addEventListener('beforeunload', (ev) => {
 
 document.addEventListener('config', () => {
   document.getElementById('title').textContent = config.device.name;
+  document.title = config.device.name + ': reflejos';
 });
 loadConfig().catch(console.error);   // only for the name: load() says what is wrong
 load();
