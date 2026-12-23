@@ -6,7 +6,6 @@ const $ = (id) => document.getElementById(id);
 const phone = matchMedia('(max-width: 640px)');
 const board = $('board');
 const wires = $('wires');
-const status = $('status');
 
 // `side` is where the label goes next to the drawing. The order on a phone,
 // where there is no drawing, is in style.css.
@@ -166,13 +165,6 @@ function buildPart(part) {
 }
 
 function render() {
-  status.className = 'status';
-  if (restarting) status.textContent = 'Reiniciando…';
-  else if (config) status.textContent = 'conectado a ' + config.wifi.ssid;
-  if (config) {
-    $('title').textContent = config.device.name;
-    document.title = config.device.name + ': ajustes';
-  }
   board.classList.toggle('asleep', restarting);
   for (const part of PARTS) {
     part.valueNode.textContent = config || !(part.fields) ? part.value() : '…';
@@ -202,16 +194,12 @@ function drawWires() {
 }
 
 async function load() {
-  $('retry').hidden = true;
-  status.className = 'status';
-  status.textContent = 'Cargando…';
+  $('problem').hidden = true;
   try {
     await loadConfig();
   } catch (err) {
     console.error(err);
-    status.className = 'status error';
-    status.textContent = 'No se pudieron leer los ajustes. Revisa que el buddy esté encendido y en tu misma red.';
-    $('retry').hidden = false;
+    $('problem').hidden = false;
   }
 }
 

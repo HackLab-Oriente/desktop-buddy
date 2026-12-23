@@ -124,6 +124,7 @@ WWW(settings_js);
 WWW(buddy_js);
 WWW(board_js);
 WWW(terminal_js);
+WWW(berry_js);
 WWW(style_css);
 WWW(favicon_svg);
 WWW(setup_html);
@@ -231,6 +232,10 @@ esp_err_t get_board_js(httpd_req_t* req) {
 
 esp_err_t get_terminal_js(httpd_req_t* req) {
   return send_asset(req, "text/javascript; charset=utf-8", terminal_js_start, terminal_js_end);
+}
+
+esp_err_t get_berry_js(httpd_req_t* req) {
+  return send_asset(req, "text/javascript; charset=utf-8", berry_js_start, berry_js_end);
 }
 
 esp_err_t get_style_css(httpd_req_t* req) {
@@ -538,6 +543,7 @@ constexpr Route kRoutes[] = {
     {"/buddy.js", HTTP_GET, get_buddy_js},
     {"/board.js", HTTP_GET, get_board_js},
     {"/terminal.js", HTTP_GET, get_terminal_js},
+    {"/berry.js", HTTP_GET, get_berry_js},
     {"/config", HTTP_GET, get_config},
     {"/config", HTTP_POST, post_config},
     {"/style.css", HTTP_GET, get_style_css},

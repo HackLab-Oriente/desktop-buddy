@@ -6,12 +6,11 @@
   <title>Desktop Buddy: reflejos</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="stylesheet" href="/style.css">
-  <script type="module" src="/app.js"></script>
+  <script type="module" src="/app.js" blocking="render"></script>
 </head>
-<body>
+<body data-page="reflejos">
   <header>
     <h1 id="title">Desktop Buddy</h1>
-    <p class="status" id="badge">Cargando…</p>
     <nav aria-label="Páginas">
       <a href="/settings">Ajustes</a>
       <a href="/" aria-current="page">Reflejos</a>
@@ -20,15 +19,20 @@
   </header>
 
   <main class="editor">
-    <h2><label for="script">Editor de reflejos</label></h2>
-    <p class="hint">Cambia el código Berry y el buddy lo aplica sin reiniciarse.</p>
-    <textarea id="script" disabled spellcheck="false" autocapitalize="off"
-              autocomplete="off" autocorrect="off"></textarea>
-    <p class="message" id="message" role="status"></p>
-    <div class="buttons">
-      <button id="save" class="primary" type="button" disabled>Guardar y recargar</button>
-      <button id="revert" type="button" disabled>Descartar cambios</button>
+    <div class="code">
+      <div class="paint" id="paint" aria-hidden="true"></div>
+      <textarea id="script" aria-label="Código Berry de los reflejos" wrap="off" disabled
+                spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off"></textarea>
+    </div>
+    <div class="bar">
+      <p class="message" id="message" role="status"></p>
+      <div class="buttons">
+        <button id="revert" type="button" disabled>Descartar cambios</button>
+        <button id="save" class="primary" type="button" disabled>Guardar y recargar</button>
+      </div>
     </div>
   </main>
+
+  <footer><p id="link" role="status"></p></footer>
 </body>
 </html>

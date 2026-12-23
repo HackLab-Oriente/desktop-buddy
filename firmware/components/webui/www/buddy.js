@@ -9,7 +9,12 @@ export async function request(path, options) {
   const timer = setTimeout(() => abort.abort(), TIMEOUT_MS);
   try {
     const res = await fetch(path, { ...options, signal: abort.signal });
-    return { ok: res.ok, status: res.status, text: await res.text() };
+    const text = await res.text();
+    setLink(true);
+    return { ok: res.ok, status: res.status, text };
+  } catch (err) {
+    setLink(false);
+    throw err;
   } finally {
     clearTimeout(timer);
   }
@@ -27,6 +32,31 @@ export function address(name) {
   return 'http://' + name + '.local/';
 }
 
+// The frame around every page: the name on top, the connection at the foot. It
+// is the same everywhere and nothing in it moves from one page to the next, so
+// what it said last is kept to be there from the first moment.
+const REMEMBERED = 'buddy-frame';
+let online = true;   // this page has just come from the buddy
+let known = null;    // { name, ssid }
+
+function setLink(value) {
+  if (online === value) return;
+  online = value;
+  renderFrame();
+}
+
+function renderFrame() {
+  if (known) {
+    document.getElementById('title').textContent = known.name;
+    document.title = known.name + ': ' + document.body.dataset.page;
+  }
+  const link = document.getElementById('link');
+  link.className = restarting ? '' : online ? 'on' : 'off';
+  link.textContent = restarting ? 'Reiniciando…'
+    : !online ? 'Sin conexión con el buddy'
+    : known ? 'Conectado a ' + known.ssid : 'Conectado';
+}
+
 const WRONG = {
   'brain.api_key': 'La clave no puede tener espacios ni tildes. Cópiala completa y pégala otra vez.',
   'brain.model': 'El nombre del modelo solo lleva letras, números, puntos y guiones.',
@@ -42,6 +72,9 @@ export let restarting = false;
 
 function setConfig(value) {
   config = value;
+  if (value) known = { name: value.device.name, ssid: value.wifi.ssid };
+  try { sessionStorage.setItem(REMEMBERED, JSON.stringify(known)); } catch (err) { /* only a convenience */ }
+  renderFrame();
   document.dispatchEvent(new Event('config'));
 }
 
@@ -106,3 +139,8 @@ export async function saveConfig(change) {
     };
   }
 }
+
+try {
+  known = JSON.parse(sessionStorage.getItem(REMEMBERED));
+} catch (err) { /* only a convenience */ }
+renderFrame();

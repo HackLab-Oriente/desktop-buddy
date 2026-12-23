@@ -10,6 +10,9 @@
   --error: #b3240f;
   --focus: #0077a3;
   --eyes: #00beff;
+  --string: #8a4a12;
+  --name: #00668c;
+  --wrong: #ffd9d1;
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, Cantarell, sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
 }
@@ -23,6 +26,9 @@
     --field: #111415;
     --error: #ff9b88;
     --focus: #00beff;
+    --string: #eab37e;
+    --name: #5fd4ff;
+    --wrong: #5b2118;
   }
 }
 
@@ -40,9 +46,22 @@ body {
   background: var(--paper);
   color: var(--ink);
   font: 16px/1.45 var(--sans);
+  display: flex;
+  flex-direction: column;
   max-width: 1280px;
+  min-height: 100vh;
+  min-height: 100dvh;
   margin: 0 auto;
-  padding: 20px 20px 36px;
+  padding: 14px 20px;
+}
+
+html {
+  scrollbar-gutter: stable;
+}
+
+/* From one page to the other only what is under the header changes. */
+@view-transition {
+  navigation: auto;
 }
 
 :focus-visible {
@@ -64,46 +83,68 @@ button {
   cursor: pointer;
 }
 
-/* Header */
+/* Header and foot, the same on every page */
 header {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 18px;
-  padding-bottom: 14px;
+  align-items: center;
+  gap: 0 24px;
+  min-height: 48px;
+  margin-bottom: 14px;
 }
 
 h1 {
-  font-size: 26px;
+  flex: 1;
+  font-size: 24px;
   line-height: 1.1;
-  overflow-wrap: anywhere;
-}
-
-.status {
-  color: var(--muted);
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 nav {
   display: flex;
-  gap: 18px;
+  gap: 20px;
 }
 
 nav a {
   color: var(--muted);
   text-decoration: none;
-  padding: 9px 0;
+  padding: 10px 0 8px;
   border-bottom: 2px solid transparent;
 }
 
 nav a[aria-current] {
   color: var(--ink);
   border-color: var(--ink);
-  font-weight: 600;
+}
+
+footer {
+  margin-top: auto;
+  padding-top: 14px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+#link::before {
+  content: "";
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 8px;
+  border: 1.5px solid;
+  border-radius: 50%;
+}
+
+#link.on::before {
+  background: var(--eyes);
+  border-color: var(--focus);
+}
+
+#link.off {
+  color: var(--error);
 }
 
 .open-terminal {
-  margin-left: auto;
   border: 0;
   background: none;
   color: var(--muted);
@@ -133,8 +174,7 @@ label {
   font-weight: 600;
 }
 
-input,
-textarea {
+input {
   width: 100%;
   background: var(--field);
   color: inherit;
@@ -243,9 +283,12 @@ input {
   opacity: 0.25;
 }
 
-#retry {
-  display: block;
-  margin: 12px auto 0;
+#problem {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 0 0 20px;
+  text-align: center;
 }
 
 svg.wires {
@@ -355,29 +398,21 @@ svg.wires .on path {
 /* A phone: the board comes apart into a list, each piece next to its setting */
 @media (max-width: 640px) {
   body {
-    padding: 14px 16px 24px;
+    padding: 8px 16px 12px;
   }
 
   header {
-    padding-bottom: 6px;
+    flex-wrap: wrap;
+    margin-bottom: 8px;
   }
 
   h1 {
+    flex-basis: 100%;
     font-size: 22px;
   }
 
-  .status {
-    flex: 1;
-  }
-
-  .status.error {
-    order: 1;
-    flex-basis: 100%;
-  }
-
   nav {
-    order: 1;
-    flex-basis: 100%;
+    flex: 1;
   }
 
   .sheet {
@@ -464,23 +499,135 @@ svg.wires .on path {
   #part-voice { order: 7; }
 }
 
-/* Reflexes */
+/* Reflexes: the text, and behind it the same text in colour */
 .editor {
-  display: grid;
-  gap: 10px;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
 }
 
-.editor h2 label {
-  font-size: 19px;
+.code {
+  position: relative;
+  flex: 1;
+  min-height: 300px;
+  overflow: hidden;
+  background: var(--field);
+  border: 1.5px solid var(--line);
+  border-radius: 3px;
 }
+
+.code:focus-within {
+  border-color: var(--focus);
+}
+
+.paint,
+textarea {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 12px 12px 12px 56px;
+  border: 0;
+  font: 15px/22px var(--mono);
+  tab-size: 2;
+  white-space: pre;
+}
+
+.paint {
+  min-width: 100%;
+  pointer-events: none;
+  counter-reset: line;
+}
+
+.paint div {
+  position: relative;
+  min-height: 22px;
+  margin: 0 -12px 0 -56px;
+  padding: 0 12px 0 56px;
+}
+
+.paint div::before {
+  counter-increment: line;
+  content: counter(line);
+  position: absolute;
+  left: 0;
+  width: 40px;
+  color: var(--muted);
+  text-align: right;
+  opacity: 0.75;
+}
+
+.paint .wrong {
+  background: var(--wrong);
+}
+
+.paint .comment { color: var(--muted); }
+.paint .string { color: var(--string); }
+.paint .number { color: var(--string); }
+.paint .buddy { color: var(--name); }
+.paint .keyword { font-weight: 700; }
 
 textarea {
-  height: 62vh;
-  min-height: 16rem;
-  padding: 12px;
-  font-family: var(--mono);
-  line-height: 1.5;
-  resize: vertical;
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  outline: 0;
+  background: none;
+  color: transparent;
+  caret-color: var(--ink);
+  overflow: auto;
+  resize: none;
+}
+
+textarea:disabled {
+  opacity: 1;
+}
+
+textarea::selection {
+  background: #00beff55;
+}
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+  min-height: 62px;
+  padding-top: 10px;
+}
+
+.bar .message {
+  flex: 1 1 260px;
+}
+
+.bar .message:not(.error) {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+@media (max-width: 640px) {
+  .paint,
+  textarea {
+    padding-left: 44px;
+    font-size: 16px;   /* under 16px, iOS zooms the page on focus */
+  }
+
+  .paint div {
+    margin-left: -44px;
+    padding-left: 44px;
+  }
+
+  .paint div::before {
+    width: 34px;
+  }
+
+  .bar .message,
+  .bar .buttons {
+    flex: 1 0 100%;
+  }
+
+  .bar button {
+    flex: 1;
+  }
 }
 
 /* Terminal: the buddy's own screen, so it is dark in both */
