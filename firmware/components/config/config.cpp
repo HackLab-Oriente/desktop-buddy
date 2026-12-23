@@ -3,7 +3,9 @@
 #include <cctype>
 #include <cstring>
 #include <mutex>
+#include <string_view>
 
+#include "bus.h"
 #include "cJSON.h"
 #include "esp_log.h"
 #include "nvs.h"
@@ -58,12 +60,6 @@ bool name_ok(const std::string& s) {
   return s.empty() || (s.front() != '-' && s.back() != '-');
 }
 
-// What the driver takes for WPA2. A shorter one would be refused only after
-// the network that worked was gone.
-bool psk_ok(const std::string& s) {
-  return s.empty() || (s.size() >= 8 && s.size() <= 63 && printable(s));
-}
-
 struct Reader {
   ConfigChange change;
   std::string field;   // the first one that is wrong
@@ -106,22 +102,22 @@ struct Reader {
 
   bool wifi(const cJSON* section) {
     if (!cJSON_IsObject(section)) return fail("wifi");
+    const auto any = [](const std::string&) { return true; };   // network_error decides
     change.wifi.emplace();
     bool has_psk = false;
     const cJSON* item;
     cJSON_ArrayForEach(item, section) {
       const std::string key = item->string;
       if (key == "ssid") {
-        const auto ok = [](const std::string& s) { return !s.empty() && s.size() <= 32; };
-        if (!text(item, "wifi.ssid", ok, &change.wifi->ssid)) return false;
+        if (!text(item, "wifi.ssid", any, &change.wifi->ssid)) return false;
       } else if (key == "psk") {
         has_psk = true;
-        if (!text(item, "wifi.psk", psk_ok, &change.wifi->psk)) return false;
+        if (!text(item, "wifi.psk", any, &change.wifi->psk)) return false;
       } else {
         return fail("wifi");
       }
     }
-    if (change.wifi->ssid.empty()) return fail("wifi.ssid");
+    if (const char* wrong = network_error(*change.wifi)) return fail(wrong);
     // Both or neither: a missing password must not turn into "open network".
     return has_psk || fail("wifi.psk");
   }
@@ -200,11 +196,23 @@ esp_err_t save(const ConfigChange& change) {
 
 }  // namespace
 
+const char* network_error(const NetworkChange& net) {
+  if (net.ssid.empty() || net.ssid.size() > 32) return "wifi.ssid";
+  if (!net.psk.empty() && (net.psk.size() < 8 || net.psk.size() > 63)) return "wifi.psk";
+  return nullptr;
+}
+
 bool config_parse(const char* json, size_t len, ConfigChange* out, std::string* field) {
-  // The depth is bounded by CONFIG_CJSON_NESTING_LIMIT, in sdkconfig.defaults.
-  cJSON* root = cJSON_ParseWithLength(json, len);
   Reader reader;
-  const bool ok = reader.root(root);
+  // cJSON hands out C strings, so a NUL would cut a value short without a word:
+  // a password could arrive empty, which means "open network".
+  const std::string_view body(json, len);
+  const bool has_nul = body.find('\0') != body.npos || body.find("\\u0000") != body.npos;
+  // The depth is bounded by CONFIG_CJSON_NESTING_LIMIT, in sdkconfig.defaults.
+  const char* end = json;
+  cJSON* root = has_nul ? nullptr : cJSON_ParseWithLengthOpts(json, len, &end, false);
+  while (end < json + len && isspace(static_cast<unsigned char>(*end))) end++;
+  const bool ok = end == json + len ? reader.root(root) : reader.fail("json");
   cJSON_Delete(root);
   if (ok) *out = std::move(reader.change);
   else *field = reader.field;
@@ -222,20 +230,24 @@ Config config_get() {
   return s_now;
 }
 
-bool config_apply(const ConfigChange& change, std::string* changed) {
-  std::lock_guard<std::mutex> lock(s_mu);
-  const esp_err_t err = save(change);
-  if (err != ESP_OK) ESP_LOGE(TAG, "not saved: %s", esp_err_to_name(err));
-  // Read back, so that what is in force is what the next boot will find.
-  Config now = load();
-  changed->clear();
-  const char* last = "";
-  for (const Stored& s : kStored) {
-    if (now.*s.value == s_now.*s.value || strcmp(last, s.section) == 0) continue;
-    if (!changed->empty()) *changed += ',';
-    *changed += last = s.section;
+bool config_apply(const ConfigChange& change) {
+  std::string changed;
+  esp_err_t err;
+  {
+    std::lock_guard<std::mutex> lock(s_mu);
+    err = save(change);
+    // Read back, so that what is in force is what the next boot will find.
+    Config now = load();
+    const char* last = "";
+    for (const Stored& s : kStored) {
+      if (now.*s.value == s_now.*s.value || strcmp(last, s.section) == 0) continue;
+      if (!changed.empty()) changed += ',';
+      changed += last = s.section;
+    }
+    s_now = std::move(now);
   }
-  s_now = std::move(now);
+  if (err != ESP_OK) ESP_LOGE(TAG, "not saved: %s", esp_err_to_name(err));
+  if (!changed.empty()) bus().publish("config.changed", changed);
   return err == ESP_OK;
 }
 

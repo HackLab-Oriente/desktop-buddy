@@ -154,8 +154,8 @@ jobs:
           c++ -std=c++17 -Wall -Wextra \
             -fsanitize=address,undefined -fno-sanitize-recover=all \
             -Istubs -I../components/config/include -I../components/webui/include \
-            -I/usr/include/cjson \
-            test_config.cpp ../components/config/config.cpp -lcjson -o test_config
+            -I../components/bus/include -I/usr/include/cjson \
+            test_config.cpp ../components/config/config.cpp ../components/bus/bus.cpp -lcjson -o test_config
           ./test_config
 
       - name: Berry script guard (with sanitizers)

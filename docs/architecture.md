@@ -49,8 +49,8 @@ Para "consultar datos externos" sin hub, el dispositivo puede hacer
 **polling** (feeds de calendario, RSS, un relay serverless) — el polling es
 un Sense, no una Skill, y no necesita conectividad entrante.
 
-Los secretos (API keys, WiFi) vivirán en la NVS del dispositivo y se meterán por
-la web UI (hoy eso solo vale para el WiFi; la API key se compila en el firmware).
+Los secretos (API keys, WiFi) viven en la NVS del dispositivo y se ponen desde la
+web UI.
 Nunca van en packs — los packs deben poder compartirse sin filtrar
 claves.
 

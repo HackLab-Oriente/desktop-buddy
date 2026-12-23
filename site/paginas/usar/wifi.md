@@ -19,6 +19,8 @@ Espera unos 30 segundos. Si la red que acabas de poner nunca conectó, el QR vue
 
 Mantén presionado el botón **BOOT** de la placa durante **3 segundos** y suéltalo cuando aparezca el QR. Funciona aunque el buddy esté conectado.
 
+Si el buddy está en tu red, también puedes cambiarla desde un navegador, en la página **Ajustes** (`http://` + la IP del buddy + `/settings`).
+
 ## Cerrar el QR sin configurar nada
 
 Mantén el dedo **10 segundos** en el pad. El buddy vuelve a su cara y reintenta la red que tenía. También se cierra solo a los 10 minutos si nadie se conecta, y a los 30 en cualquier caso.
@@ -28,5 +30,5 @@ Mantén el dedo **10 segundos** en el pad. El buddy vuelve a su cara y reintenta
 La cara, las luces y las reacciones al tacto. Lo que no puede hacer es conversar, porque para eso consulta un servicio en internet.
 
 :::note
-La clave para conversar todavía se pone al compilar el firmware, no desde el teléfono. Está en [el arranque](../../../README.md#arranque-en-5-minutos).
+Para conversar, el buddy necesita una clave de API. Se pone en la página **Ajustes**, desde un navegador en la misma red.
 :::

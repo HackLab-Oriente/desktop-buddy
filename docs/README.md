@@ -40,7 +40,7 @@ Los `.md` se leen bien en GitHub.
 | [../packs/crear-con-ia.md](../packs/crear-con-ia.md) | **Crear un pack con IA**: todo lo que un pack puede usar hoy, y un ejemplo |
 | [pack-format.md](pack-format.md) | Formato de packs de personalidad (borrador para discusión) |
 | [markov.html](markov.html) | **Cadenas de Markov**: de dónde salen las frases, con el laboratorio para pegar tu corpus y medir la variedad |
-| [config-api.md](config-api.md) | Esquema de configuración, secretos, aprovisionamiento por SoftAP y QR (propuesta) |
+| [config-api.md](config-api.md) | Esquema de configuración, secretos, aprovisionamiento por SoftAP y QR (en parte) |
 | [hardware.md](hardware.md) | BOM completa, pedidos, sensores, alimentación y montaje |
 | [../hardware/](../hardware/) | Guías de cableado por placa (S3 y clásico) |
 | [services.md](services.md) | Proveedores externos: LLM, STT, TTS — cuentas y costes |

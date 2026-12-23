@@ -115,9 +115,9 @@ idf.py -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.esp32s3;sdkco
 Con eso, regenerar es gratis: `fullclean`, `set-target`, y sigues teniendo tu
 red y tu clave.
 
-Que la clave de API viva en un fichero de build es una decisión de PoC, no el
-diseño. En v1 va en NVS y se pone desde el web UI (#5). Mientras tanto, ten
-presente que **el binario compilado es una credencial**: `strings
+La clave de API no necesita estar ahí: se pone en `http://<ip>/settings`, se
+guarda en NVS y manda sobre la compilada. Si la compilas de todas formas, **el
+binario es una credencial**: `strings
 build/buddy.bin` la encuentra. No lo pases por un taller ni lo cuelgues de
 una release.
 

@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <string>
 
+#include "bus.h"
 #include "config.h"
 #include "host_header.h"
 #include "nvs.h"
@@ -36,15 +37,19 @@ void refused(const std::string& json, const std::string& expected) {
   check(!change.brain_api_key && !change.wifi, "and nothing of it is kept");
 }
 
-std::string applied(const std::string& json) {
-  std::string changed;
-  check(config_apply(parsed(json), &changed), "saved " + json);
-  return changed;
+// What the bus says about it.
+std::string g_event;
+std::string applied(const std::string& json, bool saved = true) {
+  g_event.clear();
+  check(config_apply(parsed(json)) == saved, (saved ? "saved " : "not saved ") + json);
+  bus().pump();
+  return g_event;
 }
 
 }  // namespace
 
 int main() {
+  bus().subscribe("config.changed", [](const Event& ev) { g_event += ev.payload; });
   config_start(kFactory);
   check(config_get().device_name == "buddy-a3f2" && config_get().brain_api_key.empty(), "factory values");
 
@@ -67,9 +72,7 @@ int main() {
 
   // Half of it is saved: what is in force is what the next boot will find.
   g_nvs_writes_left = 1;
-  std::string changed;
-  check(!config_apply(parsed(R"({"device":{"name":"ana"},"brain":{"api_key":"sk-ant-3"}})"), &changed) &&
-            changed == "device" && config_get().device_name == "ana" && config_get().brain_api_key.empty(),
+  check(applied(R"({"device":{"name":"ana"},"brain":{"api_key":"sk-ant-3"}})", false) == "device" && config_get().device_name == "ana" && config_get().brain_api_key.empty(),
         "flash fails half way");
   g_nvs_writes_left = 1000;
 
@@ -96,6 +99,21 @@ int main() {
   refused(R"({"wifi":{"ssid":")" + std::string(33, 's') + R"(","psk":"12345678"}})", "wifi.ssid");
   refused(R"({"wifi":{"ssid":"x","psk":"1234567"}})", "wifi.psk");
   refused(R"({"wifi":{"ssid":"x","psk":")" + std::string(64, 'p') + "\"}}", "wifi.psk");
+  // cJSON stops at the NUL: this password was accepted as an open network.
+  refused(R"({"wifi":{"ssid":"casa","psk":"\u0000secreta123"}})", "json");
+  refused(std::string("{\"wifi\":{\"ssid\":\"casa\",\"psk\":\"\0secreta\"}}", 39), "json");
+  refused(R"({"brain":{"api_key":"sk-\u0000x"}})", "json");
+  refused(R"({"brain":{"api_key":"k"}}garbage)", "json");
+  check(parsed("{\"brain\":{\"api_key\":\"k\"}} \r\n").brain_api_key == "k", "a line break after it is fine");
+
+  // The portal asks this too, with a form instead of JSON.
+  check(!network_error({"Casa ñ", ""}) && !network_error({"casa", "12345678"}) &&
+            !network_error({"casa", "contraseña"}),
+        "networks that can be saved");
+  check(network_error({"casa", "12345"}) == std::string("wifi.psk") &&
+            network_error({"", "12345678"}) == std::string("wifi.ssid"),
+        "networks that cannot");
+
   refused(R"({"device":{"name":"-a"}})", "device.name");
   refused(R"({"device":{"name":"mi buddy"}})", "device.name");
   refused(R"({"device":{"name":"Pepe"}})", "device.name");

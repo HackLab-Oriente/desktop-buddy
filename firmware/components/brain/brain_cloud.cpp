@@ -216,8 +216,9 @@ bool brain_start(const BrainConfig& cfg) {
   s_cfg = cfg;
   if (s_cfg.access().api_key.empty()) ESP_LOGW(TAG, "no API key configured");
   s_asks = xQueueCreate(4, sizeof(char*));
-  if (!s_asks) {
-    ESP_LOGE(TAG, "no memory for the ask queue");
+  if (!s_asks ||
+      xTaskCreatePinnedToCore(brain_task, "brain", 10240, nullptr, 4, nullptr, 0) != pdPASS) {
+    ESP_LOGE(TAG, "no memory for the brain");
     bus().subscribe("brain.ask", [](const Event&) {
       bus().publish("brain.error", brain_error::kOffline);
     });
@@ -236,13 +237,11 @@ bool brain_start(const BrainConfig& cfg) {
       return;
     }
     char* copy = strdup(ev.payload.c_str());
-    if (!copy) return;
-    if (xQueueSend(s_asks, &copy, 0) != pdTRUE) {
+    if (!copy || xQueueSend(s_asks, &copy, 0) != pdTRUE) {
       free(copy);
       bus().publish("brain.error", brain_error::kBusy);
     }
   });
-  xTaskCreatePinnedToCore(brain_task, "brain", 10240, nullptr, 4, nullptr, 0);
   return true;
 }
 

@@ -53,11 +53,16 @@ std::atomic<bool> s_need_connect{false};
 std::atomic<bool> s_sta_started{false};
 bool s_has_creds = false;             // written once, before the net task exists
 
-// Held by whichever of the two ways out of the portal is running. POST /setup
+// Held by whoever is changing what the radio does: opening the portal, closing
+// it, or saving a network. That last one, from POST /setup or POST /config,
 // takes it and never lets go, because it ends in a restart: closing the AP
 // under it would make its esp_wifi_set_config fail and lose the credentials
 // the owner was just told were saved.
 std::mutex s_portal_mu;
+
+// The name changed and net_task has to announce it: mdns is not safe to use
+// from httpd while the portal opens or closes.
+std::atomic<bool> s_renamed{false};
 
 // Only takes notes; net_task acts on them. Reconnecting from here meant that one
 // esp_wifi_connect() returning an error ended the retries until the next boot.
@@ -197,6 +202,7 @@ esp_err_t get_root(httpd_req_t* req) {
     httpd_resp_set_hdr(req, "Location", "http://192.168.4.1/setup");
     return httpd_resp_send(req, nullptr, 0);
   }
+  if (!owner_only(req)) return ESP_OK;
   return send_page(req, index_html_start, index_html_end);
 }
 
@@ -285,17 +291,18 @@ esp_err_t post_setup(httpd_req_t* req) {
   buddy::setup_payload_t payload;
   buddy::parse_setup_payload(buf, &payload);
 
-  if (strlen(payload.ssid) == 0) {
-    return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Missing SSID");
+  if (const char* wrong = network_error({payload.ssid, payload.pass})) {
+    return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
+                               strcmp(wrong, "wifi.psk") == 0
+                                   ? "La clave debe tener entre 8 y 63 caracteres. Vuelve atras y corrigela."
+                                   : "El nombre de la red debe tener entre 1 y 32 caracteres.");
   }
-  
+
   ESP_LOGI(TAG, "Captive portal received SSID: '%s' (len: %d)", payload.ssid, strlen(payload.ssid));
   ESP_LOGI(TAG, "Captive portal received Pass len: %d", strlen(payload.pass));
 
   wifi_config_t cfg = {};
-  size_t ssid_len = strlen(payload.ssid);
-  if (ssid_len > 32) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "SSID too long");
-  memcpy(cfg.sta.ssid, payload.ssid, ssid_len);
+  memcpy(cfg.sta.ssid, payload.ssid, strlen(payload.ssid));
   strlcpy(reinterpret_cast<char*>(cfg.sta.password), payload.pass, sizeof(cfg.sta.password));
   
   s_portal_mu.lock();   // not released: the only way on from here is esp_restart()
@@ -429,6 +436,7 @@ esp_err_t post_reflex(httpd_req_t* req) {
 
 // The .local name, while on the home network. The portal has its own, "config",
 // and takes the responder down when it closes; hence every time, and not once.
+// Only from net_task, which is also the one that opens the portal.
 void announce() {
   if (mdns_init() != ESP_OK) return;   // the address still works
   mdns_hostname_set(config_get().device_name.c_str());
@@ -479,11 +487,11 @@ esp_err_t post_config(httpd_req_t* req) {
   if (!read_body(req, body.data())) return ESP_FAIL;
 
   ConfigChange change;
-  std::string text;
+  std::string field;
   httpd_resp_set_type(req, "text/plain; charset=utf-8");
-  if (!config_parse(body.data(), body.size(), &change, &text)) {
+  if (!config_parse(body.data(), body.size(), &change, &field)) {
     httpd_resp_set_status(req, "422 Unprocessable Content");
-    return httpd_resp_sendstr(req, text.c_str());   // the field, never the value
+    return httpd_resp_sendstr(req, field.c_str());
   }
 
   std::unique_lock<std::mutex> lock(s_portal_mu, std::defer_lock);
@@ -493,10 +501,9 @@ esp_err_t post_config(httpd_req_t* req) {
       return httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "Not in provisioning mode");
   }
 
-  const bool saved = config_apply(change, &text);
-  if (!text.empty()) bus().publish("config.changed", text);
-  if (!saved) return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "not saved");
-  if (change.device_name) announce();
+  if (!config_apply(change))
+    return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "not saved");
+  if (change.device_name) s_renamed = true;
   if (!change.wifi) return httpd_resp_sendstr(req, "saved");
 
   wifi_config_t cfg = {};
@@ -637,6 +644,9 @@ void make_ap_pass(char (&out)[kApPassLen + 1]) {
 // Runs on net_task. On failure it leaves s_portal_alive false, which the policy
 // reads as "closed" and goes back to the station.
 void open_portal() {
+  // Without it, a network being saved finds the radio in AP mode and its
+  // ESP_ERROR_CHECK restarts the buddy on the old one.
+  std::unique_lock<std::mutex> lock(s_portal_mu);
   s_portal_alive = true;
   s_close_asked = false;   // a gesture meant for the previous portal
 
@@ -672,6 +682,8 @@ void open_portal() {
     s_portal_alive = false;
     return;
   }
+
+  lock.unlock();   // close_portal(), below, takes it
 
   mdns_init();
   mdns_hostname_set("config");
@@ -762,6 +774,8 @@ void net_task(void*) {
       case NetPolicy::Action::kNone:
         break;
     }
+
+    if (s_has_ip && !s_portal_alive && s_renamed.exchange(false)) announce();
 
     if (policy.state() == NetPolicy::State::kJoining && s_need_connect.exchange(false)) {
       const esp_err_t err = esp_wifi_connect();

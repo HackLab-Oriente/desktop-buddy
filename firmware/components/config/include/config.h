@@ -4,6 +4,8 @@
 //
 // The network is checked here but kept by the wifi driver, which has its own
 // place in NVS; webui.cpp saves it.
+//
+// Emits: config.changed (the names of the sections, never their values)
 
 #include <cstddef>
 #include <optional>
@@ -31,6 +33,11 @@ struct ConfigChange {
   std::optional<NetworkChange> wifi;
 };
 
+// Null when the network can be saved, or the name of the field that is wrong. A
+// password the driver refuses would be found out only after the network that
+// worked was gone.
+const char* network_error(const NetworkChange& net);
+
 // Checks the whole request before anything is applied. On failure returns
 // false and leaves in `field` the name of what is wrong. Never its value:
 // that text goes back to a browser, and the field may be the key.
@@ -43,9 +50,8 @@ void config_start(const Config& factory);
 // The values in force. A copy, safe from any task.
 Config config_get();
 
-// Saves everything but the network. Returns false if NVS failed; what was
-// saved before that stays. `changed` gets the sections whose values are now
-// different, separated by commas: the payload of config.changed.
-bool config_apply(const ConfigChange& change, std::string* changed);
+// Saves everything but the network, and announces the sections whose values are
+// now different. Returns false if NVS failed; what was saved before that stays.
+bool config_apply(const ConfigChange& change);
 
 }  // namespace buddy

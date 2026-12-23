@@ -11,7 +11,7 @@ const WRONG = {
   'brain.api_key': 'La clave no puede tener espacios ni tildes. Cópiala completa y pégala otra vez.',
   'brain.model': 'El nombre del modelo solo lleva letras, números, puntos y guiones.',
   'wifi.ssid': 'Escribe el nombre de la red, de 32 letras como máximo.',
-  'wifi.psk': 'La contraseña debe tener entre 8 y 63 caracteres, sin tildes ni ñ.',
+  'wifi.psk': 'La contraseña debe tener entre 8 y 63 caracteres.',
   'device.name': 'El nombre solo lleva letras minúsculas sin tildes, números y guiones, y no empieza ni termina con guion.',
 };
 
@@ -108,7 +108,9 @@ async function send(section, change, done) {
     console.error(err);
     setBadge('error', sent ? 'Sin conexión' : 'Sin guardar');
     say(section, 'error', sent
-      ? 'Se guardó, pero el buddy dejó de responder. Vuelve a cargar la página.'
+      ? 'Se guardó, pero el buddy dejó de responder. ' + (change.name
+        ? 'Ábrelo en ' + address(change.name)
+        : 'Vuelve a cargar la página.')
       : 'El buddy no confirmó el cambio. Revisa la conexión y vuelve a intentarlo.');
   }
   enable(true);
@@ -116,7 +118,11 @@ async function send(section, change, done) {
 
 $('brain').addEventListener('submit', (ev) => {
   ev.preventDefault();
-  const change = { model: $('model').value.trim() };
+  const change = {};
+  const model = $('model').value.trim();
+  // Unchanged is not sent: saving the factory model would pin it, and a new
+  // firmware with a newer one would change nothing here.
+  if (model !== onBuddy.brain.model) change.model = model;
   const key = $('api_key').value.trim();
   if (key) change.api_key = key;   // empty means "I did not touch it"
   send('brain', change, () => 'Guardado. El buddy lo usa desde la próxima pregunta.');
@@ -140,8 +146,13 @@ $('wifi').addEventListener('submit', (ev) => {
 
 $('device').addEventListener('submit', (ev) => {
   ev.preventDefault();
-  send('device', { name: $('name').value.trim().toLowerCase() },
-    () => 'Guardado. Ahora también abre en ' + address(onBuddy.device.name));
+  const byName = location.hostname.endsWith('.local');
+  send('device', { name: $('name').value.trim().toLowerCase() }, () => {
+    const now = address(onBuddy.device.name);
+    return byName && now !== 'http://' + location.hostname + '/'
+      ? 'Guardado. La dirección de esta página ya no sirve. Ábrela en ' + now
+      : 'Guardado. También abre en ' + now;
+  });
 });
 
 load();

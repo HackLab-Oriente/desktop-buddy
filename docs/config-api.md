@@ -21,8 +21,10 @@
 2. **La partición NVS tiene 24 KB**, en `0x9000`. La red la guarda el driver de
    WiFi en su propio namespace; lo demás va en el nuestro, `buddy`.
 3. **El web UI no tiene autenticación.** Cualquiera en tu WiFi puede cambiar los
-   reflejos y los ajustes, aunque no leer los secretos. Solo contesta si se abre
-   por su IP o por un nombre `.local`. Ver
+   reflejos y los ajustes, pasar el buddy a otra red o gastar tu clave.
+   `/config` nunca devuelve los secretos, pero quien sube un reflejo ejecuta
+   código en el buddy, y Berry no es una barrera de seguridad. Las páginas solo
+   se abren por la IP o por un nombre `.local`. Ver
    [Autenticación](#autenticación-decidido-en-la-sesión-1).
 
 ### Los dos endpoints
@@ -91,7 +93,7 @@ suposición de que un proveedor hace las dos cosas.
 
 **Los proveedores se validan contra una lista, no son texto libre.** Una errata
 en `"opanai"` no debe descubrirse como un 401 raro tres capas más abajo; se
-rechaza al escribir, con un mensaje que diga cuáles valen. Esto es lógica pura
+rechaza al escribir, con el nombre del campo. Esto es lógica pura
 y se prueba en el host, igual que `ndef.h` y `latin1.h`.
 
 **El formato de la API y el de almacenamiento no son el mismo**, y la razón es
@@ -101,7 +103,7 @@ plano, con una tabla de traducción:
 
 | ruta JSON | clave NVS | | ruta JSON | clave NVS |
 |---|---|---|---|---|
-| `schema` | `schema` | | `voice.stt.provider` | `stt.prov` |
+| `schema` | (no se guarda) | | `voice.stt.provider` | `stt.prov` |
 | `device.name` | `dev.name` | | `voice.stt.model` | `stt.model` |
 | `wifi.ssid` | (driver de WiFi) | | `voice.stt.api_key` | `stt.key` |
 | `wifi.psk` | (driver de WiFi) | | `voice.tts.provider` | `tts.prov` |
@@ -110,7 +112,7 @@ plano, con una tabla de traducción:
 | `brain.api_key` | `brain.key` | | `pack.active` | `pack.active` |
 
 `wifi.unproven` ya existe y no es configuración: es estado interno, dice que la
-red puesta en el portal todavía no conectó nunca. `GET /config` no lo devuelve.
+red nueva, puesta en el portal o en los ajustes, todavía no conectó nunca. `GET /config` no lo devuelve.
 
 Namespace único: `buddy`. Claves planas en vez de un blob JSON entero por dos
 razones: NVS da atomicidad por clave (cambiar el modelo no reescribe la clave
@@ -149,8 +151,8 @@ config.closed    sin payload: el portal se cerró y el AP está apagado
 **El payload de `config.changed` son nombres de sección, nunca valores, y esto
 no es estilo.** Los packs Berry se suscriben al bus. Si el evento llevara la
 config, cualquier pack podría leerte la clave de API en tres líneas de Berry.
-Con nombres de sección, el cerebro sabe que tiene que releer su clave y nadie
-más se entera de cuál es.
+Con nombres de sección, quien quiera reaccionar sabe qué cambió y nadie se
+entera de los valores.
 
 Qué necesita reinicio y qué no, para que la UI pueda decirlo con honestidad:
 
@@ -161,7 +163,8 @@ Qué necesita reinicio y qué no, para que la UI pueda decirlo con honestidad:
 | `wifi` | reinicia. Es el mismo camino del portal: si la red nueva no conecta en 30 s, el portal se abre |
 | `device.name` | en caliente: cambia `http://<nombre>.local/`. El SSID del portal no lo usa, porque un nombre largo agranda el QR |
 
-Un cambio de red no publica `config.changed`, porque termina en un reinicio.
+`wifi` nunca sale en `config.changed`, porque cambiar la red termina en un
+reinicio.
 `config.*` es espacio del equipo de Web: los nombres los firma Juan Esteban.
 
 ## Precedencia: Kconfig sigue existiendo
@@ -185,19 +188,21 @@ no tiene por qué vivir en un repositorio público.
 La pregunta no es «¿cuántas puertas?» sino «¿cuántas implementaciones?». Una:
 
 ```
-config_apply(json) → validar → escribir NVS → emitir config.changed
+config_parse(json)    → valida todo, o dice qué campo está mal
+config_apply(cambio)  → escribe en NVS y publica config.changed
 ```
 
 Con eso, cada transporte es fino:
 
 | puerta | cuándo | tamaño |
 |---|---|---|
-| **Portal SoftAP** | no hay red guardada, alguien mantiene BOOT 3 s, o la red puesta en el portal nunca conectó | `webui` (escribe la red igual que `POST /config`) |
+| **Portal SoftAP** | no hay red guardada, alguien mantiene BOOT 3 s, o la red nueva nunca conectó | `webui` (recibe un formulario; valida con `network_error()` y escribe la red igual que `POST /config`) |
 | **Web UI normal** | ya está en la red | el `webui` que ya existe |
 
 Que el núcleo esté separado no se justifica por tener muchas puertas: se
 justifica porque la validación, la escritura y el evento ocurren en un solo
-sitio. Una consola serie de depuración, o lo que venga después, son veinte
+sitio. La red es la excepción: la escribe `webui`, porque la guarda el driver y
+termina en un reinicio. Una consola serie de depuración, o lo que venga después, son veinte
 líneas en vez de una segunda implementación con sus propios fallos.
 
 ### Portal SoftAP
@@ -226,7 +231,7 @@ el portal, y el buddy sigue vivo mientras reintenta la red en segundo plano.
 |---|---|
 | no hay red guardada | abre el portal al arrancar |
 | la red guardada no responde | reintenta sin límite y sin QR |
-| la red se puso en el portal y nunca conectó (casi siempre, una clave mal escrita) | a los 30 s vuelve a abrir el portal, una vez por arranque |
+| la red se puso en el portal o en los ajustes y nunca conectó (casi siempre, una clave mal escrita) | a los 30 s vuelve a abrir el portal, una vez por arranque |
 | BOOT mantenido 3 s | abre el portal, aunque esté conectado. Es la salida para un buddy que cambia de casa |
 | BOOT mantenido 10 s | reset de fábrica: borra la partición NVS entera |
 | 10 min sin nadie unido al AP, o 30 min en total | cierra el portal y vuelve a la red guardada. Sin red guardada, el WiFi queda apagado hasta mantener BOOT 3 s o reiniciar |
@@ -308,7 +313,7 @@ firmware no le quita ningún espacio de nombres a nadie.
 ## Autenticación: decidido en la sesión 1
 
 **El dueño elige.** La configuración lleva un selector con tres modos, y el
-firmware no impone ninguno:
+firmware solo pone el valor de fábrica:
 
 | modo | qué pide para escribir | para quién |
 |---|---|---|
@@ -319,9 +324,9 @@ firmware no impone ninguno:
 Las lecturas no piden nada en ningún modo; el selector cubre las escrituras.
 `GET /config` no devuelve secretos, así que no hay nada que proteger ahí.
 
-**Por defecto `none`, y en v1 el instalador pregunta.** Durante el desarrollo
-nadie quiere teclear un PIN para probar un reflejo, y una autenticación que
-estorba se acaba desactivando y no se vuelve a activar.
+**De fábrica, con autenticación. El desarrollo la apaga en su `sdkconfig`.** El
+valor de fábrica es el que le llega a quien nunca abre los ajustes. Durante el
+desarrollo nadie quiere teclear un PIN para probar un reflejo.
 
 ### Por qué tres y no el PIN solo
 

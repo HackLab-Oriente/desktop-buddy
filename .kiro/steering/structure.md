@@ -100,8 +100,9 @@ Registry components go in `idf_component.yml`. A fresh clone therefore needs
 ## Code Organization Principles
 
 - Everything flows through the event bus; no driver calls another driver
-  directly. One exception: webui calls `reflexes_replace()` in berry_host,
-  because an upload is an order that needs an answer.
+  directly. Two exceptions: webui calls `reflexes_replace()` in berry_host,
+  because an upload is an order that needs an answer; and settings are asked
+  for by call, from `config`, because events never carry their values.
 - Firmware components that contain logic (bus, pack parsing, Brain protocol)
   must compile on host for unit testing; only thin driver layers are
   ESP-only.
