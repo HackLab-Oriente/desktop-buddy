@@ -295,18 +295,29 @@ esp_err_t get_reflex(httpd_req_t* req) {
   // ESP-IDF's default response type is text/html, so a reflex containing a
   // <script> tag executes in the browser of whoever opens this URL.
   httpd_resp_set_type(req, "text/plain");
+  httpd_resp_set_hdr(req, "X-Content-Type-Options", "nosniff");
   FILE* f = fopen("/flash/reflexes/main.be", "r");
-  if (!f) return httpd_resp_send(req, "# no script yet\n", HTTPD_RESP_USE_STRLEN);
+  if (!f) {
+    // Only "there is none" may look like a script: the editor lets the owner
+    // save over whatever arrives here.
+    if (errno == ENOENT) return httpd_resp_send(req, "# no script yet\n", HTTPD_RESP_USE_STRLEN);
+    return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "fs");
+  }
   char buf[512];
   size_t n;
-  while ((n = fread(buf, 1, sizeof buf, f)) > 0) httpd_resp_send_chunk(req, buf, n);
+  esp_err_t err = ESP_OK;
+  while (err == ESP_OK && (n = fread(buf, 1, sizeof buf, f)) > 0)
+    err = httpd_resp_send_chunk(req, buf, n);
+  if (ferror(f)) err = ESP_FAIL;
   fclose(f);
-  return httpd_resp_send_chunk(req, nullptr, 0);
+  // Failing here drops the connection without the final chunk, so the browser
+  // reports an error instead of showing half a script as the whole one.
+  return err == ESP_OK ? httpd_resp_send_chunk(req, nullptr, 0) : ESP_FAIL;
 }
 
-// A reflex is a few kilobytes; anything near this is a mistake or an attempt
-// to fill the pack partition, which is 2.06 MB on the classic board.
-constexpr size_t kMaxReflexBytes = 64 * 1024;
+// kMaxScriptBytes in berry_host.cpp. It reads anything longer as "no script" and
+// drops the reflexes that were running, so a larger file must never be saved.
+constexpr size_t kMaxReflexBytes = 32 * 1024;
 
 // text/plain is on the CORS safelist, so a POST carrying it is a "simple
 // request" and any page the owner visits can write here with no preflight and
@@ -327,7 +338,7 @@ esp_err_t post_reflex(httpd_req_t* req) {
   // content_len is size_t and 0 for chunked transfers. Refusing both up front
   // is what keeps the truncation below from ever being reachable.
   if (req->content_len == 0 || req->content_len > kMaxReflexBytes)
-    return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "body must be 1..65536 bytes");
+    return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "body must be 1..32768 bytes");
 
   mkdir("/flash/reflexes", 0755);
   // Written beside the real file and renamed only on success. Opening the
