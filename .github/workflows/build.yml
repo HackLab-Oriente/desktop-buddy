@@ -191,6 +191,13 @@ jobs:
             berry_obj/*.o -lm -o test_reflex_replace
           ./test_reflex_replace
 
+      - name: Blocks of the reflex editor
+        # Saved programs keep opening and writing the same Berry, and what they
+        # write cannot ask itself for ever or outgrow the parser: each case is
+        # one a review found.
+        working-directory: firmware/host_test
+        run: node test_blocks.mjs
+
       - name: Latin-1 text normaliser (with sanitizers)
         # Same shape of code, same reason: it walks UTF-8 from an LLM into a
         # fixed buffer. The interesting cases are truncated sequences and a

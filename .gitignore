@@ -30,6 +30,8 @@ firmware/.vscode/settings.local.json
 # Host-test binaries: built ad hoc by CI and by hand, never shipped.
 firmware/host_test/test_*
 !firmware/host_test/test_*.cpp
+!firmware/host_test/test_blocks
+!firmware/host_test/test_*.mjs
 firmware/host_test/*.o
 firmware/host_test/berry_obj/
 firmware/host_test/reflex_flash/

@@ -517,6 +517,176 @@ svg.wires .on path {
   flex-direction: column;
 }
 
+.views {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+}
+
+/* The one that is open is part of the sheet below it. */
+.views > button {
+  z-index: 1;
+  min-height: 44px;
+  margin-bottom: -1.5px;
+  padding: 0 14px;
+  border: 1.5px solid transparent;
+  border-bottom: 0;
+  border-radius: 3px 3px 0 0;
+  background: none;
+  color: var(--muted);
+}
+
+.views > button[aria-pressed="true"] {
+  background: var(--field);
+  border-color: var(--line);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.tools {
+  display: flex;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.tools > div {
+  display: contents;
+}
+
+.tools select,
+.tools button {
+  min-height: 44px;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+}
+
+.tools select {
+  min-width: 0;
+  max-width: 130px;
+}
+
+.tools option {
+  background: var(--field);
+}
+
+.tools button {
+  flex: none;
+  width: 40px;
+  padding: 8px;
+}
+
+.tools svg {
+  display: block;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+}
+
+@media (max-width: 640px) {
+  .views > button {
+    flex: none;
+    padding: 0 10px;
+  }
+
+  .tools {
+    gap: 0;
+  }
+}
+
+/* Nothing but the editor, from side to side */
+.wide {
+  max-width: none;
+  padding: 6px 12px 10px;
+}
+
+.wide > header,
+.wide > footer,
+.wide .grow,
+body:not(.wide) .shrink {
+  display: none;
+}
+
+.editor[data-view="code"] .blocks,
+.editor[data-view="blocks"] .code {
+  display: none;
+}
+
+.blocks {
+  position: relative;
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 36%;
+  min-height: 340px;
+  overflow: hidden;
+  background: var(--field);
+  border: 1.5px solid var(--line);
+  border-radius: 0 3px 3px 3px;
+}
+
+#blocks {
+  position: relative;
+}
+
+.beside {
+  position: relative;
+  overflow: auto;
+  border-left: 1.5px solid var(--line);
+}
+
+.beside .paint {
+  pointer-events: auto;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.beside .paint div {
+  min-height: 20px;
+}
+
+/* What Blockly draws would come through the panel over it */
+#blocks[inert] {
+  visibility: hidden;
+}
+
+.start {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 16px;
+  padding: 20px;
+  background: var(--field);
+  text-align: center;
+}
+
+.start .buttons {
+  justify-content: center;
+}
+
+.start p {
+  max-width: 460px;
+}
+
+.wide .blocks {
+  grid-template-columns: minmax(0, 1fr) 42%;
+}
+
+@media (max-width: 1000px) {
+  .blocks,
+  .wide .blocks {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .beside {
+    display: none;
+  }
+}
+
 .code {
   position: relative;
   flex: 1;
@@ -524,7 +694,7 @@ svg.wires .on path {
   overflow: hidden;
   background: var(--field);
   border: 1.5px solid var(--line);
-  border-radius: 3px;
+  border-radius: 0 3px 3px 3px;
 }
 
 .code:focus-within {

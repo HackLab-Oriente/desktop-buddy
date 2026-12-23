@@ -24,7 +24,8 @@ Después, para probar lo que te dio:
 
 1. Abre `http://<IP-del-buddy>/` desde la misma red WiFi. Es el editor de reflejos.
    La IP sale en el log del puerto serie y en la lista de dispositivos de tu router.
-2. Copia en otro archivo lo que hay ahí, por si quieres volver.
+2. Si se abre con bloques, pasa a la pestaña **Código**. Selecciona todo y cópialo
+   en otro archivo, por si quieres volver: la copia también lleva los bloques.
 3. Pega el código nuevo y pulsa **Guardar y recargar**. No hay que recompilar.
 4. Si el código tiene un error, la página te lo dice (si es de escritura, con la línea) y
    nada cambia en el buddy. Pégale el mensaje a la IA y sube la corrección.
@@ -123,7 +124,8 @@ temperatura o presencia. Un pack no puede hacer nada «cada cinco minutos» ni
   `touch.down`. La respuesta tarda unos segundos.
 - El cerebro solo elige entre `neutral`, `happy`, `curious`, `sleepy`,
   `surprised`, `angry`, `sad` y `suspicious`. No conoce las caras que inventes.
-- `main.be` puede pesar hasta 32 KB, con menos de 10 bloques uno dentro de otro.
+- `main.be` puede pesar hasta 32 KB, contando los bloques si se hizo con ellos,
+  con menos de 10 bloques uno dentro de otro.
 - Un pack no puede publicar `system.*`, `config.*`, `boot.*`, `pack.*` ni
   `touch.hold`.
 - Si una función falla, las que escuchaban después ese mismo evento no corren.
