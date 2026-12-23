@@ -238,21 +238,29 @@ configurado puede no morder el sondeo.
 El payload es texto estándar, sin app:
 
 ```
-WIFI:T:WPA;S:buddy-a3f2;P:8fk29dla;;
+WIFI:T:WPA;S:buddy-a3f2;P:buddy-9f3c1a7be24d5068;;
 ```
 
-Son 36 bytes → **QR versión 3** (29×29 módulos), que a ECC-M admite 42. La
-pantalla es redonda, así que el cuadrado útil no es 240×240 sino el inscrito:
-**169 px**. A 4 px por módulo, con la zona tranquila de 4 módulos que pide la
-norma: 37 × 4 = **148 px**, y las esquinas quedan a 105 px del centro contra
-un radio de 120. Entra.
+La clave es `buddy-` y 16 dígitos hexadecimales al azar (64 bits), nueva cada
+vez que se abre el portal. Es larga porque cualquiera cerca puede grabar la
+conexión de un teléfono y probar claves después, sin prisa. Nadie la escribe a
+mano, así que el largo solo le cuesta al QR.
+
+Son 50 bytes → **QR versión 3** (29×29 módulos). LovyanGFX lo genera con
+corrección de errores L, la más baja, que en esa versión admite **53 bytes**.
+Los 148 px que le da la cara alcanzan para 5 px por módulo: el código mide
+**145 px**, y sus esquinas quedan a 103 px del centro contra un radio de 120.
+Entra. La zona tranquila de 4 módulos que pide la norma la pone el fondo
+blanco, salvo en las puntas, que caen fuera del círculo.
 
 **El límite no son los píxeles, son los milímetros.** En un panel de 1,28″
-(~32,5 mm) un módulo de 4 px mide 0,54 mm y el código entero unos **20 mm**:
-se escanea, pero la ventana útil está sobre los **10–20 cm** y un teléfono con
-mal enfoque cercano lo va a buscar un rato. La palanca es el número de
-caracteres, y es más empinada de lo que parece — cada carácter puede subir la
-versión, y subir la versión encoge *todos* los módulos. **SSID corto.**
+(~32,5 mm) un módulo de 5 px mide 0,68 mm y el código entero unos **20 mm**:
+la ventana útil debería estar sobre los **10–20 cm**, y un teléfono con mal
+enfoque cercano lo va a buscar un rato. Es un cálculo; falta probarlo con
+teléfonos en un buddy armado.
+
+**Quedan 3 bytes de margen.** Con 54, el código sube a la versión 4 y cada
+módulo baja de 5 a 4 px. Por eso el SSID es corto y no conviene alargarlo.
 
 Segundo uso, que en el día a día vale más que el primero: ya en la red de
 casa, un QR de `http://192.168.40.96/` en la cara mata para siempre la
