@@ -26,6 +26,9 @@
    código en el buddy, y Berry no es una barrera de seguridad. Las páginas solo
    se abren por la IP o por un nombre `.local`. Ver
    [Autenticación](#autenticación-decidido-en-la-sesión-1).
+4. **La página va por HTTP, sin cifrar.** Quien pueda escuchar tu red ve la clave
+   y la contraseña mientras las guardas. Hazlo en una red de confianza, no en la
+   de un taller.
 
 ### Los dos endpoints
 
@@ -197,7 +200,8 @@ Con eso, cada transporte es fino:
 | puerta | cuándo | tamaño |
 |---|---|---|
 | **Portal SoftAP** | no hay red guardada, alguien mantiene BOOT 3 s, o la red nueva nunca conectó | `webui` (recibe un formulario; valida con `network_error()` y escribe la red igual que `POST /config`) |
-| **Web UI normal** | ya está en la red | el `webui` que ya existe |
+| **Página `/settings`** | ya está en la red | el `webui` que ya existe |
+| **Terminal** (`/` en cualquier página) | igual, para quien prefiere escribir | `terminal.js`: usa `POST /config`, como los formularios |
 
 Que el núcleo esté separado no se justifica por tener muchas puertas: se
 justifica porque la validación, la escritura y el evento ocurren en un solo

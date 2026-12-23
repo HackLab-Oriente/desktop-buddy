@@ -194,6 +194,29 @@ esp_err_t save(const ConfigChange& change) {
   return err;
 }
 
+// cJSON recurses before anyone looks at the keys, and httpd's stack has under
+// 1 KB to spare. Nothing here goes deeper than {"brain":{"model":...}}; one more
+// level lets Reader name the field that should not have been an object.
+bool too_deep(std::string_view body) {
+  constexpr int kMaxDepth = 3;
+  int depth = 0;
+  bool in_string = false;
+  for (size_t i = 0; i < body.size(); i++) {
+    const char c = body[i];
+    if (in_string) {
+      if (c == '\\') i++;
+      else if (c == '"') in_string = false;
+    } else if (c == '"') {
+      in_string = true;
+    } else if (c == '{' || c == '[') {
+      if (++depth > kMaxDepth) return true;
+    } else if (c == '}' || c == ']') {
+      depth--;
+    }
+  }
+  return false;
+}
+
 }  // namespace
 
 const char* network_error(const NetworkChange& net) {
@@ -208,9 +231,8 @@ bool config_parse(const char* json, size_t len, ConfigChange* out, std::string* 
   // a password could arrive empty, which means "open network".
   const std::string_view body(json, len);
   const bool has_nul = body.find('\0') != body.npos || body.find("\\u0000") != body.npos;
-  // The depth is bounded by CONFIG_CJSON_NESTING_LIMIT, in sdkconfig.defaults.
   const char* end = json;
-  cJSON* root = has_nul ? nullptr : cJSON_ParseWithLengthOpts(json, len, &end, false);
+  cJSON* root = has_nul || too_deep(body) ? nullptr : cJSON_ParseWithLengthOpts(json, len, &end, false);
   while (end < json + len && isspace(static_cast<unsigned char>(*end))) end++;
   const bool ok = end == json + len ? reader.root(root) : reader.fail("json");
   cJSON_Delete(root);

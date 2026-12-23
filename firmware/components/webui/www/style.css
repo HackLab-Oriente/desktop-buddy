@@ -150,6 +150,8 @@ footer {
 
 .open-terminal {
   flex: none;
+  min-height: 44px;
+  padding: 0 0 0 16px;
   border: 0;
   background: none;
   color: var(--muted);
@@ -656,6 +658,7 @@ textarea::selection {
 }
 
 .output > div {
+  white-space: pre-wrap;   /* a network can have two spaces */
   margin-bottom: 10px;
 }
 

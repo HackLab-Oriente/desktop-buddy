@@ -131,7 +131,9 @@ Servida por el propio dispositivo (sin app, sin cuenta cloud):
 - gestor de packs: subir/cambiar/editar packs, recarga en vivo de Berry
 - una pestaña de chat/consola: hablar con el buddy por texto y ver el bus de
   eventos en directo (a la vez es la herramienta de depuración — disfrutable
-  para hackers)
+  para hackers). Ya existe la terminal, que se abre con `/` en cualquier página
+  y solo cambia ajustes. El chat y los eventos van ahí mismo: `/algo` es un
+  comando, y el texto sin barra queda reservado para hablar con el buddy
 
 ### Aprovisionamiento WiFi por NFC (mejora, no reemplazo)
 

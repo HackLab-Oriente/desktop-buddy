@@ -2,11 +2,10 @@
 // Web UI: join WiFi, serve the reflex editor and the settings page.
 //
 // Emits: time.synced (—)
-//        config.changed (section names)
 //        config.setup (AP ssid) · config.closed (—), the portal opened / closed
 // Consumes: touch.hold, only while the portal is open: it closes it
 //
-// v1 grows a pack manager and the event console here.
+// v1 grows a pack manager here, and the terminal grows a chat and the events.
 // The WiFi half belongs in a `net` component of its own — see #63.
 
 namespace buddy {

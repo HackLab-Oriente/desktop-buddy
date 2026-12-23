@@ -104,6 +104,11 @@ int main() {
   refused(std::string("{\"wifi\":{\"ssid\":\"casa\",\"psk\":\"\0secreta\"}}", 39), "json");
   refused(R"({"brain":{"api_key":"sk-\u0000x"}})", "json");
   refused(R"({"brain":{"api_key":"k"}}garbage)", "json");
+  // Within cJSON's own limit of 20, and too much for httpd's 4 KB stack.
+  refused("{\"a\":" + std::string(19, '[') + "1.5" + std::string(19, ']') + "}", "json");
+  refused("{\"\\\"\":" + std::string(19, '['), "json");
+  refused(R"({"brain":{"api_key":{}}})", "brain.api_key");
+  check(parsed(R"({"wifi":{"ssid":"[[[[\"{{{{","psk":""}})").wifi->ssid == "[[[[\"{{{{", "brackets in a name are not depth");
   check(parsed("{\"brain\":{\"api_key\":\"k\"}} \r\n").brain_api_key == "k", "a line break after it is fine");
 
   // The portal asks this too, with a form instead of JSON.

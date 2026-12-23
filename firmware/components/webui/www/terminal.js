@@ -6,16 +6,16 @@ import { address, config, el, loadConfig, restarting, saveConfig } from './buddy
 const COMMANDS = [
   { name: 'estado', does: 'cómo está el buddy', run: printStatus },
   { name: 'nombre', args: '<nuevo>', does: 'le cambia el nombre',
-    run: (name) => (name ? save({ device: { name: name.toLowerCase() } }) : print(config.device.name)) },
+    run: (name) => (name.trim() ? save({ device: { name: name.trim().toLowerCase() } }) : print(config.device.name)) },
   { name: 'red', args: '<nombre de la red>', does: 'lo pasa a otra red', run: changeNetwork },
-  { name: 'clave', does: 'guarda una clave de API', run: changeKey },
+  { name: 'clave', does: 'guarda una clave de API', secret: true, run: changeKey },
   { name: 'modelo', args: '<modelo>', does: 'cambia con qué piensa',
-    run: (model) => (model ? save({ brain: { model } }) : print(config.brain.model)) },
+    run: (model) => (model.trim() ? save({ brain: { model: model.trim() } }) : print(config.brain.model)) },
   { name: 'fabrica', args: '<ajuste>', does: 'vuelve al valor de fábrica', run: reset },
   { name: 'reflejos', does: 'abre el editor', run: () => go('/') },
   { name: 'ajustes', does: 'abre la placa', run: () => go('/settings') },
   { name: 'ayuda', does: 'esta lista', run: printHelp },
-  { name: 'limpiar', does: 'borra la pantalla', run: () => { output.textContent = ''; } },
+  { name: 'limpiar', does: 'borra la pantalla', run: clear },
   { name: 'salir', does: 'cierra la terminal', run: () => closeTerminal() },
 ];
 const OFFLINE = ['reflejos', 'ajustes', 'ayuda', 'limpiar', 'salir'];
@@ -73,27 +73,33 @@ async function save(change) {
   print(result.text, result.ok ? '' : 'error');
 }
 
+function clear() {
+  output.textContent = '';
+  past = [];
+}
+
 function ask(text, secret) {
   prompt.textContent = text + ':';
   input.type = secret ? 'password' : 'text';
   input.value = '';
-  showOptions();
   // null when the owner closes it instead of answering.
-  return new Promise((answer) => { question = { answer, secret }; });
+  const answered = new Promise((answer) => { question = { answer, secret }; });
+  showOptions();
+  return answered;
 }
 
 async function changeNetwork(ssid) {
-  if (!ssid) return print(config.wifi.ssid);
-  const psk = await ask('contraseña de ' + ssid + ' (vacía si es abierta)', true);
+  if (!ssid.trim()) return print(config.wifi.ssid);
+  const psk = await ask('contraseña de «' + ssid + '» (vacía si es abierta)', true);
   if (psk === null) return;
-  const sure = await ask('se va a reiniciar, ¿sigo? (s/n)');
+  const sure = await ask('pasarlo a «' + ssid + '»' + (psk ? '' : ' sin contraseña') + ' y reiniciarlo, ¿sigo? (s/n)');
   if (sure === null) return;
   if (!/^s/i.test(sure)) return print('No cambié nada.');
   await save({ wifi: { ssid, psk } });
 }
 
 async function changeKey(typed) {
-  if (typed) return print('Escribe solo /clave. La pido aparte para que no quede a la vista.', 'error');
+  if (typed.trim()) return print('Escribe solo /clave. La pido aparte para que no quede a la vista.', 'error');
   const key = await ask('pega la clave', true);
   if (key === null) return;
   if (!key.trim()) return print('No cambié nada. Para borrarla: /fabrica clave');
@@ -105,7 +111,7 @@ async function reset(what) {
     nombre: { device: { name: '' } },
     modelo: { brain: { model: '' } },
     clave: { brain: { api_key: '' } },
-  }[what];
+  }[plain(what)];
   if (!change) return print('Di cuál: nombre, modelo o clave.', 'error');
   await save(change);
 }
@@ -115,12 +121,20 @@ function go(path) {
   else location.href = path;
 }
 
+// "Fábrica" is also "fabrica".
+function plain(text) {
+  return text.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+}
+
 function matches() {
-  const typed = input.value.toLowerCase();
-  return question || running || /\s/.test(typed) ? [] : COMMANDS.filter((c) => c.name.startsWith(typed));
+  const typed = input.value;
+  return question || running || /\s/.test(typed) ? [] : COMMANDS.filter((c) => c.name.startsWith(plain(typed)));
 }
 
 function showOptions() {
+  // What is typed while the buddy answers could be a key, and the box is not
+  // hiding it yet.
+  input.readOnly = running && !question;
   const found = input.value || listAll ? matches() : [];
   marked = Math.min(marked, Math.max(0, found.length - 1));
   options.replaceChildren(...found.map((c, i) => el('button', {
@@ -140,20 +154,23 @@ function choose(command) {
 }
 
 async function run(text) {
-  const [name, ...rest] = text.trim().split(/\s+/);
+  // What follows the name goes as it was typed: a network can have two spaces.
+  const [, name, args = ''] = /^\s*(\S*)(?:\s(.*))?$/.exec(text);
   if (!name) return;
-  past.push(text.trim());
-  pastAt = past.length;
   listAll = false;
-  print('/' + text.trim(), 'muted');
-  const command = COMMANDS.find((c) => c.name === name.toLowerCase());
-  if (!command) return print('No conozco /' + name + '. Escribe /ayuda para ver qué puedo hacer.', 'error');
+  const command = COMMANDS.find((c) => c.name === plain(name));
+  // Without repeating it: a key pasted here is not a command either.
+  if (!command) return print('No conozco ese comando. Escribe /ayuda para ver qué puedo hacer.', 'error');
+  const seen = command.secret ? command.name : text.trim();
+  past.push(seen);
+  pastAt = past.length;
+  print('/' + seen, 'muted');
   if (restarting && !OFFLINE.includes(command.name)) return print('El buddy se está reiniciando.', 'error');
   running = true;
   showOptions();
   try {
     if (!config && !OFFLINE.includes(command.name)) await loadConfig();
-    await command.run(rest.join(' ').replace(/^["«](.*)["»]$/, '$1'));
+    await command.run(args);
   } catch (err) {
     console.error(err);
     print('El buddy no responde. Revisa que esté encendido y en tu misma red.', 'error');
@@ -196,7 +213,7 @@ line.addEventListener('submit', (ev) => {
   if (question) return answer(text);
   if (running) return;
   const found = matches();
-  const exact = COMMANDS.some((c) => c.name === text.trim().toLowerCase());
+  const exact = COMMANDS.some((c) => c.name === plain(text));
   input.value = '';
   if (!exact && found.length && options.children.length) choose(found[marked]);
   else run(text);

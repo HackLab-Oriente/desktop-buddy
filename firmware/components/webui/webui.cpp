@@ -62,7 +62,7 @@ std::mutex s_portal_mu;
 
 // The name changed and net_task has to announce it: mdns is not safe to use
 // from httpd while the portal opens or closes.
-std::atomic<bool> s_renamed{false};
+std::atomic<bool> s_announce{false};
 
 // Only takes notes; net_task acts on them. Reconnecting from here meant that one
 // esp_wifi_connect() returning an error ended the retries until the next boot.
@@ -117,16 +117,16 @@ void save_unproven(bool on) {
 #define WWW(sym)                                                 \
   extern const char sym##_start[] asm("_binary_" #sym "_start"); \
   extern const char sym##_end[] asm("_binary_" #sym "_end")
-WWW(index_html);
-WWW(app_js);
-WWW(settings_html);
-WWW(settings_js);
-WWW(buddy_js);
-WWW(board_js);
-WWW(terminal_js);
-WWW(berry_js);
-WWW(style_css);
-WWW(favicon_svg);
+WWW(index_html_gz);
+WWW(app_js_gz);
+WWW(settings_html_gz);
+WWW(settings_js_gz);
+WWW(buddy_js_gz);
+WWW(board_js_gz);
+WWW(terminal_js_gz);
+WWW(berry_js_gz);
+WWW(style_css_gz);
+WWW(favicon_svg_gz);
 WWW(setup_html);
 #undef WWW
 
@@ -135,6 +135,14 @@ esp_err_t send_asset(httpd_req_t* req, const char* type, const char* start, cons
   // A new firmware brings a new page; a cached half of the old one breaks it.
   httpd_resp_set_hdr(req, "Cache-Control", "no-cache");
   return httpd_resp_send(req, start, end - start);
+}
+
+// Compressed when compiled, see CMakeLists.txt. Whole, style.css is twice what
+// lwIP takes in one go, and a phone that walks away while it loads would hold
+// the only httpd task until the send times out.
+esp_err_t send_gzip(httpd_req_t* req, const char* type, const char* start, const char* end) {
+  httpd_resp_set_hdr(req, "Content-Encoding", "gzip");
+  return send_asset(req, type, start, end);
 }
 
 // The address the client connected to, in network order. It tells the AP from
@@ -196,7 +204,7 @@ esp_err_t send_page(httpd_req_t* req, const char* start, const char* end) {
   // This origin can rewrite the reflexes and the config: no scripts from
   // anywhere else, and no framing to trick a click out of the owner.
   httpd_resp_set_hdr(req, "Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'");
-  return send_asset(req, "text/html; charset=utf-8", start, end);
+  return send_gzip(req, "text/html; charset=utf-8", start, end);
 }
 
 esp_err_t get_root(httpd_req_t* req) {
@@ -206,44 +214,37 @@ esp_err_t get_root(httpd_req_t* req) {
     return httpd_resp_send(req, nullptr, 0);
   }
   if (!owner_only(req)) return ESP_OK;
-  return send_page(req, index_html_start, index_html_end);
+  return send_page(req, index_html_gz_start, index_html_gz_end);
 }
 
 esp_err_t get_settings(httpd_req_t* req) {
   if (!owner_only(req)) return ESP_OK;
-  return send_page(req, settings_html_start, settings_html_end);
+  return send_page(req, settings_html_gz_start, settings_html_gz_end);
 }
 
-esp_err_t get_app_js(httpd_req_t* req) {
-  return send_asset(req, "text/javascript; charset=utf-8", app_js_start, app_js_end);
-}
+// What a page loads. Static and the same for everyone: no guard.
+struct Asset {
+  const char* uri;
+  const char* type;
+  const char* start;
+  const char* end;
+};
 
-esp_err_t get_settings_js(httpd_req_t* req) {
-  return send_asset(req, "text/javascript; charset=utf-8", settings_js_start, settings_js_end);
-}
+constexpr char kJs[] = "text/javascript; charset=utf-8";
+const Asset kAssets[] = {
+    {"/app.js", kJs, app_js_gz_start, app_js_gz_end},
+    {"/settings.js", kJs, settings_js_gz_start, settings_js_gz_end},
+    {"/buddy.js", kJs, buddy_js_gz_start, buddy_js_gz_end},
+    {"/board.js", kJs, board_js_gz_start, board_js_gz_end},
+    {"/terminal.js", kJs, terminal_js_gz_start, terminal_js_gz_end},
+    {"/berry.js", kJs, berry_js_gz_start, berry_js_gz_end},
+    {"/style.css", "text/css; charset=utf-8", style_css_gz_start, style_css_gz_end},
+    {"/favicon.svg", "image/svg+xml", favicon_svg_gz_start, favicon_svg_gz_end},
+};
 
-esp_err_t get_buddy_js(httpd_req_t* req) {
-  return send_asset(req, "text/javascript; charset=utf-8", buddy_js_start, buddy_js_end);
-}
-
-esp_err_t get_board_js(httpd_req_t* req) {
-  return send_asset(req, "text/javascript; charset=utf-8", board_js_start, board_js_end);
-}
-
-esp_err_t get_terminal_js(httpd_req_t* req) {
-  return send_asset(req, "text/javascript; charset=utf-8", terminal_js_start, terminal_js_end);
-}
-
-esp_err_t get_berry_js(httpd_req_t* req) {
-  return send_asset(req, "text/javascript; charset=utf-8", berry_js_start, berry_js_end);
-}
-
-esp_err_t get_style_css(httpd_req_t* req) {
-  return send_asset(req, "text/css; charset=utf-8", style_css_start, style_css_end);
-}
-
-esp_err_t get_favicon(httpd_req_t* req) {
-  return send_asset(req, "image/svg+xml", favicon_svg_start, favicon_svg_end);
+esp_err_t get_asset(httpd_req_t* req) {
+  const Asset& a = *static_cast<const Asset*>(req->user_ctx);
+  return send_gzip(req, a.type, a.start, a.end);
 }
 
 esp_err_t get_setup(httpd_req_t* req) {
@@ -307,10 +308,12 @@ esp_err_t post_setup(httpd_req_t* req) {
   buddy::parse_setup_payload(buf, &payload);
 
   if (const char* wrong = network_error({payload.ssid, payload.pass})) {
-    return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
-                               strcmp(wrong, "wifi.psk") == 0
-                                   ? "La clave debe tener entre 8 y 63 caracteres. Vuelve atras y corrigela."
-                                   : "El nombre de la red debe tener entre 1 y 32 caracteres.");
+    // Not httpd_resp_send_err: it names no charset, and the accents break.
+    httpd_resp_set_status(req, "400 Bad Request");
+    httpd_resp_set_type(req, "text/plain; charset=utf-8");
+    return httpd_resp_sendstr(req, strcmp(wrong, "wifi.psk") == 0
+                                       ? "La contraseña debe tener entre 8 y 63 caracteres. Vuelve atrás y corrígela."
+                                       : "El nombre de la red debe tener entre 1 y 32 caracteres. Vuelve atrás y corrígelo.");
   }
 
   ESP_LOGI(TAG, "Captive portal received SSID: '%s' (len: %d)", payload.ssid, strlen(payload.ssid));
@@ -452,12 +455,14 @@ esp_err_t post_reflex(httpd_req_t* req) {
 // The .local name, while on the home network. The portal has its own, "config",
 // and takes the responder down when it closes; hence every time, and not once.
 // Only from net_task, which is also the one that opens the portal.
-void announce() {
-  if (mdns_init() != ESP_OK) return;   // the address still works
-  mdns_hostname_set(config_get().device_name.c_str());
-  mdns_instance_name_set("Desktop Buddy");
-  if (!mdns_service_exists("_http", "_tcp", nullptr))
-    mdns_service_add(nullptr, "_http", "_tcp", 80, nullptr, 0);
+// False when some of it did not go in: the responder refuses while its queue is
+// full, which happens during a TLS handshake. Then it has to be asked again.
+bool announce() {
+  return mdns_init() == ESP_OK &&
+         mdns_hostname_set(config_get().device_name.c_str()) == ESP_OK &&
+         mdns_instance_name_set("Desktop Buddy") == ESP_OK &&
+         (mdns_service_exists("_http", "_tcp", nullptr) ||
+          mdns_service_add(nullptr, "_http", "_tcp", 80, nullptr, 0) == ESP_OK);
 }
 
 // Never the secrets: only whether there is one.
@@ -518,7 +523,7 @@ esp_err_t post_config(httpd_req_t* req) {
 
   if (!config_apply(change))
     return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "not saved");
-  if (change.device_name) s_renamed = true;
+  if (change.device_name) s_announce = true;
   if (!change.wifi) return httpd_resp_sendstr(req, "saved");
 
   wifi_config_t cfg = {};
@@ -537,17 +542,9 @@ struct Route {
 
 constexpr Route kRoutes[] = {
     {"/", HTTP_GET, get_root},
-    {"/app.js", HTTP_GET, get_app_js},
     {"/settings", HTTP_GET, get_settings},
-    {"/settings.js", HTTP_GET, get_settings_js},
-    {"/buddy.js", HTTP_GET, get_buddy_js},
-    {"/board.js", HTTP_GET, get_board_js},
-    {"/terminal.js", HTTP_GET, get_terminal_js},
-    {"/berry.js", HTTP_GET, get_berry_js},
     {"/config", HTTP_GET, get_config},
     {"/config", HTTP_POST, post_config},
-    {"/style.css", HTTP_GET, get_style_css},
-    {"/favicon.svg", HTTP_GET, get_favicon},
     {"/setup", HTTP_GET, get_setup},
     {"/setup", HTTP_POST, post_setup},
     {"/reflex", HTTP_GET, get_reflex},
@@ -741,7 +738,7 @@ void went_online() {
     if (err != ESP_OK) ESP_LOGE(TAG, "no sntp: %s", esp_err_to_name(err));
   }
   if (load_unproven()) save_unproven(false);
-  announce();
+  s_announce = true;
   xEventGroupSetBits(s_wifi_events, kOnline);
 }
 
@@ -767,6 +764,7 @@ void kick_station() {
 void net_task(void*) {
   auto now_ms = [] { return esp_timer_get_time() / 1000; };
   NetPolicy policy(s_has_creds, load_unproven(), now_ms());
+  int64_t announce_at = 0;
   for (;;) {
     NetPolicy::Input in = {};
     in.now_ms = now_ms();
@@ -793,7 +791,10 @@ void net_task(void*) {
         break;
     }
 
-    if (s_has_ip && !s_portal_alive && s_renamed.exchange(false)) announce();
+    if (s_has_ip && !s_portal_alive && in.now_ms >= announce_at && s_announce.exchange(false) && !announce()) {
+      s_announce = true;
+      announce_at = in.now_ms + 2000;
+    }
 
     if (policy.state() == NetPolicy::State::kJoining && s_need_connect.exchange(false)) {
       const esp_err_t err = esp_wifi_connect();
@@ -877,7 +878,7 @@ bool webui_start() {
   // the portal's DNS takes another. One more here and an accept() fails while
   // httpd still sees a free slot, so the LRU purge never runs.
   cfg.max_open_sockets = 5;
-  cfg.max_uri_handlers = sizeof kRoutes / sizeof *kRoutes;
+  cfg.max_uri_handlers = sizeof kAssets / sizeof *kAssets + sizeof kRoutes / sizeof *kRoutes;
   cfg.uri_match_fn = httpd_uri_match_wildcard;
 
   const esp_err_t err = httpd_start(&server, &cfg);
@@ -885,11 +886,12 @@ bool webui_start() {
     ESP_LOGE(TAG, "no web ui: %s", esp_err_to_name(err));
     return false;
   }
-  for (const Route& r : kRoutes) {
-    const httpd_uri_t u = {r.uri, r.method, r.fn, nullptr};
+  const auto add = [&](const httpd_uri_t& u) {
     const esp_err_t e = httpd_register_uri_handler(server, &u);
-    if (e != ESP_OK) ESP_LOGE(TAG, "route %s: %s", r.uri, esp_err_to_name(e));
-  }
+    if (e != ESP_OK) ESP_LOGE(TAG, "route %s: %s", u.uri, esp_err_to_name(e));
+  };
+  for (const Asset& a : kAssets) add({a.uri, HTTP_GET, get_asset, const_cast<Asset*>(&a)});
+  for (const Route& r : kRoutes) add({r.uri, r.method, r.fn, nullptr});   // after: it ends in /*
   ESP_LOGI(TAG, "web ui up — open http://<device-ip>/");
   return true;
 }

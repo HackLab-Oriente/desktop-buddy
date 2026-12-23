@@ -1,8 +1,22 @@
 idf_component_register(
   SRCS "webui.cpp"
   INCLUDE_DIRS "include"
-  EMBED_FILES www/index.html www/app.js www/settings.html www/settings.js www/buddy.js
-              www/board.js www/terminal.js www/berry.js
-              www/style.css www/favicon.svg www/setup.html
+  EMBED_FILES www/setup.html
   REQUIRES berry_host bus config bootloader_support esp_http_server esp_wifi esp_timer nvs_flash lwip mdns
 )
+
+# The pages, compressed: see send_gzip(). Not setup.html, which some phones open
+# in a browser of their own.
+idf_build_get_property(python PYTHON)
+foreach(page index.html app.js settings.html settings.js buddy.js board.js terminal.js berry.js
+             style.css favicon.svg)
+  set(source ${CMAKE_CURRENT_SOURCE_DIR}/www/${page})
+  set(packed ${CMAKE_CURRENT_BINARY_DIR}/${page}.gz)
+  add_custom_command(
+    OUTPUT ${packed}
+    COMMAND ${python} ${CMAKE_CURRENT_SOURCE_DIR}/gzip_page.py ${source} ${packed}
+    DEPENDS ${source} gzip_page.py
+    VERBATIM
+  )
+  target_add_binary_data(${COMPONENT_LIB} ${packed} BINARY)
+endforeach()

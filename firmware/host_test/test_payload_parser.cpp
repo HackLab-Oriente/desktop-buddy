@@ -37,11 +37,12 @@ int main() {
   // Test out-of-order fields
   test_parse("ssid=Test&pass=123", "Test", "123");
   
-  // Test truncation on very long string (max size is 64 for pass)
+  // Test truncation on very long string (one byte more than a WPA password:
+  // cut to 63, a pasted 64-digit key was saved as a wrong password)
   char long_payload[256];
   snprintf(long_payload, sizeof(long_payload), "ssid=Test&pass=%s", "1234567890123456789012345678901234567890123456789012345678901234567890"); // 70 characters
-  // Expected to truncate at 63 characters + null
-  test_parse(long_payload, "Test", "123456789012345678901234567890123456789012345678901234567890123");
+  // Expected to truncate at 64 characters + null
+  test_parse(long_payload, "Test", "1234567890123456789012345678901234567890123456789012345678901234");
   
   // Test malformed fields
   test_parse("ssid=&pass=123", "", "123");

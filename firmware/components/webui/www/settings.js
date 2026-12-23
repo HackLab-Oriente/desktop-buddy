@@ -58,9 +58,9 @@ const PARTS = [
     action: 'Guardar',
     change: ({ name }) => ({ device: { name: name.toLowerCase() } }),
   },
-  { id: 'leds', side: 'right', piece: 'Anillo', title: 'Luces', missing: true, value: () => 'Todavía no se ajustan' },
-  { id: 'reflexes', side: 'right', piece: 'Pad táctil', title: 'Reflejos', href: '/', value: () => 'Qué hace cuando lo tocas' },
-  { id: 'voice', side: 'right', piece: 'Bocina', title: 'Voz', missing: true, value: () => 'Todavía no habla' },
+  { id: 'leds', side: 'right', piece: 'Anillo', title: 'Luces', missing: true, value: () => 'Las trae la criatura' },
+  { id: 'reflexes', side: 'right', piece: 'Pad táctil', title: 'Reflejos', href: '/', value: () => 'Cómo reacciona' },
+  { id: 'voice', side: 'right', piece: 'Parlante', title: 'Voz', missing: true, value: () => 'Todavía no habla' },
 ];
 
 let openId = null;
@@ -91,9 +91,10 @@ function buildForm(part) {
   if (part.id === 'brain') buttons.append(forget);
   form.append(message, buttons);
 
+  const shown = {};
   const fill = () => {
     for (const f of part.fields) {
-      inputs[f.id].value = f.value ? f.value() : '';
+      inputs[f.id].value = shown[f.id] = f.value ? f.value() : '';
       hints[f.id].textContent = f.hint();
     }
     forget.hidden = !config.brain.api_key_set;
@@ -123,6 +124,15 @@ function buildForm(part) {
   forget.addEventListener('click', () => {
     if (confirm('¿Borrar la clave de API? El buddy dejará de responder con IA.')) send({ brain: { api_key: '' } });
   });
+  // The terminal can change the same thing with this form open. What the owner
+  // has not touched follows it, or saving would put the old value back.
+  part.refresh = () => {
+    for (const f of part.fields) {
+      if (f.value && inputs[f.id].value === shown[f.id]) inputs[f.id].value = shown[f.id] = f.value();
+      hints[f.id].textContent = f.hint();
+    }
+    forget.hidden = !config.brain.api_key_set;
+  };
   fill();
   return form;
 }
@@ -170,6 +180,7 @@ function render() {
     part.valueNode.textContent = config || !(part.fields) ? part.value() : '…';
     part.actionNode.textContent = part.href ? 'Abrir' : !part.fields ? '' : openId === part.id ? 'Cerrar' : 'Cambiar';
     if (part.fields) part.button.disabled = config === null || restarting;
+    if (part.form) part.refresh();
   }
   drawWires();
 }
