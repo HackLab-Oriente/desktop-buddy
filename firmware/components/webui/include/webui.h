@@ -25,7 +25,7 @@ bool wifi_online();
 // Asks for the portal. Returns at once, and is safe before wifi_start.
 void wifi_portal_open();
 
-// GET  /        → editor page for /flash/reflexes/main.be
+// GET  /        → editor page for /flash/reflexes/main.be, embedded from www/
 // GET  /reflex  → that file, as text/plain
 // POST /reflex  → save (atomically) and publish system.reload.
 //                 Requires content-type: application/json — text/plain is on

@@ -25,7 +25,7 @@ Después, para probar lo que te dio:
 1. Abre `http://<IP-del-buddy>/` desde la misma red WiFi. Es el editor de reflejos.
    La IP sale en el log del puerto serie y en la lista de dispositivos de tu router.
 2. Copia en otro archivo lo que hay ahí, por si quieres volver.
-3. Pega el código nuevo y pulsa **Upload & hot-reload**. No hay que recompilar.
+3. Pega el código nuevo y pulsa **Guardar y recargar**. No hay que recompilar.
 4. Tócalo. Si sigue igual que antes, el código tenía un error y el buddy
    conservó los reflejos anteriores. El error sale en el log del puerto serie:
    pégaselo a la IA.

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Buddy Zero: reflejos</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <div class="container">
+    <header class="header">
+      <div class="brand">
+        <span class="logo-icon" aria-hidden="true">🤖</span>
+        <h1>Buddy Zero</h1>
+      </div>
+      <span class="badge" id="badge">Cargando…</span>
+    </header>
+
+    <main class="card">
+      <div class="card-header">
+        <h2><label for="script">Editor de reflejos</label></h2>
+        <p class="subtitle">Cambia el código Berry y el buddy lo aplica sin reiniciarse.</p>
+      </div>
+
+      <textarea id="script" disabled spellcheck="false" autocapitalize="off"
+                autocomplete="off" autocorrect="off"></textarea>
+
+      <p class="message" id="message" role="status"></p>
+
+      <div class="card-footer">
+        <button id="revert" class="btn btn-secondary" type="button" disabled>Descartar cambios</button>
+        <button id="save" class="btn btn-primary" type="button" disabled>Guardar y recargar</button>
+      </div>
+    </main>
+
+    <footer class="footer">HackLab Oriente</footer>
+  </div>
+</body>
+</html>

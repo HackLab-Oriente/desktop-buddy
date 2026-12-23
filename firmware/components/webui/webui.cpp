@@ -102,15 +102,23 @@ void save_unproven(bool on) {
   if (err != ESP_OK) ESP_LOGW(TAG, "wifi mark not saved: %s", esp_err_to_name(err));
 }
 
-constexpr char kPage[] =
-    "<!doctype html><title>Buddy Zero</title>"
-    "<body style='font-family:monospace;max-width:640px;margin:2em auto'>"
-    "<h2>Buddy Zero — reflex editor</h2>"
-    "<textarea id=s rows=24 style='width:100%'></textarea><br>"
-    "<button onclick=\"fetch('/reflex',{method:'POST',"
-    "headers:{'content-type':'application/json'},body:s.value})"
-    ".then(r=>r.text()).then(t=>alert(t))\">Upload &amp; hot-reload</button>"
-    "<script>fetch('/reflex').then(r=>r.text()).then(t=>s.value=t)</script>";
+// The editor, from www/. In the app image and not in LittleFS because that
+// partition belongs to the pack: updating the page there would erase it.
+#define WWW(sym)                                                 \
+  extern const char sym##_start[] asm("_binary_" #sym "_start"); \
+  extern const char sym##_end[] asm("_binary_" #sym "_end")
+WWW(index_html);
+WWW(app_js);
+WWW(style_css);
+WWW(favicon_svg);
+#undef WWW
+
+esp_err_t send_asset(httpd_req_t* req, const char* type, const char* start, const char* end) {
+  httpd_resp_set_type(req, type);
+  // A new firmware brings a new page; a cached half of the old one breaks it.
+  httpd_resp_set_hdr(req, "Cache-Control", "no-cache");
+  return httpd_resp_send(req, start, end - start);
+}
 
 constexpr char kSetupPage[] =
     "<!doctype html><meta charset='utf-8'><title>Configuraci&oacute;n de Buddy</title>"
@@ -179,7 +187,22 @@ esp_err_t get_root(httpd_req_t* req) {
     httpd_resp_set_hdr(req, "Location", "http://192.168.4.1/setup");
     return httpd_resp_send(req, nullptr, 0);
   }
-  return httpd_resp_send(req, kPage, HTTPD_RESP_USE_STRLEN);
+  // This origin can rewrite the reflexes, and one day the config: no scripts from
+  // anywhere else, and no framing to trick a click out of the owner.
+  httpd_resp_set_hdr(req, "Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'");
+  return send_asset(req, "text/html; charset=utf-8", index_html_start, index_html_end);
+}
+
+esp_err_t get_app_js(httpd_req_t* req) {
+  return send_asset(req, "text/javascript; charset=utf-8", app_js_start, app_js_end);
+}
+
+esp_err_t get_style_css(httpd_req_t* req) {
+  return send_asset(req, "text/css; charset=utf-8", style_css_start, style_css_end);
+}
+
+esp_err_t get_favicon(httpd_req_t* req) {
+  return send_asset(req, "image/svg+xml", favicon_svg_start, favicon_svg_end);
 }
 
 esp_err_t get_setup(httpd_req_t* req) {
@@ -358,6 +381,9 @@ struct Route {
 
 constexpr Route kRoutes[] = {
     {"/", HTTP_GET, get_root},
+    {"/app.js", HTTP_GET, get_app_js},
+    {"/style.css", HTTP_GET, get_style_css},
+    {"/favicon.svg", HTTP_GET, get_favicon},
     {"/setup", HTTP_GET, get_setup},
     {"/setup", HTTP_POST, post_setup},
     {"/reflex", HTTP_GET, get_reflex},
@@ -365,7 +391,7 @@ constexpr Route kRoutes[] = {
     {"/hotspot-detect.html", HTTP_GET, get_captive_portal},
     {"/generate_204", HTTP_GET, get_captive_portal},
     {"/generate_204", HTTP_HEAD, get_captive_portal},
-    {"/*", HTTP_GET, get_captive_portal}, 
+    {"/*", HTTP_GET, get_captive_portal},   // last: the first match wins
 };
 
 // Takes the AP down and goes back to being a creature. With saved credentials
