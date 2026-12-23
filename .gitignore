@@ -32,3 +32,4 @@ firmware/host_test/test_*
 !firmware/host_test/test_*.cpp
 firmware/host_test/*.o
 firmware/host_test/berry_obj/
+firmware/host_test/reflex_flash/

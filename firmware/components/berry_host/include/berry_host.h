@@ -1,11 +1,13 @@
 #pragma once
 // Berry VM host: loads /flash/reflexes/main.be, bridges bus events into script
-// handlers, and hot-reloads on system.reload.
+// handlers, and swaps in an uploaded script when asked.
 //
 // Consumes: *              every event, so a pack can react to anything the
 //                          firmware publishes without a firmware change
-//           system.reload  rebuilds the VM; deliberately not forwarded to scripts
-// Emits:    whatever a reflex publishes, except the system.*, config.*, boot.*
+//           system.reload  only a wake-up for reflexes_replace(); deliberately
+//                          not forwarded to scripts
+// Emits:    system.reload  see above
+//           whatever a reflex publishes, except the system.*, config.*, boot.*
 //           and pack.* prefixes, which are firmware's and the web UI's
 //
 // Threading: the VM is fed events and reloaded only from the bus dispatch
@@ -16,10 +18,46 @@
 // A reflex is code, and it arrives over HTTP or inside a shared pack. The
 // sandbox is port/berry_conf.h, not this file: the prelude is ergonomics.
 
+#include <cstddef>
+#include <cstdint>
+#include <string>
+
+#ifndef BUDDY_FLASH   // the host test points it at a temporary directory
+#define BUDDY_FLASH "/flash"
+#endif
+
 namespace buddy {
 
 // Returns false when Berry isn't compiled in (submodule missing) — main.cpp
 // falls back to C reflexes so PoCs still run.
 bool berry_host_start();
+
+constexpr size_t kMaxScriptBytes = 32 * 1024;
+
+// Where an upload waits. Outside reflexes/ because it is not part of the pack.
+constexpr char kStagedScript[] = BUDDY_FLASH "/main.be.new";
+
+enum class ReloadStatus : uint8_t {
+  kLoaded,    // running, and saved as main.be
+  kRefused,   // it has an error; nothing changed
+  kNotSaved,  // the filesystem failed; nothing changed
+  kBusy,      // the bus task did not get to it in time; nothing changed
+  kStuck,     // main.be is blocking the bus; the board restarts without it
+  kNoBerry,   // this firmware was built without Berry
+};
+struct ReloadResult {
+  ReloadStatus status;
+  std::string error;   // Berry's message, only with kRefused
+};
+
+// Tries kStagedScript on the bus task and moves it to main.be only if it
+// loads. Takes over the staged file: the caller never deletes it.
+//
+// A call and not an event: it is an order with one caller waiting for one
+// answer, and the bus drops events when a script floods it, which is when
+// replacing the script matters most.
+//
+// Blocks for up to about 20 s. One caller at a time, never the bus task.
+ReloadResult reflexes_replace();
 
 }  // namespace buddy

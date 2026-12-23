@@ -1,6 +1,8 @@
 #include "berry_host.h"
 #include "bus.h"
 
+#include <unistd.h>
+
 #include "esp_log.h"
 
 static const char* TAG = "berry";
@@ -12,19 +14,30 @@ bool berry_host_start() {
   ESP_LOGW(TAG, "Berry not compiled in (submodule missing) — using C reflexes");
   return false;
 }
+ReloadResult reflexes_replace() {
+  unlink(kStagedScript);
+  return {ReloadStatus::kNoBerry, ""};
+}
 }  // namespace buddy
 
 #else  // HAVE_BERRY
 
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <mutex>
 #include <string>
+#include <vector>
+
+#include <sys/stat.h>
 
 #include "berry.h"
 #include "esp_attr.h"
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "pack_sandbox.h"
 #include "vm_guard.h"
@@ -34,7 +47,8 @@ namespace {
 
 bvm* s_vm = nullptr;
 
-constexpr size_t kMaxScriptBytes = 32 * 1024;
+constexpr char kMainScript[] = BUDDY_FLASH "/reflexes/main.be";
+constexpr size_t kMaxErrorBytes = 256;
 constexpr size_t kMaxEventName = 64;
 constexpr size_t kMaxPayload = 1024;
 constexpr int64_t kScriptBudgetUs = 500 * 1000;
@@ -49,18 +63,27 @@ constexpr uint32_t kHung = 0xB007DEAD;
 RTC_NOINIT_ATTR uint32_t s_trial;
 esp_timer_handle_t s_trial_timer;
 volatile bool s_settling = false;
+std::atomic<bool> s_restarting{false};   // decided: no trial and no upload undoes it
+
+// An upload is being tried. What it publishes is held back until it is
+// accepted, so that a refused one leaves no trace on the face.
+volatile bool s_candidate = false;
+std::vector<Event> s_held;
 
 // Boot waits up to 25 s for the network.
 constexpr int64_t kBootTrialUs = 60 * 1000 * 1000;
 constexpr int64_t kReloadTrialUs = 10 * 1000 * 1000;
 constexpr int64_t kSettleUs = 10 * 1000 * 1000;
+constexpr int64_t kStuckRestartUs = 1000 * 1000;   // time for the answer to leave
 
 void trial_expired(void*) {
   if (s_settling) {
     s_trial = 0;
     return;
   }
-  s_trial = kHung;
+  // A candidate is not main.be yet, or has just become it and has not failed:
+  // either way the next boot must load main.be.
+  s_trial = s_candidate ? 0 : kHung;
   ESP_EARLY_LOGE(TAG, "reflexes hung the board — restarting without them");
   esp_restart();
 }
@@ -81,10 +104,38 @@ void trial_begin(int64_t limit_us) {
 // Nothing is stuck. Handlers of the first events may still crash, so the
 // marker stays a little longer.
 void trial_settle() {
-  if (!s_trial_timer || s_trial != kOnTrial) return;
+  if (!s_trial_timer || s_trial != kOnTrial || s_restarting) return;
   esp_timer_stop(s_trial_timer);
   s_settling = true;
   esp_timer_start_once(s_trial_timer, kSettleUs);
+}
+
+// The candidate answers for itself: a crash while s_trial is 0 costs main.be
+// nothing.
+struct Trial {
+  uint32_t marker;
+  bool settling;
+};
+Trial trial_begin_candidate() {
+  const Trial before = {s_trial, s_settling};
+  trial_begin(kReloadTrialUs);
+  s_candidate = true;
+  s_trial = 0;
+  return before;
+}
+
+// Refused: main.be goes back to whatever was left of its own trial.
+void trial_restore(const Trial& before) {
+  if (!s_trial_timer) return;
+  esp_timer_stop(s_trial_timer);
+  s_trial = 0;
+  if (before.marker != kOnTrial) return;
+  if (before.settling) {
+    s_trial = kOnTrial;
+    trial_settle();
+  } else {
+    trial_begin(kBootTrialUs);
+  }
 }
 
 // Read once, at boot. A reset that is nobody's fault (flashing, a factory
@@ -105,9 +156,7 @@ bool trial_failed() {
 
 // Prefixes a reflex may not publish into. The registry already assigns these
 // to firmware and to the web UI; this makes the ownership rule something the
-// code enforces rather than something a document asks for. Notably system.* --
-// a reflex emitting system.reload is an endless reload loop, which is the
-// hazard #55 goes to real trouble to prevent for pack_load.
+// code enforces rather than something a document asks for.
 //
 // touch.hold is reserved by its full name, unlike the rest of touch.*: it
 // closes the provisioning portal, and a reflex emitting it at boot would shut
@@ -129,7 +178,12 @@ int native_emit(bvm* vm) {
       ESP_LOGW(TAG, "event name too long — dropped");
     } else {
       // Truncated rather than dropped: a long say is still a say.
-      bus().publish(name, std::string(payload, strnlen(payload, kMaxPayload)));
+      Event ev{name, std::string(payload, strnlen(payload, kMaxPayload))};
+      if (!s_candidate) {
+        bus().publish(std::move(ev));
+      } else if (s_held.size() < Bus::kMaxQueued) {
+        s_held.push_back(std::move(ev));
+      }
     }
   }
   be_return_nil(vm);
@@ -212,50 +266,121 @@ std::string read_file(const char* path) {
   return out;
 }
 
-bool run(const char* code, const char* what) {
+bool run(const char* code, const char* what, std::string* error) {
   int err = vm_guard_load(code);
   if (err == 0) err = vm_guard_call(0, kScriptBudgetUs);
-  if (err != 0)
-    ESP_LOGE(TAG, "%s failed: %.256s", what, vm_guard_error(err).c_str());
+  if (err != 0) {
+    *error = vm_guard_error(err);
+    if (error->size() > kMaxErrorBytes) {
+      size_t n = kMaxErrorBytes;
+      while (n > 0 && ((*error)[n] & 0xC0) == 0x80) n--;   // not mid-character
+      error->resize(n);
+    }
+    ESP_LOGE(TAG, "%s failed: %s", what, error->c_str());
+  }
   be_pop(s_vm, be_top(s_vm));
   return err == 0;
 }
 
-// The script runs in a new VM BEFORE the running one is touched. It used
-// to be destroyed first, so a script that failed to compile -- or that
-// registered two handlers and then threw -- left the reflex layer as a stump,
-// silently, with no way back to what was working.
-bool load_vm(bool with_script = true) {
-  std::string script;
-  if (with_script) script = read_file("/flash/reflexes/main.be");
-  bvm* vm = be_vm_new();
-  if (!vm) { ESP_LOGE(TAG, "no memory for the VM"); return false; }
-
-  bvm* previous = s_vm;
+void use_vm(bvm* vm) {
   s_vm = vm;
-  vm_guard_attach(s_vm);
+  vm_guard_attach(vm);
+}
+
+// Makes a new VM the current one, without touching the one before. If it
+// fails, the one before is current again.
+bool load_vm(const std::string& script, std::string* error) {
+  bvm* previous = s_vm;
+  bvm* vm = be_vm_new();
+  if (!vm) {
+    *error = "no memory for the VM";
+    ESP_LOGE(TAG, "%s", error->c_str());
+    return false;
+  }
+  use_vm(vm);
   pack_sandbox_init(s_vm);
   be_regfunc(s_vm, "bz_emit", native_emit);
   be_regfunc(s_vm, "bz_log", native_log);
 
-  bool ok = run(kPrelude, "prelude");
-  if (ok && !script.empty()) ok = run(script.c_str(), "main.be");
+  if (run(kPrelude, "prelude", error) &&
+      (script.empty() || run(script.c_str(), "main.be", error)))
+    return true;
 
-  if (!ok) {
-    be_vm_delete(s_vm);
-    s_vm = previous;          // keep whatever was working
-    vm_guard_attach(s_vm);
-    ESP_LOGW(TAG, "keeping the previous reflexes");
-    return false;
+  be_vm_delete(vm);
+  use_vm(previous);
+  return false;
+}
+
+// The order is the point. The script runs before it is saved: saved first, a
+// broken one worked until the next restart and then left no reflexes at all.
+// And it is saved before the old VM goes: deleting that one runs its deinit()
+// unguarded, so it can crash or hang the board, and the next boot has to find
+// the new script or the old one could never be replaced.
+ReloadResult replace_main() {
+  const std::string script = read_file(kStagedScript);
+  if (script.empty()) return {ReloadStatus::kNotSaved, ""};
+  if (script.find('\0') != std::string::npos)   // Berry would stop reading there
+    return {ReloadStatus::kRefused, "the script contains a NUL byte"};
+
+  bvm* previous = s_vm;
+  const Trial trial = trial_begin_candidate();
+  ReloadResult result = {ReloadStatus::kLoaded, ""};
+  if (!load_vm(script, &result.error)) {
+    result.status = ReloadStatus::kRefused;
+  } else {
+    mkdir(BUDDY_FLASH "/reflexes", 0755);
+    if (rename(kStagedScript, kMainScript) != 0) {
+      be_vm_delete(s_vm);
+      use_vm(previous);
+      result.status = ReloadStatus::kNotSaved;
+    }
   }
+  if (result.status != ReloadStatus::kLoaded) {
+    ESP_LOGW(TAG, "upload refused, keeping the previous reflexes");
+    trial_restore(trial);
+    s_candidate = false;
+    s_held.clear();
+    return result;
+  }
+
   if (previous) be_vm_delete(previous);
-  if (!with_script)
-    ESP_LOGE(TAG, "main.be crashed or hung the last boot — skipped, upload another");
-  else if (script.empty())
-    ESP_LOGW(TAG, "no /flash/reflexes/main.be — upload one via the web UI");
-  else
-    ESP_LOGI(TAG, "reflexes loaded");
-  return true;
+  s_trial = kOnTrial;
+  trial_settle();
+  s_candidate = false;
+  for (Event& ev : s_held) bus().publish(std::move(ev));
+  s_held.clear();
+  ESP_LOGI(TAG, "reflexes replaced");
+  return result;
+}
+
+// All of dispatch(), not only the guarded call: pushing its arguments can run
+// the garbage collector, and that runs a script's deinit().
+std::atomic<bool> s_in_script{false};
+
+// The one upload in progress. Only the bus task takes it from kPending.
+enum class Job : uint8_t { kIdle, kPending, kRunning };
+std::mutex s_job_mu;
+Job s_job = Job::kIdle;
+ReloadResult s_job_result;
+SemaphoreHandle_t s_job_done;
+constexpr int kJobWaitMs = 8 * 1000;
+
+// Called for every event, not just system.reload: with the queue full the
+// wake-up is dropped, and then any other event does.
+void run_pending_job() {
+  {
+    std::lock_guard<std::mutex> lock(s_job_mu);
+    if (s_job != Job::kPending) return;
+    s_job = Job::kRunning;
+  }
+  ReloadResult result = replace_main();
+  unlink(kStagedScript);
+  {
+    std::lock_guard<std::mutex> lock(s_job_mu);
+    s_job_result = std::move(result);
+    s_job = Job::kIdle;
+  }
+  xSemaphoreGive(s_job_done);
 }
 
 void dispatch(const Event& ev) {
@@ -288,17 +413,59 @@ bool berry_host_start() {
   const bool failed = trial_failed();
   s_trial = 0;
   if (!failed) trial_begin(kBootTrialUs);
-  load_vm(!failed);
-  bus().subscribe("system.reload", [](const Event&) {
-    trial_begin(kReloadTrialUs);
-    load_vm();
-    trial_settle();
-  });
+  unlink(kStagedScript);   // an upload that took the board down
+  const std::string script = failed ? "" : read_file(kMainScript);
+  if (failed)
+    ESP_LOGE(TAG, "main.be crashed or hung the last boot — skipped, upload another");
+  else if (script.empty())
+    ESP_LOGW(TAG, "no %s — upload one via the web UI", kMainScript);
+  std::string error;   // already logged, and at boot nobody is waiting for it
+  if (load_vm(script, &error) && !script.empty()) ESP_LOGI(TAG, "reflexes loaded");
+  s_job_done = xSemaphoreCreateBinary();
   bus().subscribe("*", [](const Event& ev) {
-    if (ev.name != "system.reload") dispatch(ev);
+    run_pending_job();
+    if (ev.name != "system.reload") {
+      s_in_script = true;
+      dispatch(ev);
+      s_in_script = false;
+    }
     if (ev.name == "boot.ready") trial_settle();
   });
   return true;
+}
+
+ReloadResult reflexes_replace() {
+  if (!s_job_done) return {ReloadStatus::kBusy, ""};
+  {
+    std::lock_guard<std::mutex> lock(s_job_mu);
+    if (s_restarting) {
+      unlink(kStagedScript);
+      return {ReloadStatus::kStuck, ""};
+    }
+    if (s_job != Job::kIdle) return {ReloadStatus::kBusy, ""};
+    s_job = Job::kPending;
+  }
+  bus().publish("system.reload");
+  if (xSemaphoreTake(s_job_done, pdMS_TO_TICKS(kJobWaitMs)) != pdTRUE) {
+    std::unique_lock<std::mutex> lock(s_job_mu);
+    if (s_job == Job::kPending) {
+      s_job = Job::kIdle;   // withdrawn, so "nothing changed" stays true
+      unlink(kStagedScript);
+      if (!s_in_script || !s_trial_timer) return {ReloadStatus::kBusy, ""};
+      // One event has kept the script busy for the whole wait, in something
+      // vm_guard cannot interrupt: a native call, or a deinit(). No upload
+      // would ever get in, so restart without main.be, as for a script that
+      // hangs at boot.
+      trial_begin(kStuckRestartUs);
+      s_restarting = true;
+      return {ReloadStatus::kStuck, ""};
+    }
+    lock.unlock();
+    // Already running. It ends, or the trial timer restarts the board.
+    xSemaphoreTake(s_job_done, portMAX_DELAY);
+  }
+  std::lock_guard<std::mutex> lock(s_job_mu);
+  return std::move(s_job_result);
 }
 
 }  // namespace buddy

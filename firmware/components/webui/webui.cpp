@@ -1,4 +1,5 @@
 #include "webui.h"
+#include "berry_host.h"
 #include "bus.h"
 #include "payload_parser.h"
 #include "urldecode.h"
@@ -295,10 +296,6 @@ esp_err_t get_reflex(httpd_req_t* req) {
   return err == ESP_OK ? httpd_resp_send_chunk(req, nullptr, 0) : ESP_FAIL;
 }
 
-// kMaxScriptBytes in berry_host.cpp. It reads anything longer as "no script" and
-// drops the reflexes that were running, so a larger file must never be saved.
-constexpr size_t kMaxReflexBytes = 32 * 1024;
-
 // text/plain is on the CORS safelist, so a POST carrying it is a "simple
 // request" and any page the owner visits can write here with no preflight and
 // without reading the reply. Requiring a type that is NOT safelisted forces a
@@ -317,16 +314,14 @@ esp_err_t post_reflex(httpd_req_t* req) {
     return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "send content-type: application/json");
   // content_len is size_t and 0 for chunked transfers. Refusing both up front
   // is what keeps the truncation below from ever being reachable.
-  if (req->content_len == 0 || req->content_len > kMaxReflexBytes)
+  if (req->content_len == 0 || req->content_len > kMaxScriptBytes)
     return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "body must be 1..32768 bytes");
 
-  mkdir("/flash/reflexes", 0755);
-  // Written beside the real file and renamed only on success. Opening the
-  // real one with "w" truncated it before a single byte arrived, so any
-  // interrupted upload -- or a Content-Length the size_t conversion turned
-  // negative -- left the buddy with no reflexes at all, reloaded it, and
-  // answered "ok".
-  FILE* f = fopen("/flash/reflexes/main.be.tmp", "w");
+  // Never the real file. Opening that one with "w" truncated it before a single
+  // byte arrived, so any interrupted upload -- or a Content-Length the size_t
+  // conversion turned negative -- left the buddy with no reflexes at all,
+  // reloaded it, and answered "ok".
+  FILE* f = fopen(kStagedScript, "w");
   if (!f) return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "fs");
 
   char buf[512];
@@ -353,15 +348,34 @@ esp_err_t post_reflex(httpd_req_t* req) {
   if (fclose(f) != 0) ok = false;
 
   if (!ok || remaining != 0) {
-    unlink("/flash/reflexes/main.be.tmp");
+    unlink(kStagedScript);
     return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "upload incomplete");
   }
-  if (rename("/flash/reflexes/main.be.tmp", "/flash/reflexes/main.be") != 0) {
-    unlink("/flash/reflexes/main.be.tmp");
-    return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "rename failed");
+
+  // Holds httpd's only task meanwhile. Every page waits, and none can start a
+  // second upload over this one.
+  const ReloadResult result = reflexes_replace();
+  httpd_resp_set_type(req, "text/plain; charset=utf-8");
+  httpd_resp_set_hdr(req, "X-Content-Type-Options", "nosniff");
+  switch (result.status) {
+    case ReloadStatus::kLoaded:
+      return httpd_resp_sendstr(req, "loaded");
+    case ReloadStatus::kRefused:
+      httpd_resp_set_status(req, "422 Unprocessable Content");
+      return httpd_resp_sendstr(req, result.error.c_str());
+    case ReloadStatus::kBusy:
+      httpd_resp_set_status(req, "503 Service Unavailable");
+      return httpd_resp_sendstr(req, "busy");
+    case ReloadStatus::kStuck:
+      httpd_resp_set_status(req, "503 Service Unavailable");
+      return httpd_resp_sendstr(req, "restarting");
+    case ReloadStatus::kNoBerry:
+      httpd_resp_set_status(req, "501 Not Implemented");
+      return httpd_resp_sendstr(req, "built without Berry");
+    case ReloadStatus::kNotSaved:
+      break;
   }
-  bus().publish("system.reload");
-  return httpd_resp_send(req, "saved — check the log for compile errors", HTTPD_RESP_USE_STRLEN);
+  return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "not saved");
 }
 
 struct Route {

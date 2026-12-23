@@ -1,6 +1,6 @@
 'use strict';
 
-const MAX_BYTES = 32 * 1024;   // kMaxReflexBytes in webui.cpp
+const MAX_BYTES = 32 * 1024;   // kMaxScriptBytes in berry_host.h
 const TIMEOUT_MS = 20000;
 
 const script = document.getElementById('script');
@@ -31,6 +31,21 @@ async function request(options) {
   } finally {
     clearTimeout(timer);
   }
+}
+
+// Berry says "string:12: what went wrong" when it knows the line.
+function showScriptError(text) {
+  const at = /^string:(\d+): ([^]*)$/.exec(text);
+  const what = at ? 'Error en la línea ' + at[1] + ': ' + at[2]
+    : text === 'ran too long' ? 'El código tarda demasiado: puede tener un ciclo que no termina'
+    : 'Error: ' + text;
+  show('error', 'Con errores', what + '. No se guardó y nada cambió en el buddy.');
+  if (!at) return;
+  const lines = script.value.split('\n');
+  const n = Math.max(1, Math.min(Number(at[1]), lines.length));
+  const start = lines.slice(0, n - 1).reduce((sum, line) => sum + line.length + 1, 0);
+  script.focus();
+  script.setSelectionRange(start, start + lines[n - 1].length);
 }
 
 function render() {
@@ -81,7 +96,7 @@ async function upload() {
 
   busy = true;
   render();
-  show('', 'Guardando…');
+  show('', 'Probando…');
   try {
     const res = await request({
       method: 'POST',
@@ -92,9 +107,13 @@ async function upload() {
     if (res.ok) {
       onBuddy = text;
       unconfirmed = false;
-      // The buddy answers before compiling (#65), so do not claim it worked.
-      show('ok', dirty() ? 'Sin guardar' : 'Guardado',
-           'Guardado. Esta página no sabe si el código tiene errores: si los tiene, el buddy sigue con los reflejos anteriores solo hasta que se reinicie. El error sale en el log del puerto serie.');
+      show('ok', dirty() ? 'Sin guardar' : 'Guardado', 'Guardado. El buddy ya usa estos reflejos.');
+    } else if (res.status === 422) {
+      showScriptError(res.text);
+    } else if (res.status === 503 && res.text === 'restarting') {
+      show('error', 'Sin guardar', 'Los reflejos anteriores se trabaron. El buddy se está reiniciando sin ellos: espera un minuto y vuelve a guardar.');
+    } else if (res.status === 503) {
+      show('error', 'Sin guardar', 'El buddy está ocupado y no aplicó los cambios. Intenta otra vez en unos segundos.');
     } else {
       console.error(res.status, res.text);
       show('error', 'Sin guardar', 'El buddy no pudo guardar los cambios (error ' + res.status + '). Tu código sigue aquí.');
