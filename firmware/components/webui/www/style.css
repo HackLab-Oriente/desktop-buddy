@@ -163,6 +163,14 @@ footer {
   color: var(--ink);
 }
 
+/* Closing the terminal leaves the focus here: a line, not a box. */
+.open-terminal:focus-visible {
+  outline: 0;
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
 kbd {
   font: 13px var(--mono);
 }
