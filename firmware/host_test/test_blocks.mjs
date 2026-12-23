@@ -98,6 +98,9 @@ assert(!berry(program(proud)).includes('orgulloso'));
 
 // What a script from somebody else could bring
 assert.throws(() => check(program({ type: 'controls_if', extraState: { elseIfCount: 1e9 } })), /branches/);
+const some = { type: 'controls_if', extraState: { elseIfCount: 400 } };
+check(program(some));
+assert.throws(() => check(program(some, some)), /branches/);
 assert.throws(() => check(program(when('touch.pet', { type: 'procedures_callnoreturn' }))), /unknown block/);
 
 // Berry gives up after a dozen parentheses one inside another

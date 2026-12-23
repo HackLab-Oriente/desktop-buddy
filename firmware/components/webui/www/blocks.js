@@ -182,6 +182,8 @@ export async function start(node, onChange) {
     ready = false;
     ws.dispose();
     inject();
-    if (program) openProgram(program, false);
+    if (!program) return;
+    openProgram(program, false);
+    changed();   // what was being typed went with the old ones, untold
   });
 }

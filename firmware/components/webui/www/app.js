@@ -364,7 +364,7 @@ function setWide(on) {
 wide.addEventListener('click', () => setWide(!document.body.classList.contains('wide')));
 document.addEventListener('keydown', (ev) => {
   // In the text and in the blocks Escape already means something.
-  if (ev.key === 'Escape' && (ev.target === document.body || ev.target.closest('.views, .bar'))) setWide(false);
+  if (ev.key === 'Escape' && (ev.target === document.body || ev.target.closest('.views, .bar, .beside, .start'))) setWide(false);
 });
 
 save.addEventListener('click', upload);

@@ -92,17 +92,20 @@ export function defineBlocks() {
 }
 
 // Throws unless the program is made of the blocks in the box. The script can
-// come from anybody, and a block that asks for a million branches would freeze
-// the page each time it opens.
+// come from anybody, and a few blocks that ask for a great many branches would
+// freeze the page each time it opens. The limit is for the whole program.
 const types = new Set(['controls_if']);
 const MAX_BRANCHES = 500;   // far more than anybody adds one by one
 export function check(program) {
+  let branches = 0;
   const visit = (node) => {
     if (!node || typeof node !== 'object') return;
     if (Array.isArray(node)) { node.forEach(visit); return; }
     if (!types.has(node.type)) throw new Error('unknown block: ' + node.type);
     const { elseIfCount = 0 } = node.extraState || {};
-    if (!(elseIfCount >= 0 && elseIfCount <= MAX_BRANCHES)) throw new Error('too many branches');
+    if (!(elseIfCount >= 0)) throw new Error('not a number of branches');
+    branches += elseIfCount;
+    if (branches > MAX_BRANCHES) throw new Error('too many branches');
     const below = Object.values(node.inputs || {});
     for (const { block, shadow } of node.next ? [...below, node.next] : below) { visit(block); visit(shadow); }
   };
