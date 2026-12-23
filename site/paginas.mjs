@@ -3,6 +3,8 @@
 // estado está. `h2` toma solo esas secciones del archivo.
 //
 // estado: vigente | propuesta | historico
+// equivale: en una página interactiva, la página de la misma sección que dice lo
+// mismo en texto. Es la que se le ofrece a una IA.
 export const secciones = [
   {
     id: 'empezar', titulo: 'Empezar',
@@ -25,9 +27,10 @@ export const secciones = [
     id: 'packs', titulo: 'Crear packs',
     paginas: [
       { slug: 'introduccion', titulo: 'Qué es un pack', fuente: 'packs/README.md', desc: 'Lo que hace que un buddy sea tu buddy.' },
+      { slug: 'con-ia', titulo: 'Crear un pack con IA', fuente: 'packs/crear-con-ia.md', desc: 'Qué pegarle a tu IA, todo lo que un pack puede usar hoy y un ejemplo que funciona.' },
       { slug: 'formato', titulo: 'Formato de packs', fuente: 'docs/pack-format.md', estado: 'propuesta', desc: 'El contrato completo. Lo que ya existe en la API está marcado.' },
       { slug: 'eventos', titulo: 'Registro de eventos', fuente: 'docs/event-registry.md', desc: 'Todo lo que un reflejo puede escuchar.' },
-      { slug: 'explorar-eventos', titulo: 'Explorar los eventos', html: 'docs/event-registry.html', desc: 'La misma lista, con buscador.' },
+      { slug: 'explorar-eventos', titulo: 'Explorar los eventos', html: 'docs/event-registry.html', equivale: 'eventos', desc: 'La misma lista, con buscador.' },
       { slug: 'markov', titulo: 'Cadenas de Markov', html: 'docs/markov.html', desc: 'De dónde salen las frases sin internet, con un laboratorio para probar tu texto.' },
     ],
   },
@@ -38,7 +41,7 @@ export const secciones = [
         { slug: 'componentes', titulo: 'Componentes y BOM', fuente: 'docs/hardware.md', desc: 'Qué comprar, alimentación, carcasa y pines.', aviso: 'nfc' },
         { slug: 'pantalla', titulo: 'Montaje en el ESP32-S3', fuente: 'hardware/buddy-s3-display.md', desc: 'Paso a paso, con lista de primer arranque.', aviso: 'nfc' },
         { slug: 'audio', titulo: 'Cableado de audio', fuente: 'hardware/buddy-s3-audio.md', estado: 'propuesta', desc: 'Micrófono, amplificador y tarjeta SD.' },
-        { slug: 'esquema-audio', titulo: 'Esquema de audio', html: 'docs/audio-wiring.html', estado: 'propuesta', desc: 'El diagrama del bus I2S.' },
+        { slug: 'esquema-audio', titulo: 'Esquema de audio', html: 'docs/audio-wiring.html', estado: 'propuesta', equivale: 'audio', desc: 'El diagrama del bus I2S.' },
       ] },
       { titulo: 'Firmware', paginas: [
         { slug: 'firmware', titulo: 'Guía del firmware', fuente: 'firmware/README.md', desc: 'Compilar, configurar, probar.', aviso: 'nfc' },
@@ -47,7 +50,7 @@ export const secciones = [
       ] },
       { titulo: 'Diseño', paginas: [
         { slug: 'arquitectura', titulo: 'Producto y arquitectura', fuente: 'docs/architecture.md', desc: 'El documento fundacional, con los hitos M0 a M4.' },
-        { slug: 'arquitectura-visual', titulo: 'Arquitectura, visual', html: 'docs/arquitectura.html', desc: 'La misma arquitectura, para explorar.' },
+        { slug: 'arquitectura-visual', titulo: 'Arquitectura, visual', html: 'docs/arquitectura.html', equivale: 'arquitectura', desc: 'La misma arquitectura, para explorar.' },
         { slug: 'servicios', titulo: 'Servicios externos', fuente: 'docs/services.md', desc: 'LLM, voz a texto y texto a voz: opciones y costos.' },
       ] },
     ],

@@ -13,6 +13,7 @@ export default defineConfig({
       locales: { root: { label: 'Español', lang: 'es' } },
       social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/HackLab-Oriente/desktop-buddy' }],
       customCss: ['./src/styles/buddy.css'],
+      components: { PageTitle: './src/components/PageTitle.astro' },
       sidebar,
       pagination: true,
       lastUpdated: false,

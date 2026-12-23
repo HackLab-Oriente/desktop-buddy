@@ -1,0 +1,41 @@
+---
+// El título de siempre, más la versión en texto para llevársela a una IA.
+import Default from '@astrojs/starlight/components/PageTitle.astro';
+
+const { id, entry } = Astro.locals.starlightRoute;
+const texto = entry.data.template === 'splash' || id === '404' ? null : `${import.meta.env.BASE_URL.replace(/\/$/, '')}/${id}.md`;
+---
+
+<Default><slot /></Default>
+{texto && (
+  <p class="para-ia" data-pagefind-ignore>
+    <button type="button" data-texto={texto}>Copiar para tu IA</button>
+    <a href={texto}>Ver como texto</a>
+    <span role="status"></span>
+  </p>
+)}
+
+<script>
+  for (const boton of document.querySelectorAll<HTMLButtonElement>('.para-ia button')) {
+    const estado = boton.parentElement!.querySelector('[role=status]')!;
+    const leer = async () => {
+      const r = await fetch(boton.dataset.texto!);
+      if (!r.ok) throw new Error(String(r.status));
+      return r.text();
+    };
+    boton.addEventListener('click', async () => {
+      try {
+        // Safari solo deja copiar dentro del clic: recibe la promesa, no el texto.
+        if (typeof ClipboardItem !== 'undefined') {
+          const blob = leer().then((t) => new Blob([t], { type: 'text/plain' }));
+          await navigator.clipboard.write([new ClipboardItem({ 'text/plain': blob })]);
+        } else {
+          await navigator.clipboard.writeText(await leer());
+        }
+        estado.textContent = 'Copiado. Pégalo en el chat.';
+      } catch {
+        estado.textContent = 'No se pudo copiar. Abre la versión como texto y cópiala de ahí.';
+      }
+    });
+  }
+</script>

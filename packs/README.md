@@ -12,5 +12,8 @@ puede compartir.
   unas pocas líneas de Berry que definen cómo reacciona a caricias, toques y tarjetas
   NFC. Empieza leyéndolo — se entiende sin saber Berry.
 
+- **[Crear un pack con ayuda de una IA](crear-con-ia.md)**: qué pegarle a tu IA, y
+  lo que un pack puede usar hoy.
+
 Para escribir frases o diseñar caras no hace falta saber programar: el equipo
 de personalidad y contenido es la puerta de entrada más fácil al proyecto.
