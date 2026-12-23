@@ -1,7 +1,8 @@
 #pragma once
-// Web UI: join WiFi, serve the reflex editor, accept uploads, hot-reload.
+// Web UI: join WiFi, serve the reflex editor and the settings page.
 //
 // Emits: time.synced (—)
+//        config.changed (section names)
 //        config.setup (AP ssid) · config.closed (—), the portal opened / closed
 // Consumes: touch.hold, only while the portal is open: it closes it
 //
@@ -33,6 +34,12 @@ void wifi_portal_open();
 //                 stuck and the board restarts without it.
 //                 Requires content-type: application/json — text/plain is on
 //                 the CORS safelist and would let any page write here.
+//
+// GET  /settings → the page for what follows
+// GET  /config   → the settings as JSON; of a secret, only whether it is set
+// POST /config   → change some of them: 200 "saved", or "restarting" when the
+//                  network changes; 422 with the name of the wrong field.
+//                  Same content-type as /reflex. See docs/config-api.md.
 //
 // GET, POST /setup and the captive-portal probes answer only while the portal
 // is open.

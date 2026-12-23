@@ -72,9 +72,8 @@ implementations: on-device cloud adapter (default), optional hub server, none
   per connection; big buffers (eye cache, audio) in PSRAM. Audio tasks pinned to
   core 1, network to core 0.
 - **Secrets in NVS only**, entered via web UI. Never in packs — packs must be
-  shareable without leaking keys. *Not there yet:* WiFi is (the setup portal),
-  the Anthropic key is still compiled in via Kconfig (#5), so a built binary
-  contains it and must not be shared.
+  shareable without leaking keys. Kconfig can still compile in a factory key;
+  a binary built with one contains it and must not be shared.
 
 ## Development Standards
 

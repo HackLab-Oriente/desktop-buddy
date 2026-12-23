@@ -87,6 +87,62 @@ body {
   border-color: rgba(239, 68, 68, 0.3);
 }
 
+.nav {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.nav a {
+  color: var(--text-muted);
+  text-decoration: none;
+  font-weight: 600;
+  padding: 0.625rem 1rem;
+  border-radius: 0.5rem;
+}
+
+.nav a[aria-current] {
+  color: var(--text-main);
+  background-color: var(--card-bg);
+}
+
+.sections {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  width: 100%;
+  max-width: 640px;
+}
+
+input {
+  width: 100%;
+  background-color: #090d16;
+  color: #e2e8f0;
+  font: inherit;     /* under 16px, iOS zooms the page on focus */
+  padding: 0.75rem;
+  border: 1px solid var(--border-color);
+  border-radius: 0.5rem;
+}
+
+input:focus {
+  border-color: var(--primary);
+}
+
+.sections label {
+  font-weight: 600;
+  margin-bottom: -0.5rem;
+}
+
+.hint {
+  color: var(--text-muted);
+  font-size: 0.9rem;
+  margin-top: -0.5rem;
+  overflow-wrap: anywhere;
+}
+
+[hidden] {
+  display: none !important;
+}
+
 .card {
   background-color: var(--card-bg);
   border: 1px solid var(--border-color);
@@ -130,6 +186,7 @@ textarea:focus {
 }
 
 textarea:disabled,
+input:disabled,
 .btn:disabled {
   opacity: 0.5;
   cursor: default;

@@ -1,0 +1,242 @@
+#include "config.h"
+
+#include <cctype>
+#include <cstring>
+#include <mutex>
+
+#include "cJSON.h"
+#include "esp_log.h"
+#include "nvs.h"
+
+static const char* TAG = "config";
+
+namespace buddy {
+namespace {
+
+// Keys are 15 characters at most, so they are not the names in the JSON. The
+// table is in docs/config-api.md.
+constexpr char kNamespace[] = "buddy";
+struct Stored {
+  const char* key;
+  const char* section;
+  std::string Config::*value;
+  std::optional<std::string> ConfigChange::*change;
+};
+constexpr Stored kStored[] = {
+    {"dev.name", "device", &Config::device_name, &ConfigChange::device_name},
+    {"brain.model", "brain", &Config::brain_model, &ConfigChange::brain_model},
+    {"brain.key", "brain", &Config::brain_api_key, &ConfigChange::brain_api_key},
+};
+
+std::mutex s_mu;
+Config s_factory;
+Config s_now;
+
+bool printable(const std::string& s) {
+  for (const char c : s)
+    if (c < 0x20 || c > 0x7e) return false;
+  return true;
+}
+
+// The key goes into an HTTP header, where a line break starts another one.
+bool api_key_ok(const std::string& s) {
+  return s.size() <= 256 && printable(s) && s.find(' ') == std::string::npos;
+}
+
+bool model_ok(const std::string& s) {
+  if (s.size() > 64) return false;
+  for (const char c : s)
+    if (!isalnum(static_cast<unsigned char>(c)) && !strchr("-._:", c)) return false;
+  return true;
+}
+
+// A DNS label, because it is one: <name>.local
+bool name_ok(const std::string& s) {
+  if (s.size() > 32) return false;
+  for (const char c : s)
+    if (!(c >= 'a' && c <= 'z') && !(c >= '0' && c <= '9') && c != '-') return false;
+  return s.empty() || (s.front() != '-' && s.back() != '-');
+}
+
+// What the driver takes for WPA2. A shorter one would be refused only after
+// the network that worked was gone.
+bool psk_ok(const std::string& s) {
+  return s.empty() || (s.size() >= 8 && s.size() <= 63 && printable(s));
+}
+
+struct Reader {
+  ConfigChange change;
+  std::string field;   // the first one that is wrong
+
+  bool fail(const char* name) {
+    field = name;
+    return false;
+  }
+
+  bool text(const cJSON* item, const char* name, bool (*ok)(const std::string&), std::string* out) {
+    if (!cJSON_IsString(item)) return fail(name);
+    *out = item->valuestring;
+    return ok(*out) || fail(name);
+  }
+
+  bool text(const cJSON* item, const char* name, bool (*ok)(const std::string&),
+            std::optional<std::string>* out) {
+    out->emplace();
+    return text(item, name, ok, &**out);
+  }
+
+  bool brain(const cJSON* section) {
+    if (!cJSON_IsObject(section)) return fail("brain");
+    const cJSON* item;
+    cJSON_ArrayForEach(item, section) {
+      const std::string key = item->string;
+      if (key == "provider") {
+        if (!cJSON_IsString(item) || strcmp(item->valuestring, "anthropic") != 0)
+          return fail("brain.provider");
+      } else if (key == "model") {
+        if (!text(item, "brain.model", model_ok, &change.brain_model)) return false;
+      } else if (key == "api_key") {
+        if (!text(item, "brain.api_key", api_key_ok, &change.brain_api_key)) return false;
+      } else {
+        return fail("brain");
+      }
+    }
+    return true;
+  }
+
+  bool wifi(const cJSON* section) {
+    if (!cJSON_IsObject(section)) return fail("wifi");
+    change.wifi.emplace();
+    bool has_psk = false;
+    const cJSON* item;
+    cJSON_ArrayForEach(item, section) {
+      const std::string key = item->string;
+      if (key == "ssid") {
+        const auto ok = [](const std::string& s) { return !s.empty() && s.size() <= 32; };
+        if (!text(item, "wifi.ssid", ok, &change.wifi->ssid)) return false;
+      } else if (key == "psk") {
+        has_psk = true;
+        if (!text(item, "wifi.psk", psk_ok, &change.wifi->psk)) return false;
+      } else {
+        return fail("wifi");
+      }
+    }
+    if (change.wifi->ssid.empty()) return fail("wifi.ssid");
+    // Both or neither: a missing password must not turn into "open network".
+    return has_psk || fail("wifi.psk");
+  }
+
+  bool device(const cJSON* section) {
+    if (!cJSON_IsObject(section)) return fail("device");
+    const cJSON* item;
+    cJSON_ArrayForEach(item, section) {
+      if (strcmp(item->string, "name") != 0) return fail("device");
+      if (!text(item, "device.name", name_ok, &change.device_name)) return false;
+    }
+    return true;
+  }
+
+  bool root(const cJSON* json) {
+    if (!cJSON_IsObject(json)) return fail("json");
+    const cJSON* item;
+    cJSON_ArrayForEach(item, json) {
+      const std::string key = item->string;
+      if (key == "schema") {
+        if (!cJSON_IsNumber(item) || item->valuedouble != 1) return fail("schema");
+      } else if (key == "device") {
+        if (!device(item)) return false;
+      } else if (key == "brain") {
+        if (!brain(item)) return false;
+      } else if (key == "wifi") {
+        if (!wifi(item)) return false;
+      } else {
+        // Said and not ignored, or a typo looks like a change that was saved.
+        return fail("json");
+      }
+    }
+    return true;
+  }
+};
+
+std::string read_text(nvs_handle_t h, const char* key) {
+  size_t len = 0;   // counts the final NUL
+  if (nvs_get_str(h, key, nullptr, &len) != ESP_OK || len < 2) return "";
+  std::string out(len, '\0');
+  if (nvs_get_str(h, key, out.data(), &len) != ESP_OK) return "";
+  out.resize(len - 1);
+  return out;
+}
+
+Config load() {
+  Config out = s_factory;
+  nvs_handle_t h;
+  if (nvs_open(kNamespace, NVS_READONLY, &h) != ESP_OK) return out;   // nothing saved yet
+  for (const Stored& s : kStored) {
+    const std::string saved = read_text(h, s.key);
+    if (!saved.empty()) out.*s.value = saved;
+  }
+  nvs_close(h);
+  return out;
+}
+
+esp_err_t save(const ConfigChange& change) {
+  nvs_handle_t h;
+  esp_err_t err = nvs_open(kNamespace, NVS_READWRITE, &h);
+  if (err != ESP_OK) return err;
+  for (const Stored& s : kStored) {
+    const std::optional<std::string>& value = change.*s.change;
+    if (!value || err != ESP_OK) continue;
+    if (value->empty()) {
+      err = nvs_erase_key(h, s.key);
+      if (err == ESP_ERR_NVS_NOT_FOUND) err = ESP_OK;
+    } else {
+      err = nvs_set_str(h, s.key, value->c_str());
+    }
+  }
+  if (err == ESP_OK) err = nvs_commit(h);
+  nvs_close(h);
+  return err;
+}
+
+}  // namespace
+
+bool config_parse(const char* json, size_t len, ConfigChange* out, std::string* field) {
+  // The depth is bounded by CONFIG_CJSON_NESTING_LIMIT, in sdkconfig.defaults.
+  cJSON* root = cJSON_ParseWithLength(json, len);
+  Reader reader;
+  const bool ok = reader.root(root);
+  cJSON_Delete(root);
+  if (ok) *out = std::move(reader.change);
+  else *field = reader.field;
+  return ok;
+}
+
+void config_start(const Config& factory) {
+  std::lock_guard<std::mutex> lock(s_mu);
+  s_factory = factory;
+  s_now = load();
+}
+
+Config config_get() {
+  std::lock_guard<std::mutex> lock(s_mu);
+  return s_now;
+}
+
+bool config_apply(const ConfigChange& change, std::string* changed) {
+  std::lock_guard<std::mutex> lock(s_mu);
+  const esp_err_t err = save(change);
+  if (err != ESP_OK) ESP_LOGE(TAG, "not saved: %s", esp_err_to_name(err));
+  // Read back, so that what is in force is what the next boot will find.
+  Config now = load();
+  changed->clear();
+  const char* last = "";
+  for (const Stored& s : kStored) {
+    if (now.*s.value == s_now.*s.value || strcmp(last, s.section) == 0) continue;
+    if (!changed->empty()) *changed += ',';
+    *changed += last = s.section;
+  }
+  s_now = std::move(now);
+  return err == ESP_OK;
+}
+
+}  // namespace buddy

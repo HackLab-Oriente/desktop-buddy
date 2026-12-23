@@ -19,6 +19,7 @@ namespace buddy {
 namespace {
 
 BrainConfig s_cfg;
+BrainAccess s_access;  // brain_task only
 QueueHandle_t s_asks;  // queue of char* (heap-owned), so the bus task never blocks on TLS
 
 // Kept across requests because the TLS handshake is ~1.9 s on the S3 and 3-6 s
@@ -52,7 +53,7 @@ esp_http_client_handle_t ensure_client() {
   s_client = esp_http_client_init(&http);
   if (s_client) {
     esp_http_client_set_header(s_client, "content-type", "application/json");
-    esp_http_client_set_header(s_client, "x-api-key", s_cfg.api_key.c_str());
+    esp_http_client_set_header(s_client, "x-api-key", s_access.api_key.c_str());
     esp_http_client_set_header(s_client, "anthropic-version", "2023-06-01");
   }
   return s_client;
@@ -70,7 +71,7 @@ void drop_client() {
 // walks untrusted bytes.
 std::string build_request(const std::string& user_text) {
   cJSON* root = cJSON_CreateObject();
-  cJSON_AddStringToObject(root, "model", s_cfg.model.c_str());
+  cJSON_AddStringToObject(root, "model", s_access.model.c_str());
   cJSON_AddNumberToObject(root, "max_tokens", 300);
   // "emotion" first on purpose: when this streams, the face wants the emotion
   // before the words, and key order is what decides which arrives first.
@@ -105,7 +106,7 @@ std::string call_claude(const std::string& user_text, const char** reason) {
   if (body.empty()) { *reason = brain_error::kTimeout; return ""; }
 
 #if CONFIG_BUDDY_DEBUG
-  ESP_LOGI(TAG, "POST /v1/messages model=%s body=%d bytes", s_cfg.model.c_str(),
+  ESP_LOGI(TAG, "POST /v1/messages model=%s body=%d bytes", s_access.model.c_str(),
            (int)body.size());
 #endif
 
@@ -182,6 +183,10 @@ void brain_task(void*) {
   for (;;) {
     if (xQueueReceive(s_asks, &ask, portMAX_DELAY) != pdTRUE) continue;
     bus().publish("brain.thinking");
+    BrainAccess now = s_cfg.access();
+    // The key is a header of the client that is kept between questions.
+    if (now.api_key != s_access.api_key) drop_client();
+    s_access = std::move(now);
     const char* reason = nullptr;
     std::string raw = call_claude(ask, &reason);
     free(ask);
@@ -207,29 +212,25 @@ void brain_task(void*) {
 
 }  // namespace
 
-// Subscribed even when there is no brain, so an ask is answered with a reason
-// instead of vanishing. A workshop board with no key configured is the common
-// case, and silence there is the most common way a buddy looks broken.
-void answer_with(const char* reason) {
-  bus().subscribe("brain.ask", [reason](const Event&) {
-    bus().publish("brain.error", reason);
-  });
-}
-
 bool brain_start(const BrainConfig& cfg) {
-  s_cfg = cfg;   // owns its strings: the key will come from NVS, not .rodata
-  if (cfg.api_key.empty()) {
-    ESP_LOGW(TAG, "no API key configured");
-    answer_with(brain_error::kNoKey);
-    return false;
-  }
+  s_cfg = cfg;
+  if (s_cfg.access().api_key.empty()) ESP_LOGW(TAG, "no API key configured");
   s_asks = xQueueCreate(4, sizeof(char*));
   if (!s_asks) {
     ESP_LOGE(TAG, "no memory for the ask queue");
-    answer_with(brain_error::kOffline);
+    bus().subscribe("brain.ask", [](const Event&) {
+      bus().publish("brain.error", brain_error::kOffline);
+    });
     return false;
   }
+  // An ask that cannot be answered gets a reason instead of vanishing. A
+  // workshop board with no key is the common case, and silence there is the
+  // most common way a buddy looks broken.
   bus().subscribe("brain.ask", [](const Event& ev) {
+    if (s_cfg.access().api_key.empty()) {
+      bus().publish("brain.error", brain_error::kNoKey);
+      return;
+    }
     if (s_cfg.online && !s_cfg.online()) {
       bus().publish("brain.error", brain_error::kOffline);
       return;

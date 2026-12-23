@@ -64,7 +64,7 @@ cd desktop-buddy/firmware
   python3 tools/coc/coc -o generate src default -c ../port/berry_conf.h)
 
 idf.py set-target esp32s3
-idf.py menuconfig           # menú "Buddy Zero": WiFi, API key (opcional)
+idf.py menuconfig           # menú "Buddy Zero" (opcional): WiFi y API key van en la página del buddy
 idf.py build flash monitor
 ```
 

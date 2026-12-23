@@ -1,9 +1,9 @@
 # Project Structure
 
 > Status: `firmware/`, `packs/`, `hardware/`, `docs/` and `spikes/` exist and
-> build. `hub/` is still planned only. WiFi can be set at runtime from the setup
-> portal; the API key is still compiled in via Kconfig (#5), which is the
-> biggest blocker to handing a built board to anyone else.
+> build. `hub/` is still planned only. WiFi and the API key are set at runtime,
+> from the setup portal and the settings page; Kconfig only has the factory
+> values.
 
 ## Organization Philosophy
 

@@ -13,8 +13,12 @@ config BUDDY_WIFI_PASS
     default ""
 
 config BUDDY_ANTHROPIC_API_KEY
-    string "Anthropic API key (PoC only — v1 stores this in NVS via web UI)"
+    string "Anthropic API key"
     default ""
+    help
+      The factory default. A key saved from the settings page wins over it.
+      Leave it empty and set the key there: one compiled in can be read out
+      of the binary, which then must not be shared.
 
 # GPIO 7-12 are the clear range on the S3: 33-37 are octal PSRAM, 19/20 are
 # USB, 26-32 are flash and 0/3/45/46 are strapping pins.

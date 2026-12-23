@@ -33,9 +33,15 @@ constexpr char kBadReply[] = "bad_reply";  // answered, but not our contract
 constexpr char kBusy[] = "busy";           // a call is already in flight
 }  // namespace brain_error
 
-struct BrainConfig {
-  std::string api_key;        // PoC: from Kconfig. v1: NVS via web UI.
+struct BrainAccess {
+  std::string api_key;        // empty: never configured
   std::string model;          // e.g. "claude-haiku-4-5"
+};
+
+struct BrainConfig {
+  // Asked on every question, so a key saved from the web UI is used on the
+  // next one. Called from the bus task and from the brain's own.
+  BrainAccess (*access)();
   std::string system_prompt;  // the personality (from the pack, eventually)
   // Asked on every question, so a network that arrives after boot is a brain
   // that arrives after boot. Null means "assume there is one".
@@ -43,7 +49,7 @@ struct BrainConfig {
 };
 
 // Named for the contract, not the backend — like face_start(), which hides
-// two display backends. Returns false when there is nothing to start; it still
+// two display backends. Returns false when there is no memory for it; it still
 // subscribes, so an ask always produces an answer or a brain.error.
 bool brain_start(const BrainConfig& cfg);
 

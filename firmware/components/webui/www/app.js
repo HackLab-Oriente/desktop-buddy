@@ -1,7 +1,6 @@
 'use strict';
 
 const MAX_BYTES = 32 * 1024;   // kMaxScriptBytes in berry_host.h
-const TIMEOUT_MS = 20000;
 
 const script = document.getElementById('script');
 const save = document.getElementById('save');
@@ -18,19 +17,6 @@ let busy = false;
 
 function dirty() {
   return onBuddy !== null && (unconfirmed || script.value !== onBuddy);
-}
-
-// AbortSignal.timeout() is missing on phones still in use (iOS 15). The timer
-// also covers the body, so it returns the text and not the response.
-async function request(options) {
-  const abort = new AbortController();
-  const timer = setTimeout(() => abort.abort(), TIMEOUT_MS);
-  try {
-    const res = await fetch('/reflex', { ...options, signal: abort.signal });
-    return { ok: res.ok, status: res.status, text: await res.text() };
-  } finally {
-    clearTimeout(timer);
-  }
 }
 
 // Berry says "string:12: what went wrong" when it knows the line.
@@ -68,7 +54,7 @@ async function load() {
   render();
   show('', 'Cargando…');
   try {
-    const res = await request({ cache: 'no-store' });
+    const res = await request('/reflex', { cache: 'no-store' });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     script.value = res.text;
     unconfirmed = false;
@@ -98,7 +84,7 @@ async function upload() {
   render();
   show('', 'Probando…');
   try {
-    const res = await request({
+    const res = await request('/reflex', {
       method: 'POST',
       // Not JSON: a type that forces a CORS preflight, see content_type_ok().
       headers: { 'Content-Type': 'application/json' },

@@ -72,7 +72,7 @@ mkdir -p generate && python3 tools/coc/coc -o generate src default -c ../port/be
 
 cd ../../..            # de vuelta a firmware/
 idf.py set-target esp32s3    # el único target
-idf.py menuconfig            # menú "Buddy Zero": WiFi, API key, pines
+idf.py menuconfig            # menú "Buddy Zero": pines; WiFi y API key de fábrica (opcional)
 idf.py build flash monitor
 ```
 
@@ -163,7 +163,8 @@ components/bus/          bus de eventos (testeable en host — ver host_test/)
 components/senses/       tacto, RC522 → eventos
 components/expressions/  cara a color, anillo WS2812 ← acciones
 components/brain/        contrato de cerebro: adaptador cloud (Claude)
-components/webui/        WiFi STA + editor de reflejos (la página, en www/) + recarga en caliente
+components/config/       ajustes del dueño: validación y NVS (contrato en docs/config-api.md)
+components/webui/        WiFi STA + editor de reflejos y ajustes (las páginas, en www/)
 components/berry_host/   VM Berry, API buddy.*, despacho de eventos
 main/                    arranque + el único reflejo del framework (brain.reply)
 ../packs/zero/           los reflejos Berry de Buddy Zero

@@ -1,0 +1,51 @@
+#pragma once
+// What the owner sets on this buddy: docs/config-api.md. Kept in NVS and never
+// under /flash, where a pack could read it.
+//
+// The network is checked here but kept by the wifi driver, which has its own
+// place in NVS; webui.cpp saves it.
+
+#include <cstddef>
+#include <optional>
+#include <string>
+
+namespace buddy {
+
+struct Config {
+  std::string device_name;     // http://<name>.local/
+  std::string brain_model;
+  std::string brain_api_key;   // write-only: never in a reply, a log or an event
+};
+
+struct NetworkChange {
+  std::string ssid;
+  std::string psk;   // empty: an open network
+};
+
+// What a request asks to change. Absent means "leave it"; empty, in those kept
+// here, means "back to the factory value".
+struct ConfigChange {
+  std::optional<std::string> device_name;
+  std::optional<std::string> brain_model;
+  std::optional<std::string> brain_api_key;
+  std::optional<NetworkChange> wifi;
+};
+
+// Checks the whole request before anything is applied. On failure returns
+// false and leaves in `field` the name of what is wrong. Never its value:
+// that text goes back to a browser, and the field may be the key.
+bool config_parse(const char* json, size_t len, ConfigChange* out, std::string* field);
+
+// Once, after nvs_flash_init and before anyone asks. `factory` is what applies
+// where the owner has not set anything.
+void config_start(const Config& factory);
+
+// The values in force. A copy, safe from any task.
+Config config_get();
+
+// Saves everything but the network. Returns false if NVS failed; what was
+// saved before that stays. `changed` gets the sections whose values are now
+// different, separated by commas: the payload of config.changed.
+bool config_apply(const ConfigChange& change, std::string* changed);
+
+}  // namespace buddy
