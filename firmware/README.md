@@ -1,4 +1,4 @@
-# Firmware — Buddy Zero
+# Firmware — Desktop Buddy
 
 El núcleo del framework: bus de eventos, host de Berry, drivers de Senses y
 Expressions, el adaptador de cerebro cloud y la web de recarga en caliente.
@@ -72,7 +72,7 @@ mkdir -p generate && python3 tools/coc/coc -o generate src default -c ../port/be
 
 cd ../../..            # de vuelta a firmware/
 idf.py set-target esp32s3    # el único target
-idf.py menuconfig            # menú "Buddy Zero": pines; WiFi y API key de fábrica (opcional)
+idf.py menuconfig            # menú "Desktop Buddy": pines; WiFi y API key de fábrica (opcional)
 idf.py build flash monitor
 ```
 
@@ -167,7 +167,7 @@ components/config/       ajustes del dueño: validación y NVS (contrato en docs
 components/webui/        WiFi STA + editor de reflejos (código o bloques) y ajustes. Las páginas, en www/
 components/berry_host/   VM Berry, API buddy.*, despacho de eventos
 main/                    arranque + el único reflejo del framework (brain.reply)
-../packs/zero/           los reflejos Berry de Buddy Zero
+../packs/zero/           los reflejos Berry del pack semilla
 ```
 
 El contrato de eventos completo (con dueños por prefijo y agujeros conocidos):

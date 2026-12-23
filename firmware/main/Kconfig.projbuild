@@ -1,4 +1,4 @@
-menu "Buddy Zero"
+menu "Desktop Buddy"
 
 config BUDDY_WIFI_SSID
     string "WiFi SSID"

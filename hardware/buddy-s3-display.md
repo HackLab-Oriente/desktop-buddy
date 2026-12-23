@@ -34,7 +34,7 @@ cd firmware
 (cd components/berry_host/berry && mkdir -p generate &&
   python3 tools/coc/coc -o generate src default -c ../port/berry_conf.h)
 idf.py set-target esp32s3      # primera vez en el S3 — regenera la config
-idf.py menuconfig              # Buddy Zero → WiFi + clave de Anthropic (opcional)
+idf.py menuconfig              # Desktop Buddy → WiFi + clave de Anthropic (opcional)
 idf.py build flash monitor
 ```
 
@@ -44,7 +44,7 @@ se retiró; su cableado se conserva como registro en
 
 ## Checklist de primer arranque (idf.py monitor)
 
-1. `face` / `buddy zero is alive` en el log, sin abortos de
+1. `face` / `desktop buddy is alive` en el log, sin abortos de
    `ESP_ERROR_CHECK`.
 2. Estas dos líneas **son normales**, aunque una salga en rojo:
 
@@ -119,7 +119,7 @@ Notas:
   `led_ring.cpp`). 12 LEDs a blanco pleno piden ~700 mA — más de lo que le
   gusta al pin de 5 V del devkit. Mantén el cap salvo que el anillo tenga su
   propia fuente de 5 V (el raíl de la v1).
-- Config: `menuconfig → Buddy Zero → WS2812 mood ring`, pin
+- Config: `menuconfig → Desktop Buddy → WS2812 mood ring`, pin
   `BUDDY_WS2812_PIN` (21), cantidad `BUDDY_WS2812_COUNT` (12).
 - Comprobación al arrancar: `ring: WS2812 ring: 12 LEDs on GPIO 21`, y luego
   una respiración cian suave. Colores mal (ej. rojo/azul intercambiados) →
@@ -158,7 +158,7 @@ I2C. **`SDA` es el chip select.** Y el `IRQ` se queda al aire a propósito:
 `rc522.cpp` lee `ComIrqReg` por SPI en vez de cablear la interrupción, así que
 sobra un cable y un GPIO.
 
-Se habilita en `menuconfig → Buddy Zero → Enable RC522 RFID reader`; los
+Se habilita en `menuconfig → Desktop Buddy → Enable RC522 RFID reader`; los
 pines son configurables en el submenú. Elegidos evitando cada mina del S3:
 el bus de la pantalla (7–12), USB (19/20), flash (26–32), PSRAM octal
 (33–37), strapping (0/3/45/46), tacto (4) y el anillo LED (21).
