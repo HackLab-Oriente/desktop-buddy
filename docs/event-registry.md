@@ -93,8 +93,8 @@ cartuchos la define el equipo de personalidad.
 |---|---|---|---|
 | `brain.ask` | texto del prompt | reflejos | algo quiere una respuesta. Se encola con hueco para 4; más allá se descarta con `brain.error "busy"` |
 | `brain.thinking` | — | brain | empezó a procesar un `brain.ask`. **Intención, no mood**: el brain ya no publica `led.mood "thinking"`; el pack decide con qué mood se ve pensar (ver abajo) |
-| `brain.reply` | JSON `{"emotion": "...", "utterance": "..."}` | brain | el modelo contestó. `emotion` va primero para que al transmitir en streaming la cara la reciba antes que las palabras |
-| `brain.error` | `offline` \| `no_key` \| `auth` \| `rate_limit` \| `timeout` \| `bad_reply` \| `busy` | brain | la pregunta no produjo respuesta. **Siempre se publica**: sin clave, sin red o con la cola llena, un `brain.ask` produce esto y no silencio |
+| `brain.reply` | JSON `{"emotion": "...", "utterance": "..."}` | brain | el modelo contestó. `emotion` va primero para que al transmitir en streaming la cara la reciba antes que las palabras. Si el texto no trae nada que expresar, después llega `brain.error "bad_reply"` |
+| `brain.error` | `offline` \| `no_key` \| `auth` \| `rate_limit` \| `timeout` \| `bad_reply` \| `busy` | brain, main | la pregunta no produjo respuesta. **Siempre se publica**: sin clave, sin red o con la cola llena, un `brain.ask` produce esto y no silencio |
 | `brain.idle` | — | brain, main | terminó de pensar y **ninguna expresión fijó el mood**: una respuesta sin emoción usable, o un error. Una respuesta con emoción trae su propio mood vía `face.emotion` y no emite esto |
 
 `brain.reply` se parsea centralmente en [main.cpp](../firmware/main/main.cpp)

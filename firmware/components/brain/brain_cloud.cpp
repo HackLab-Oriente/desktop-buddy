@@ -72,7 +72,8 @@ void drop_client() {
 std::string build_request(const std::string& user_text) {
   cJSON* root = cJSON_CreateObject();
   cJSON_AddStringToObject(root, "model", s_access.model.c_str());
-  cJSON_AddNumberToObject(root, "max_tokens", 300);
+  // Thinking counts too. A reply is about 40 tokens; this is only a ceiling.
+  cJSON_AddNumberToObject(root, "max_tokens", 1024);
   // "emotion" first on purpose: when this streams, the face wants the emotion
   // before the words, and key order is what decides which arrives first.
   std::string system = s_cfg.system_prompt +
@@ -194,8 +195,13 @@ void brain_task(void*) {
 
     cJSON* resp = cJSON_Parse(raw.c_str());
     cJSON* content = resp ? cJSON_GetObjectItem(resp, "content") : nullptr;
-    cJSON* first = content ? cJSON_GetArrayItem(content, 0) : nullptr;
-    cJSON* text = first ? cJSON_GetObjectItem(first, "text") : nullptr;
+    // Not always the first block: a model that thinks sends that one before.
+    cJSON* text = nullptr;
+    cJSON* block = nullptr;
+    cJSON_ArrayForEach(block, content) {
+      text = cJSON_GetObjectItem(block, "text");
+      if (text) break;
+    }
     if (text && cJSON_IsString(text)) {
       // No brain.idle here: brain.reply carries an expression, and its own mood
       // ends the thinking spin. main.cpp signals rest only if the reply names no
@@ -203,7 +209,9 @@ void brain_task(void*) {
       // mood with the resting one.
       bus().publish("brain.reply", text->valuestring);
     } else {
-      ESP_LOGE(TAG, "bad response: %.200s", raw.c_str());
+      cJSON* stop = resp ? cJSON_GetObjectItem(resp, "stop_reason") : nullptr;
+      ESP_LOGE(TAG, "no text in the reply (stop_reason %s): %.200s",
+               cJSON_IsString(stop) ? stop->valuestring : "?", raw.c_str());
       finish(brain_error::kBadReply);
     }
     if (resp) cJSON_Delete(resp);

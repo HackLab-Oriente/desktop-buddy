@@ -179,7 +179,7 @@ const EV = [
  {n:"brain.error", pl:"offline · no_key · auth · rate_limit · timeout · bad_reply · busy", own:"Firmware", ns:"brain",
   es:"La pregunta no produjo respuesta, y el payload dice por qué. Lo escuchan los packs.",
   en:"The ask produced no reply, and the payload says why. Packs listen to it.",
-  pub:["firmware/components/brain/brain_cloud.cpp"], sub:["packs/zero/reflexes/main.be"]},
+  pub:["firmware/components/brain/brain_cloud.cpp","firmware/main/main.cpp"], sub:["packs/zero/reflexes/main.be"]},
  {n:"brain.idle", pl:"—", own:"Firmware", ns:"brain",
   es:"Terminó de pensar y ninguna expresión fijó el mood: una respuesta sin emoción usable, o un error.",
   en:"Done thinking and no expression set the mood: a reply with no usable emotion, or an error.",

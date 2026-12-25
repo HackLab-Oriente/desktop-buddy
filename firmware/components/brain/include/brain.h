@@ -3,7 +3,8 @@
 //
 // Consumes: brain.ask   (payload: free text or event description)
 // Emits:    brain.reply (payload: {"emotion": "...", "utterance": "..."})
-//           brain.error (payload: one of the reasons below)
+//           brain.error (payload: one of the reasons below; main.cpp also
+//                        sends it for a reply with nothing to express)
 //           brain.thinking (a call is in flight) · brain.idle (it ended with no
 //                        expression to carry the mood: an error path here, or a
 //                        reply with no usable emotion, signalled by main.cpp) --
@@ -11,7 +12,7 @@
 //
 // Those events are the seam where a hub adapter plugs in later; reflexes never
 // know which brain answered. What is Anthropic-specific here is the endpoint,
-// three headers, the body shape and the content[0].text unwrap — everything
+// three headers, the body shape and the unwrap of its text block — everything
 // else is transport. A hub speaks the same events over the same transport.
 //
 // The local model is NOT a brain backend. It is the phrase bank's use_model
