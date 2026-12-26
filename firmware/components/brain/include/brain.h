@@ -9,6 +9,8 @@
 //                        expression to carry the mood: an error path here, or a
 //                        reply with no usable emotion, signalled by main.cpp) --
 //                        intent, not a mood name; the pack maps these to moods
+//           brain.reasoned (the model really reasoned; comes with the answer, before
+//                        the brain.reply or brain.error of that ask)
 //
 // Those events are the seam where a hub adapter plugs in later; reflexes never
 // know which brain answered. What is Anthropic-specific here is the endpoint,

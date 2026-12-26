@@ -1,4 +1,5 @@
 #include "brain.h"
+#include "brain_reply.h"
 #include "bus.h"
 
 #include <cstring>
@@ -194,20 +195,15 @@ void brain_task(void*) {
     if (raw.empty()) { finish(reason ? reason : brain_error::kTimeout); continue; }
 
     cJSON* resp = cJSON_Parse(raw.c_str());
-    cJSON* content = resp ? cJSON_GetObjectItem(resp, "content") : nullptr;
-    // Not always the first block: a model that thinks sends that one before.
-    cJSON* text = nullptr;
-    cJSON* block = nullptr;
-    cJSON_ArrayForEach(block, content) {
-      text = cJSON_GetObjectItem(block, "text");
-      if (text) break;
-    }
-    if (text && cJSON_IsString(text)) {
+    const BrainReply reply = read_reply(resp);
+    // Before the reply or the error, so a pack knows it when either arrives.
+    if (reply.reasoned) bus().publish("brain.reasoned");
+    if (reply.text) {
       // No brain.idle here: brain.reply carries an expression, and its own mood
       // ends the thinking spin. main.cpp signals rest only if the reply names no
       // usable expression. Publishing idle here too would override the reply's
       // mood with the resting one.
-      bus().publish("brain.reply", text->valuestring);
+      bus().publish("brain.reply", reply.text);
     } else {
       cJSON* stop = resp ? cJSON_GetObjectItem(resp, "stop_reason") : nullptr;
       ESP_LOGE(TAG, "no text in the reply (stop_reason %s): %.200s",

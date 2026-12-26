@@ -91,6 +91,7 @@ Un nombre que no existe no rompe nada: la cara o el anillo se quedan como estaba
 | `nfc.text` | lo que lleva escrito, máximo 128 bytes | justo después de `nfc.tag`, solo si la tarjeta tiene texto |
 | `nfc.gone` | vacío | se quitó la tarjeta |
 | `brain.thinking` | vacío | el cerebro empezó a pensar |
+| `brain.reasoned` | vacío | el modelo razonó de verdad; no siempre pasa. Llega con la respuesta, así que no sirve para animar la espera, y un `buddy.say()` aquí taparía la respuesta: anótalo en una variable y úsalo en `face.emotion` o `brain.error` |
 | `brain.idle` | vacío | terminó sin elegir una animación; vuelve al reposo |
 | `brain.error` | `offline`, `no_key`, `auth`, `rate_limit`, `timeout`, `bad_reply` o `busy` | no hubo respuesta |
 | `boot.ready` | vacío | terminó de arrancar |

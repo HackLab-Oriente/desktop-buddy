@@ -388,6 +388,18 @@ trae un mapeo por defecto (`thinking`/`calm`) cuando la placa arranca **sin
 reflejos**. Así, reemplazar la tabla de moods sin declarar `calm` o `thinking`
 ya no convierte las señales del cerebro en no-ops.
 
+`brain.reasoned` es opcional y no pide ningún mood: dice que el modelo razonó de
+verdad. Llega con la respuesta, cuando la espera ya terminó. Un mood o un
+`buddy.say()` puestos ahí se pisan con los de la respuesta; lo que funciona es
+anotarlo y usarlo después:
+
+    var reasoned = false
+    buddy.on("brain.thinking", def (ev) reasoned = false end)
+    buddy.on("brain.reasoned", def (ev) reasoned = true  end)
+    buddy.on("brain.error", def (ev)
+      if reasoned buddy.say("Lo pensé mucho y no me salió.") end
+    end)
+
 ## Markov como tercera fuente de frases (propuesta)
 
 El banco ya estaba decidido (#17), y con el modelo pospuesto **Markov es la
