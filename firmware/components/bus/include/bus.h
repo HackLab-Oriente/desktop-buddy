@@ -70,6 +70,14 @@ class Bus {
   // On ESP this is called by the bus task; on host, by the test loop.
   size_t pump();
 
+  // Runs `fn` on the bus task, between two batches, and waits for it: for an
+  // order with one caller waiting for one answer. It needs no event, so a full
+  // queue cannot lose it. False if the task did not get to it in `timeout_ms`,
+  // and then it never runs. Once started it is waited for, however long.
+  // One caller at a time per call; NEVER from a handler, which would wait for
+  // itself.
+  bool call(const std::function<void()>& fn, int timeout_ms);
+
   static bool matches(const std::string& pattern, const std::string& name);
 
  private:
@@ -83,6 +91,12 @@ class Bus {
   std::vector<Event> queue_;
   HandlerId next_id_ = 1;
   size_t dropped_ = 0;
+
+  enum class Job : uint8_t { kNone, kPending, kRunning, kDone };
+  void run_job();
+  std::mutex call_mu_;   // held by the caller for the whole call
+  const std::function<void()>* job_ = nullptr;
+  Job job_state_ = Job::kNone;
 };
 
 // Global bus accessor (one bus per buddy).

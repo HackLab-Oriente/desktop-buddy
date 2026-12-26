@@ -151,7 +151,7 @@ Minas del S3: 33–37 PSRAM octal, 19/20 USB, 26–32 flash, 0/3/45/46 strapping
    sacadas, emociones. Payloads de `face.emotion`: neutral, happy, curious,
    sleepy, surprised, angry, sad, suspicious.
 3. **Cartuchos** — acerca un llavero RFID: `nfc.tag` + UID en el log. Pon tus
-   UIDs en `packs/zero/reflexes/main.be` vía web y repite.
+   UIDs en los reflejos, desde la web, y repite.
 4. **Cerebro** — con WiFi + API key: acaricia el cable, el buddy pregunta a
    Claude y la emoción de la respuesta mueve la cara.
 5. **Recarga en caliente** — abre `http://<ip-del-buddy>/`, edita reflejos en
@@ -165,13 +165,13 @@ Minas del S3: 33–37 PSRAM octal, 19/20 USB, 26–32 flash, 0/3/45/46 strapping
 components/bus/          bus de eventos (testeable en host — ver host_test/)
 components/senses/       tacto, RC522 → eventos
 components/expressions/  cara a color, anillo WS2812 ← acciones
-components/pack/         carga el pack: caras, moods, frases y carácter
+components/pack/         los packs en flash: carga el activo (caras, moods, frases y carácter) y guarda los cambios
 components/lines/        las frases del pack: escritas y recombinadas
 components/markov/       el generador que las recombina (librería C)
 components/brain/        contrato de cerebro: adaptador cloud (Claude)
 components/config/       ajustes del dueño (validación y NVS) y quién puede cambiarlos (contrato en docs/config-api.md)
 components/net/          WiFi, portal (AP y DNS) y hora por SNTP
-components/webui/        servidor web: editor de reflejos (código o bloques) y ajustes. Las páginas, en www/
+components/webui/        servidor web: editor de reflejos (código o bloques), personalidad y ajustes. Las páginas, en www/
 components/berry_host/   VM Berry, API buddy.*, despacho de eventos
 main/                    arranque + el único reflejo del framework (brain.reply)
 ../packs/zero/           los reflejos Berry del pack semilla

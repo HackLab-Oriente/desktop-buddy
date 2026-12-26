@@ -21,6 +21,10 @@ publican y escuchan cada evento: [event-registry.html](event-registry.html).
 - `bus().publish(name, payload)` encola; la entrega ocurre en `pump()`,
   ejecutado por la tarea del bus. **Los handlers por tanto nunca corren en
   paralelo** y no necesitan locks propios.
+- `bus().call(fn, espera)` ejecuta `fn` en la tarea del bus, entre dos tandas de
+  eventos, y espera a que termine. Es para órdenes que necesitan respuesta, como
+  guardar un cambio del pack desde la web. Solo en C++, y nunca desde un handler,
+  que se esperaría a sí mismo.
 - **La capa de reflejos se suscribe a `*`** y pasa todo a la VM de Berry salvo
   `system.reload`. Por eso un pack puede reaccionar a cualquier evento de esta
   página sin tocar el firmware — es la forma más concreta que tiene «el

@@ -19,7 +19,7 @@ const EVENTS = [
 
 // Those of packs/zero. Another pack can have more: their names fit in a text
 // block, until the buddy says which ones it has.
-const FACES = [
+export const FACES = [
   ['normal', 'neutral'], ['feliz', 'happy'], ['curiosa', 'curious'], ['con sueño', 'sleepy'],
   ['sorprendida', 'surprised'], ['enojada', 'angry'], ['triste', 'sad'],
   ['desconfiada', 'suspicious'], ['huraña', 'huraño'],

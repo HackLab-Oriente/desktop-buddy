@@ -26,16 +26,16 @@ struct PackLines {
   LinePools pools;
   std::map<std::string, MarkovOpts> opts;
   std::vector<std::string> problems;
+  bool left_out = false;   // a bank did not fit
 
   void problem(std::string what) {
     if (problems.size() < kMaxProblems) problems.push_back(std::move(what));
   }
 };
 
-// The bank of an expression, without accents: `huraño` -> hurano.txt. The tool
-// that builds the flash image only takes ASCII names, and the same accent can
-// be stored as one code point or as two (macOS), which LittleFS sees as two
-// files. Dropping it settles both. Empty when a character has no plain letter.
+// The bank of an expression, without accents: `huraño` -> hurano.txt. The same
+// accent can be stored as one code point or as two (macOS), which LittleFS sees
+// as two files. Empty when a character has no plain letter.
 inline std::string bank_file(const std::string& expression) {
   // U+00C0..U+00FF. '?' has no equivalent.
   static const char kPlain[] =
@@ -161,6 +161,7 @@ inline PackLines read_lines(
     }
     if (total + bank_bytes(bank.text) > max_bytes) {
       out.problem("lines/" + file + ": too much text in this pack");
+      out.left_out = true;
       continue;
     }
     total += bank_bytes(bank.text);

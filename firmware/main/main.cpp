@@ -174,6 +174,7 @@ void load_config() {
       .auth_mode = "pin",
 #endif
       .auth_password = "",
+      .pack_active = buddy::kFactoryPack,
   });
 }
 
@@ -225,11 +226,14 @@ extern "C" void app_main() {
   // Flash and the pack come before the face, and that ordering is not
   // cosmetic. The pack REPLACES the expression and mood tables, and the render
   // task reads those tables every frame — swapping them under a running
-  // renderer is a use-after-free, not a style question. Both are fast because
-  // the build flashes a prepared LittleFS image; only a board flashed without
-  // one pays for a format here.
+  // renderer is a use-after-free, not a style question. Only the first boot of
+  // a board pays for a format, and only one with a new packs/zero for writing it.
   mount_flash();
-  buddy::pack_load();
+  buddy::pack_start(buddy::config_get().pack_active, [](const std::string &id) {
+    buddy::ConfigChange change;
+    change.pack_active = id;
+    return buddy::config_apply(change);
+  });
 
   // Now the face, so the boot splash is on screen while everything slower
   // happens behind it. Each step below announces itself on the bus, and the
@@ -244,7 +248,11 @@ extern "C" void app_main() {
   // clone without --recursive — not a device state. "Never a brick" protects
   // the creature from its environment; it does not owe anyone a quieter,
   // wronger demo that looks like the real one.
-  if (!buddy::berry_host_start()) {
+  if (!buddy::berry_host_start(buddy::pack_root() + "/reflexes/main.be", [](std::string *main_script) {
+        if (!buddy::pack_make_own()) return false;
+        *main_script = buddy::pack_root() + "/reflexes/main.be";
+        return true;
+      })) {
     buddy::bus().publish("boot.status", "sin reflejos");
     // No pack reflexes loaded, so nothing would map the brain's mood intent
     // (brain.thinking / brain.idle) to an actual mood. The framework fills in a
@@ -376,9 +384,10 @@ extern "C" void app_main() {
         const buddy::Config config = buddy::config_get();
         return buddy::BrainAccess{config.brain_api_key, config.brain_model};
       },
-      .system_prompt = buddy::pack_system_prompt().empty()
-                           ? kBuiltInCharacter
-                           : buddy::pack_system_prompt(),
+      .character = [] {
+        const std::string character = buddy::pack_system_prompt();
+        return character.empty() ? std::string(kBuiltInCharacter) : character;
+      },
       .faces = face_names(),
       .online = buddy::wifi_online,
   });

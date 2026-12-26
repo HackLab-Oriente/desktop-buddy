@@ -1,8 +1,10 @@
 #include "webui.h"
 #include "access.h"
 #include "berry_host.h"
+#include "bus.h"
 #include "config.h"
 #include "host_header.h"
+#include "pack.h"
 #include "payload_parser.h"
 #include "setup_page.h"
 #include "urldecode.h"
@@ -14,9 +16,11 @@
 #include <ctype.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <memory>
 #include <mutex>
 
 #include "cJSON.h"
+#include "esp_heap_caps.h"
 #include "esp_http_server.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
@@ -39,6 +43,9 @@ WWW(index_html_gz);
 WWW(app_js_gz);
 WWW(settings_html_gz);
 WWW(settings_js_gz);
+WWW(personality_html_gz);
+WWW(personality_js_gz);
+WWW(personality_css_gz);
 WWW(buddy_js_gz);
 WWW(unlock_js_gz);
 WWW(board_js_gz);
@@ -172,6 +179,11 @@ esp_err_t get_settings(httpd_req_t* req) {
   return send_page(req, settings_html_gz_start, settings_html_gz_end);
 }
 
+esp_err_t get_personality(httpd_req_t* req) {
+  if (!owner_only(req)) return ESP_OK;
+  return send_page(req, personality_html_gz_start, personality_html_gz_end);
+}
+
 // What a page loads. Static and the same for everyone: no guard.
 struct Asset {
   const char* uri;
@@ -188,6 +200,8 @@ constexpr char kForever[] = "max-age=31536000, immutable";
 const Asset kAssets[] = {
     {"/app.js", kJs, app_js_gz_start, app_js_gz_end},
     {"/settings.js", kJs, settings_js_gz_start, settings_js_gz_end},
+    {"/personality.js", kJs, personality_js_gz_start, personality_js_gz_end},
+    {"/personality.css", "text/css; charset=utf-8", personality_css_gz_start, personality_css_gz_end},
     {"/buddy.js", kJs, buddy_js_gz_start, buddy_js_gz_end},
     {"/unlock.js", kJs, unlock_js_gz_start, unlock_js_gz_end},
     {"/board.js", kJs, board_js_gz_start, board_js_gz_end},
@@ -326,7 +340,7 @@ esp_err_t get_reflex(httpd_req_t* req) {
   // <script> tag executes in the browser of whoever opens this URL.
   httpd_resp_set_type(req, "text/plain");
   httpd_resp_set_hdr(req, "X-Content-Type-Options", "nosniff");
-  FILE* f = fopen("/flash/reflexes/main.be", "r");
+  FILE* f = fopen((pack_root() + "/reflexes/main.be").c_str(), "r");
   if (!f) {
     // Only "there is none" may look like a script: the editor lets the owner
     // save over whatever arrives here.
@@ -497,6 +511,8 @@ esp_err_t get_config(httpd_req_t* req) {
                                         : mode == AccessMode::kPassword ? "password"
                                                                         : "pin");
   cJSON_AddBoolToObject(auth, "password_set", !config.auth_password.empty());
+  cJSON* pack = cJSON_AddObjectToObject(root, "pack");
+  cJSON_AddStringToObject(pack, "active", pack_active().c_str());
   char* text = cJSON_PrintUnformatted(root);
   cJSON_Delete(root);
   if (!text) return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "no memory");
@@ -547,6 +563,68 @@ esp_err_t post_config(httpd_req_t* req) {
   return ESP_OK;
 }
 
+// How long the bus may take to get to what a page asks of it.
+constexpr int kBusWaitMs = 3000;
+
+// The active pack as its files have it, with all the sentences, or the one in
+// ?id=: "zero" is for bringing back what came with the firmware.
+esp_err_t get_pack(httpd_req_t* req) {
+  if (!owner_only(req)) return ESP_OK;
+  char query[48] = {0}, id[40] = {0};
+  if (httpd_req_get_url_query_str(req, query, sizeof query) == ESP_OK)
+    httpd_query_key_value(query, "id", id, sizeof id);
+  std::string text;
+  if (!bus().call([&] { text = pack_export(id); }, kBusWaitMs))
+    return send_text(req, "503 Service Unavailable", "busy");
+  if (text.empty())
+    return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "no such pack in flash");
+  httpd_resp_set_type(req, "application/json");
+  httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+  httpd_resp_set_hdr(req, "X-Content-Type-Options", "nosniff");
+  return httpd_resp_send(req, text.data(), text.size());
+}
+
+// The parsing is on the bus task as well: it nests, and httpd's stack is short.
+esp_err_t post_pack(httpd_req_t* req) {
+  if (!may_change(req)) return ESP_OK;
+  if (!content_type_ok(req))
+    return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "send content-type: application/json");
+  if (req->content_len == 0) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "empty body");
+  if (req->content_len > pack_change_limit())
+    return send_text(req, "422 Unprocessable Content", "lines.size");
+  // Not a string: up to 16 KB that would come out of the internal RAM that WiFi
+  // and TLS live on, and one that does not fit restarts the board.
+  const std::unique_ptr<char, void (*)(void*)> body(
+      static_cast<char*>(heap_caps_malloc_prefer(req->content_len, 2, MALLOC_CAP_SPIRAM, MALLOC_CAP_DEFAULT)),
+      heap_caps_free);
+  if (!body) return send_text(req, "503 Service Unavailable", "busy");
+  if (!read_body(req, body.get())) return ESP_FAIL;
+
+  PackChange result{PackChange::Status::kFailed};
+  if (!bus().call([&] { result = pack_change(body.get(), req->content_len); }, kBusWaitMs))
+    return send_text(req, "503 Service Unavailable", "busy");
+  switch (result.status) {
+    case PackChange::Status::kSaved: return send_text(req, "200 OK", "saved");
+    case PackChange::Status::kWrong: return send_text(req, "422 Unprocessable Content", result.field);
+    case PackChange::Status::kFailed: break;
+  }
+  return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "not saved");
+}
+
+esp_err_t post_try(httpd_req_t* req) {
+  if (!may_change(req)) return ESP_OK;
+  if (!content_type_ok(req))
+    return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "send content-type: application/json");
+  if (req->content_len == 0 || req->content_len > 1024)
+    return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "body must be 1..1024 bytes");
+  std::string body(req->content_len, '\0');
+  if (!read_body(req, body.data())) return ESP_FAIL;
+  const char* wrong = nullptr;
+  if (!bus().call([&] { wrong = pack_try(body); }, kBusWaitMs))
+    return send_text(req, "503 Service Unavailable", "busy");
+  return wrong ? send_text(req, "422 Unprocessable Content", wrong) : send_text(req, "200 OK", "shown");
+}
+
 struct Route {
   const char* uri;
   httpd_method_t method;
@@ -556,6 +634,10 @@ struct Route {
 constexpr Route kRoutes[] = {
     {"/", HTTP_GET, get_root},
     {"/settings", HTTP_GET, get_settings},
+    {"/personality", HTTP_GET, get_personality},
+    {"/pack", HTTP_GET, get_pack},
+    {"/pack", HTTP_POST, post_pack},
+    {"/pack/try", HTTP_POST, post_try},
     {"/config", HTTP_GET, get_config},
     {"/config", HTTP_POST, post_config},
     {"/pin", HTTP_POST, post_pin},

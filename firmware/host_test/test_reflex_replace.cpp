@@ -39,6 +39,8 @@ uint8_t* pxTaskGetStackStart(void*) {
 namespace {
 using namespace buddy;
 
+constexpr char kMainScript[] = BUDDY_FLASH "/reflexes/main.be";
+
 int failed = 0;
 void check(bool ok, const std::string& what) {
   printf("%s  %s\n", ok ? "ok  " : "FAIL", what.c_str());
@@ -89,7 +91,7 @@ void survives_old_script(const char* what, const std::string& old) {
     const rlimit no_core = {0, 0};
     setrlimit(RLIMIT_CORE, &no_core);
     freopen("/dev/null", "w", stderr);
-    berry_host_start();
+    berry_host_start(kMainScript);
     alarm(3);
     upload(says("new"));
     _exit(0);
@@ -126,7 +128,7 @@ void replaces_stuck_script(const char* what, const char* script) {
     g_wait_divisor = 20;
     static std::atomic<int> events{0};
     bus().subscribe("*", [](const Event&) { events++; });
-    berry_host_start();
+    berry_host_start(kMainScript);
     bus().publish("boot.ready");
     std::thread([] { while (true) bus().pump(); }).detach();
     for (int before = -1; before != events || !s_settling;) {
@@ -167,7 +169,7 @@ int main() {
   bus().subscribe("face.emotion", [](const Event& ev) { s_face = ev.payload; });
   put(kMainScript, says("A"));
   put(kStagedScript, "left over");
-  berry_host_start();
+  berry_host_start(kMainScript);
   check(access(kStagedScript, F_OK) != 0, "a left-over upload is removed at boot");
   check(touched() == "A", "boot script runs");
   ReloadResult r = upload("nope(");
@@ -235,6 +237,21 @@ int main() {
   r = upload(says("E"));
   check(r.status == ReloadStatus::kNotSaved && touched() == "D", "not saved means not running");
   rmdir(kMainScript);
+
+  // An accepted upload goes where save_to says, and from then on that is the one.
+  static bool nowhere = true;
+  s_save_to = [](std::string* to) { *to = BUDDY_FLASH "/own/main.be"; return !nowhere; };
+  put(kMainScript, says("D"));
+  r = upload(says("E"));
+  check(r.status == ReloadStatus::kNotSaved && touched() == "D", "nowhere to save it: not running");
+  nowhere = false;
+  r = upload(says("E"));
+  check(r.status == ReloadStatus::kLoaded && touched() == "E" && slurp(kMainScript) == says("D") &&
+            slurp(BUDDY_FLASH "/own/main.be") == says("E") && s_main == BUDDY_FLASH "/own/main.be",
+        "saved in the owner's pack, and the factory one untouched");
+  r = upload("nope(");
+  check(r.status == ReloadStatus::kRefused && touched() == "E", "a refusal asks for no place");
+  check(upload(says("D")).status == ReloadStatus::kLoaded, "back to D");
 
   // Nobody pumps: the upload is withdrawn and cannot be applied later.
   g_wait_divisor = 100;

@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Desktop Buddy: personalidad</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/personality.css">
+  <script type="module" src="/personality.js" blocking="render"></script>
+</head>
+<body data-page="personalidad">
+  <header>
+    <h1 id="title">Desktop Buddy</h1>
+    <nav aria-label="Páginas">
+      <a href="/settings">Ajustes</a>
+      <a href="/personality" aria-current="page">Personalidad</a>
+      <a href="/">Reflejos</a>
+    </nav>
+  </header>
+
+  <main class="personality">
+    <div id="problem" hidden>
+      <p class="message error" id="problem-text"></p>
+      <button id="retry" type="button">Reintentar</button>
+    </div>
+
+    <div class="faces" id="faces" role="group" aria-label="Partes de la personalidad"></div>
+
+    <section class="part-open" id="character" aria-labelledby="character-title" hidden>
+      <h2 id="character-title">Carácter</h2>
+      <p id="character-help">Quién es y cómo habla cuando responde con IA. Dile también en qué idioma y qué tan largo. Cualquiera en tu red puede leerlo: no pongas datos privados.</p>
+      <textarea id="prompt" rows="9" aria-labelledby="character-title" aria-describedby="character-help prompt-count"></textarea>
+      <p class="hint" id="prompt-count"></p>
+      <div class="buttons">
+        <button id="prompt-original" type="button">Traer el original</button>
+      </div>
+    </section>
+
+    <section class="part-open face" id="face" aria-labelledby="face-title" hidden>
+      <div class="preview">
+        <svg id="screen" viewBox="0 0 280 280" role="img" aria-labelledby="face-title"></svg>
+        <div class="buttons">
+          <button id="try" type="button" aria-describedby="try-hint">Probar en la pantalla</button>
+        </div>
+        <p class="hint" id="try-hint">Es solo una prueba: el buddy pone esta cara y muestra la frase donde está el cursor. No guarda nada.</p>
+      </div>
+      <div class="lines">
+        <h2><span id="face-title"></span> <code id="face-name"></code></h2>
+        <label for="lines">Lo que dice con esta cara, una frase por línea</label>
+        <textarea id="lines" rows="11" aria-describedby="lines-count"></textarea>
+        <p class="hint" id="lines-count" role="status"></p>
+        <div class="buttons">
+          <button id="add-file" type="button">Agregar desde un archivo</button>
+          <button id="lines-original" type="button">Traer las originales</button>
+          <input id="file" type="file" accept=".txt,text/plain" multiple hidden>
+        </div>
+        <p class="hint only-mouse">También puedes arrastrar aquí un archivo .txt con una frase por línea.</p>
+        <label class="check"><input id="mix" type="checkbox" aria-describedby="mix-hint"> Mezclarlas para inventar otras</label>
+        <p class="hint" id="mix-hint">El buddy empieza una frase y la termina con otra que comparta un par de palabras seguidas. De «Creo que hoy llueve» y «Dicen que hoy es lunes» puede salir «Creo que hoy es lunes». No usa IA ni internet, y algunas salen raras. Con pocas frases casi nunca sale una nueva.</p>
+      </div>
+    </section>
+
+    <div class="bar">
+      <p class="message" id="message" role="status"></p>
+      <div class="buttons">
+        <button id="revert" type="button" disabled>Descartar cambios</button>
+        <button id="save" class="primary" type="button" disabled>Guardar</button>
+      </div>
+    </div>
+  </main>
+
+  <footer>
+    <p id="link" role="status"></p>
+    <button class="open-terminal" type="button"><kbd>/</kbd> terminal</button>
+  </footer>
+</body>
+</html>

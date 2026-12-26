@@ -54,6 +54,17 @@ ambos, así el contenido puede migrar de nivel sin tocar scripts.
 
 
 
+### El pack del firmware y el tuyo
+
+`packs/zero` viaja dentro de la app, y el firmware lo deja en
+`/flash/packs/zero/` en cada arranque, igual al suyo. Por eso no se modifica: el
+primer cambio que el dueño guarda desde la web lo copia a `/flash/packs/mi-buddy/`,
+con ese `id`, y ese queda activo (`pack.active`, en
+[config-api.md](config-api.md)). Actualizar el firmware cambia `zero` y no toca
+la copia. Si el pack activo falta o no carga, el buddy arranca con `zero`.
+
+
+
 ## Manifiesto (`pack.json`)
 
 ```json
@@ -198,19 +209,10 @@ El nombre del archivo sigue a **la expresión**, que la inventa quien escribe el
 pack. `huraño` → `lines/hurano.txt`. Con #16 pospuesta y #19 resuelta, **el
 nombre del banco no depende de ninguna decisión pendiente**: se escribe ya.
 
-**Pero el nombre del ARCHIVO no puede llevarlos, y eso está medido.** El
-generador de la imagen LittleFS (`littlefs-python`, el que usa
-`littlefs_create_partition_image`) codifica los nombres en **ASCII** al meterlos
-en la imagen y aborta el build:
-
-```
-UnicodeEncodeError: 'ascii' codec can't encode character '\xf1'
-```
-
-No es el locale — es el encoding por defecto de Cython en esa librería, así que
-`PYTHONUTF8` no lo cambia. Afecta a **cualquier pack que se flashee con el
-firmware**; un pack instalado en caliente por la web escribe con `fopen` y no
-pasa por esa herramienta.
+**Pero el nombre del archivo no los lleva.** El mismo acento se puede guardar de
+dos formas distintas, y LittleFS las ve como dos archivos (ver abajo, lo del
+Mac). `pack_image.py`, que mete `packs/zero` en el firmware, rechaza un nombre
+con acentos.
 
 Por eso **el nombre de la expresión puede llevar acentos y ñ, y el de su archivo
 va sin ellos**: `huraño` → `lines/hurano.txt`, `tímida` → `lines/timida.txt`. Lo
