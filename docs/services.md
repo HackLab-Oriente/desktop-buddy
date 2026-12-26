@@ -12,7 +12,7 @@ Si además se compila como valor de fábrica, **el binario la contiene**.
 | **LLM** (el Brain) | Personalidad, conversación, elección de emoción | v1 (M2) | Sí |
 | **STT** (voz a texto) | Entrada de voz push-to-talk | v1 (M3) | Sí |
 | **TTS** (texto a voz) | Respuestas habladas | v1 (M3) | Sí |
-| Hora NTP | Reloj, timers, comportamientos de reposo | v1 | No (pool.ntp.org, gratis) |
+| Hora NTP | Reloj, timers, comportamientos de reposo | v1 | No (time.cloudflare.com, gratis) |
 | Calendario/feeds por polling | Senses opcionales (ICS, RSS) | v2 | No (URLs públicas o con token) |
 | Relay de webhooks / túnel | Eventos entrantes sin IP pública | v2 (era del hub) | Capas gratuitas (Cloudflare Tunnel, Tailscale) |
 

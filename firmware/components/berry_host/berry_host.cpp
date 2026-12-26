@@ -71,7 +71,7 @@ std::atomic<bool> s_restarting{false};   // decided: no trial and no upload undo
 volatile bool s_candidate = false;
 std::vector<Event> s_held;
 
-// Boot waits up to 25 s for the network.
+// Boot waits up to 15 s for the network.
 constexpr int64_t kBootTrialUs = 60 * 1000 * 1000;
 constexpr int64_t kReloadTrialUs = 10 * 1000 * 1000;
 constexpr int64_t kSettleUs = 10 * 1000 * 1000;

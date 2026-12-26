@@ -156,7 +156,7 @@ void led_start() {
   // Seed colour and mood from the pack's "neutral" before wiring the
   // subscribers and starting the task. The first face.emotion event is what
   // would otherwise set these, and it does not arrive until after the network
-  // is up (~25 s); until then the ring would show the compiled-in cyan and
+  // is up (up to 15 s); until then the ring would show the compiled-in cyan and
   // mood 0, which for a custom pack is an arbitrary colour and animation.
   // "neutral" is guaranteed present (set_emotions refuses a table without it),
   // but resolve by name rather than assuming slot 0. Seeding before subscribe
