@@ -343,8 +343,12 @@ void on_time_sync(struct timeval*) {
 void went_online() {
   static bool sntp_started = false;
   if (!sntp_started) {
-    // TLS certificate validation needs real time — the chip boots in 1970.
-    esp_sntp_config_t sntp_cfg = ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");
+    // The chip boots in 1970. TLS does not mind: mbedTLS is built without
+    // MBEDTLS_HAVE_TIME_DATE, so it ignores the dates of a certificate. Not
+    // pool.ntp.org: one of the four servers it gave a real home never answered,
+    // and lwIP asks again only 30 s and 75 s later.
+    esp_sntp_config_t sntp_cfg = ESP_NETIF_SNTP_DEFAULT_CONFIG("time.cloudflare.com");
+    sntp_cfg.wait_for_sync = false;
     sntp_cfg.sync_cb = on_time_sync;
     const esp_err_t err = esp_netif_sntp_init(&sntp_cfg);
     sntp_started = err == ESP_OK;
@@ -648,16 +652,9 @@ bool wifi_start(const char* ssid, const char* pass) {
   // Bounded: past this the creature wakes up and net_task keeps trying.
   const EventBits_t bits = xEventGroupWaitBits(s_wifi_events, kOnline | kPortal, pdFALSE,
                                                pdFALSE, pdMS_TO_TICKS(15000));
-  if (!(bits & kOnline)) return false;
-
-  // Its own status line: this wait is ten seconds long and the splash was
-  // still saying "connecting wifi", which by then is not true.
-  bus().publish("boot.status", "sincronizando hora");
-  // In slices, so a portal opened meanwhile gets its QR on screen: it is the cue
-  // to let go of BOOT, and holding on until 10 s erases everything.
-  for (int i = 0; i < 50 && !(xEventGroupGetBits(s_wifi_events) & kPortal); i++)
-    if (esp_netif_sntp_sync_wait(pdMS_TO_TICKS(200)) == ESP_OK) break;
-  return wifi_online();
+  // Not for the clock too: nothing at boot needs it, and it can take over a
+  // minute. time.synced tells who does.
+  return (bits & kOnline) && wifi_online();
 }
 
 bool wifi_ready() { return s_ready; }

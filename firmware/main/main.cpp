@@ -18,7 +18,7 @@
 //   1. Subscribers before publishers. The bus has no replay — an event
 //      published before its subscriber exists is gone, not delivered late.
 //   2. The face first, because everything after it is slow. wifi_start alone
-//      is up to 25 s, and the splash is what covers it.
+//      is up to 15 s, and the splash is what covers it.
 //   3. Flash before reflexes: the reflex layer reads /flash.
 //   4. Reflexes before senses. Start touch first and the first pet does
 //      nothing — the failure a workshop attendee cannot diagnose.
@@ -362,8 +362,7 @@ extern "C" void app_main() {
 #endif
 
   // Network layer — optional by design ("never brick"). This is the slow part:
-  // Up to 25 s: 15 waiting for the association, then 10 more for SNTP. That
-  // second one is the common case on guest wifi, where UDP/123 is blocked.
+  // up to 15 s waiting for an address.
   buddy::bus().publish("boot.status", "conectando wifi");
   // Without NVS esp_wifi_init fails, and without wifi_start there is no TCP/IP
   // stack for the web server to stand on.

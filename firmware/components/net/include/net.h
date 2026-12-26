@@ -4,7 +4,6 @@
 //
 // Emits: time.synced (—)
 //        config.setup (AP ssid) · config.closed (—), the portal opened / closed
-//        boot.status, while the clock is being set
 // Consumes: touch.hold, only while the portal is open: it closes it
 //
 // The pages the portal shows are webui's. This knows nothing about HTTP.
@@ -23,7 +22,7 @@ namespace buddy {
 // when wifi_portal_open() asks, or when the network typed into the settings
 // never connected. The rules are in net_policy.h.
 //
-// Blocks up to 15 s for an address, plus 10 s for the clock. True when online.
+// Blocks up to 15 s for an address. True when online.
 // False is not final: the network may still arrive, so ask wifi_online().
 bool wifi_start(const char* ssid, const char* pass);
 
