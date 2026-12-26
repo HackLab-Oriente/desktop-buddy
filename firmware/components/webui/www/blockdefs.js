@@ -54,6 +54,8 @@ export function defineBlocks() {
     action('face', 'poner cara %1', [text('X')], 'Cambia la cara y también la luz que la acompaña.'),
     action('light', 'poner luz %1', [text('X')], 'Va después de «poner cara», porque la cara trae su propia luz.'),
     action('say', 'decir %1', [text('X')], 'Muestra estas palabras exactas.'),
+    action('line', 'decir una frase de cara %1', [text('X')],
+      'El buddy elige una de sus frases para esa cara. Funciona sin internet.'),
     action('ask', 'pedirle al cerebro %1', [text('X')], 'La IA decide qué responder. Necesita internet y una clave.'),
     { type: 'face_menu', message0: '%1', args0: [menu('X', FACES)], output: 'String', style: 'action_blocks' },
     { type: 'light_menu', message0: '%1', args0: [menu('X', LIGHTS)], output: 'String', style: 'action_blocks' },
@@ -118,6 +120,7 @@ const CAUSES = {
   face: ['face.emotion'],
   light: ['led.mood'],
   say: ['speech.say', 'face.say'],
+  line: ['speech.line', 'speech.say', 'face.say'],
   ask: ['brain.ask', 'brain.thinking', 'brain.reasoned', 'brain.reply', 'brain.error',
     'brain.idle', 'face.emotion', 'face.say', 'speech.say'],
 };
@@ -196,6 +199,7 @@ function createGenerator() {
     face: doing((b) => 'buddy.face.emotion(' + asText(b, 'X') + ')\n'),
     light: doing((b) => 'buddy.led.mood(' + asText(b, 'X') + ')\n'),
     say: doing((b) => 'buddy.say(' + asText(b, 'X') + ')\n'),
+    line: doing((b) => 'buddy.line(' + asText(b, 'X') + ')\n'),
     ask: doing((b) => 'buddy.ask(' + asPrompt(b) + ')\n'),
     face_menu: (b) => [literal(b.getFieldValue('X')), ATOM],
     light_menu: (b) => [literal(b.getFieldValue('X')), ATOM],
@@ -287,6 +291,7 @@ const N = (n) => ({ shadow: { type: 'number', fields: { N: n } } });
 const over = (shadow, b) => ({ ...shadow, block: b });
 const face = (x) => block('face', {}, { X: { shadow: { type: 'face_menu', fields: { X: x } } } });
 const light = (x) => block('light', {}, { X: { shadow: { type: 'light_menu', fields: { X: x } } } });
+const line = (x) => block('line', {}, { X: { shadow: { type: 'face_menu', fields: { X: x } } } });
 const say = (x) => block('say', {}, { X: typeof x === 'string' ? T(x) : over(T(''), x) });
 const ask = (x) => block('ask', {}, { X: typeof x === 'string' ? T(x) : over(T(''), x) });
 const payload = () => block('payload');
@@ -306,7 +311,7 @@ const petting = () => [
   when('touch.pet', block('counter_set', POKES, { X: N(0) }), face('happy'), ask('Te acariciaron: agradece.')),
   when('touch.poke', block('counter_add', POKES, { X: N(1) }),
     either(block('compare', { OP: '>=' }, { A: over(N(0), block('counter', POKES)), B: N(3) }),
-      chain(face('angry'), say('¡HMPH!')), chain(face('surprised'), light('calm')))),
+      chain(face('angry'), line('angry')), chain(face('surprised'), light('calm')))),
 ];
 const cards = () => [
   when('nfc.tag', face('curious')),
@@ -316,7 +321,11 @@ const cards = () => [
       either(starts('say:'), say(without('say:')), say(payload())))),
   when('nfc.gone', face('neutral')),
 ];
-const failed = () => when('brain.error', face('sad'), say('No pude pensar eso.'));
+// Only petting asks the brain in these programs, so an ask that failed still
+// gets an answer in character.
+const failed = () => when('brain.error',
+  either(block('text_is', { OP: 'is' }, { A: over(T(''), payload()), B: T('no_key') }),
+    chain(face('sleepy'), say('Todavía no tengo cerebro.')), chain(face('happy'), line('happy'))));
 const brain = () => [
   when('touch.down', light('thinking')),
   when('brain.thinking', light('thinking')),
@@ -334,7 +343,7 @@ export const TOOLBOX = {
   kind: 'categoryToolbox',
   contents: [
     ['Cuando', 'event_blocks', [block('when', { EVENT: 'touch.pet' }), block('when_other'), payload()]],
-    ['Hacer', 'action_blocks', [face('happy'), light('calm'), say('Hola'), ask('Cuenta un chiste corto.')]],
+    ['Hacer', 'action_blocks', [face('happy'), light('calm'), say('Hola'), line('happy'), ask('Cuenta un chiste corto.')]],
     ['Si', 'logic_blocks', [block('controls_if'), block('controls_if', {}, null, { extraState: { hasElse: true } }),
       block('compare', { OP: '>=' }, { A: N(0), B: N(3) }), block('text_is', { OP: 'is' }, { A: T(''), B: T('') }),
       block('and_or'), block('not')]],

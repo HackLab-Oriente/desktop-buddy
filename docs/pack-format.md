@@ -393,9 +393,9 @@ anotarlo y usarlo después:
 
 ## Markov como segunda fuente de frases
 
-**Implementado en el cargador** (`components/lines` y `pack_lines.h`). Todavía no
-hay una orden de los reflejos que pida una de estas frases: llega con
-[#43](https://github.com/HackLab-Oriente/desktop-buddy/issues/43).
+**Implementado** (`components/lines` y `pack_lines.h`). Un reflejo pide una frase
+con `buddy.line("happy")`: sale una del banco o una recombinada, según `mix`.
+`buddy.say()` sigue diciendo el texto exacto que recibe.
 
 El banco ya estaba decidido (#17), y con el modelo pospuesto **Markov es la
 única fuente generativa de la v1**. Encaja como iba a encajar el modelo, no
@@ -715,6 +715,8 @@ buddy.sound.play(rel, done_cb)    # streamed by C++; callback on sound.done
 buddy.led.mood(name)              # ✅ el mood que declare el pack
 buddy.say(text)                   # ✅ publica speech.say: estas palabras exactas
                                   #    salen por todos los canales que haya
+buddy.line(name)                  # ✅ una frase del pack para esa expresión
+                                  #    (sin nombre: la de la cara que tenga puesta)
 buddy.ask(prompt)                 # ✅ le preguntas al Brain; ÉL decide qué dice el buddy
 buddy.hint(text)                  # ✅ publica face.say: solo pantalla, nunca se pronuncia
 

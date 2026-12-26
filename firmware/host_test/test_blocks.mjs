@@ -2,9 +2,10 @@
 // writing the same Berry: the page refuses to show blocks that say something
 // else than the code they came with. Run from anywhere: node test_blocks.mjs
 //
-// test_blocks/v1.be is such a program, with every block there is. If this fails
-// after changing a block, people's programs broke too: do not rewrite that file
-// to make it pass. A new version goes in a file of its own.
+// The files in test_blocks/ are such programs, and between them have every block
+// there is: v1.be the first ones, and a file for those added later. If this fails
+// after changing a block, people's programs broke too: do not rewrite a file to
+// make it pass. A new block goes in a file of its own.
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -42,9 +43,12 @@ const read = split(saved);
 assert.equal(berry(read.program.blocks), read.code);
 assert.equal(join(read.program), saved);
 assert.equal(join({ code: read.code, blocks: read.program.blocks }), saved);
+const added = readFileSync(new URL('test_blocks/line.be', import.meta.url), 'utf8');
+assert.equal(berry(split(added).program.blocks), split(added).code);
+assert.equal(join(split(added).program), added);
 const known = (type) => { try { check(program({ type })); return true; } catch { return false; } };
 for (const type of Object.keys(Blockly.Blocks).filter(known)) {
-  assert(saved.includes(`"type":"${type}"`), 'not in v1.be: ' + type);
+  assert((saved + added).includes(`"type":"${type}"`), 'not in test_blocks/: ' + type);
 }
 
 // v1.be has one choice of each menu; these are all the others of version 1
@@ -117,7 +121,7 @@ assert.equal(line(card, 1), `buddy.ask("Dice: " + dato(ev['payload']))`);
 
 // A reflex that causes its own event would never end
 for (const [event, block, type] of [['brain.error', 'ask'], ['brain.idle', 'ask'],
-  ['*', 'say', 'when_other'], ['speech.*', 'say', 'when_other'], ['face.emotion', 'face', 'when_other']]) {
+  ['*', 'say', 'when_other'], ['speech.*', 'say', 'when_other'], ['speech.line', 'line', 'when_other'], ['face.say', 'line', 'when_other'], ['face.emotion', 'face', 'when_other']]) {
   assert(!berry(program(when(event, put(block, words('x')), type))).includes('buddy.' + block), event);
 }
 assert(berry(program(when('brain.error', put('say', words('x'))))).includes('buddy.say("x")'));

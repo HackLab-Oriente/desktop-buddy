@@ -123,6 +123,7 @@ no-ops por no declarar `calm` o `thinking`.
 | evento | payload | lo consume | notas |
 |---|---|---|---|
 | `speech.say` | texto | main → `face.say` | **estas palabras exactas salen**, por todos los canales que tenga el buddy. Hoy solo la pantalla; cuando llegue la voz, el TTS se suscribe aquí y **ningún reflejo cambia**. Es lo que publica `buddy.say()` |
+| `speech.line` | nombre de expresión, o vacío para la cara que tenga puesta | main → `speech.say` | sale **una frase del pack** para esa expresión, escrita o recombinada con Markov. Funciona sin internet. Si la expresión no tiene frases usa las de `neutral`, y avisa en el log. Es lo que publica `buddy.line()` |
 
 Por qué separado de `face.say`: son cosas distintas que hoy coinciden. Lo que
 el buddy *dice* y lo que *muestra* dejan de ser el mismo evento en cuanto haya
@@ -183,7 +184,7 @@ responsable de ese equipo.
 | `voice.*`, `sound.*` | Voz | **ninguno vivo**; 4 propuestos — los fija el equipo de voz |
 | `pack.*` | Firmware | **ninguno vivo**; 1 propuesto (`pack.changed`) |
 | `face.*`, `led.*` | Personalidad + Firmware | vivos |
-| `speech.*` | Firmware | `speech.say` vivo |
+| `speech.*` | Firmware | `speech.say` y `speech.line` vivos |
 | `config.*` | Web UI | vivos: `config.changed`, `config.setup` y `config.closed`. Contrato en [config-api.md](config-api.md) |
 | `time.*` | Firmware | `time.synced` vivo. Hoy lo publica `webui.cpp`, que es donde vive el SNTP; se muda con el componente `net` |
 | `brain.*`, `boot.*`, `system.*`, `timer.*`, `storage.*` | Firmware y arquitectura | `brain.*`, `boot.*`, `system.*` vivos; `timer.*` y `storage.*` solo propuestos |

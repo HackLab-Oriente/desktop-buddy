@@ -50,9 +50,10 @@ Lee el código antes de subirlo, sobre todo si viene de alguien que no conoces.
 |---|---|---|
 | Cómo reacciona | `reflexes/main.be` | desde el editor web, al instante |
 | Caras: ojos, parpadeo y color | `faces/expressions.json` | hay que compilar y flashear |
+| Frases propias, una por línea | `lines/<cara>.txt` | hay que compilar y flashear |
 | Animaciones del anillo de luz | `moods` en `pack.json` | hay que compilar y flashear |
 
-Para los dos últimos se edita `packs/zero/` en un clon del repositorio.
+Para los tres últimos se edita `packs/zero/` en un clon del repositorio.
 **Flashear también reemplaza el `main.be`** por el de `packs/zero`, así que
 guarda antes el que hayas editado en la web.
 
@@ -64,6 +65,7 @@ guarda antes el que hayas editado en la web.
 | `buddy.face.emotion(nombre)` | cambia la cara. También pone el color y la animación del anillo que esa cara declara |
 | `buddy.led.mood(nombre)` | cambia la animación del anillo. Llámala **después** de `face.emotion`, o la cara la reemplaza |
 | `buddy.say(texto)` | el buddy dice estas palabras exactas. Hoy salen solo en la pantalla: no tiene voz |
+| `buddy.line(cara)` | dice una de las frases propias del buddy para esa cara (las de `lines/`). No necesita internet. No cambia la cara: para eso, `face.emotion`. Sin argumento, usa la cara que tenga puesta |
 | `buddy.hint(texto)` | texto solo para la pantalla, aunque algún día tenga voz |
 | `buddy.ask(texto)` | le pregunta al cerebro (un modelo en la nube), que elige la cara y las palabras |
 | `buddy.emit(nombre, dato)` | publica un evento, por ejemplo uno propio: `"gato.siesta"` |
@@ -109,7 +111,8 @@ temperatura o presencia. Un pack no puede hacer nada «cada cinco minutos» ni
 - Guardar datos. Las variables se pierden al reiniciar y al subir otro `main.be`.
 - Usar internet, archivos o pines. Solo habla con el cerebro, con `buddy.ask`.
 - Repartirse en varios archivos `.be`. Solo se carga `main.be`.
-- Leer los bancos de frases de `lines/`. Las frases van dentro de `main.be`.
+- Cambiar los bancos de frases de `lines/` desde la web. Con `buddy.line` usa los
+  que ya están grabados; las frases nuevas van dentro de `main.be`, con `buddy.say`.
 - Cambiar el carácter base del cerebro, que está en el firmware. Sí puede
   describir el personaje dentro de cada `buddy.ask`.
 
@@ -254,6 +257,19 @@ En `moods`, dentro de `pack.json`:
 | `floor` | 0 a 1: el brillo mínimo |
 | `dir` | `cw` o `ccw`, solo para `spin` |
 | `colors` | hasta 8 colores. Sin ellos, usa el color de la cara |
+
+### Frases
+
+Cada cara tiene su archivo en `lines/`, con una frase por línea. El nombre va sin
+acentos ni ñ: las de `huraño` están en `lines/hurano.txt`. Una frase de más de 120
+bytes se salta.
+
+Con `"use_markov": true` en la entrada de la cara, el buddy también inventa frases
+juntando pedazos de las suyas. Con pocas frases no inventa nada: hacen falta
+decenas que compartan palabras. Todos los ajustes están en el
+[formato de los packs](../docs/pack-format.md#markov-como-segunda-fuente-de-frases).
+
+### Si algo está mal escrito
 
 Si el archivo tiene un error de JSON, el buddy no se rompe: usa las caras o las
 animaciones de fábrica en lugar de las tuyas.
