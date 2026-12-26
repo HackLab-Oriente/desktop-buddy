@@ -63,7 +63,7 @@ int main() {
   std::vector<std::string> many = {"neutral"};
   while (many.size() < 64) many.push_back(std::string(48, '"'));
   const size_t bare = buddy::build_request("m", "", {}, "").size();
-  check(buddy::fit_faces(many) == 64 - many.size() && many.size() == 6 &&
+  check(buddy::fit_faces(many) == 64 - many.size() && many.size() == 3 &&
             many[0] == "neutral", "too many faces: the first ones stay");
   check(buddy::build_request("m", "", many, "").size() <=
             bare + buddy::kMaxFacesBytes + strlen(R"(,"enum":[])"), "the body is bounded");

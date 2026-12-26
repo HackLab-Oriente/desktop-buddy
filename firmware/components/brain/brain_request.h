@@ -9,8 +9,9 @@
 namespace buddy {
 
 // The names travel with every question, in the same internal RAM the pack's
-// character is capped for. 64 faces of 48 bytes would be five times that cap.
-constexpr size_t kMaxFacesBytes = 512;
+// character is capped for. 64 faces of 48 bytes would be three times that cap,
+// and 512 of them beside a full character left an S3 with 1.4 KB.
+constexpr size_t kMaxFacesBytes = 256;
 
 // Leaves the first names that fit, as they are written in the request. Returns
 // how many it took out.

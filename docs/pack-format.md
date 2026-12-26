@@ -145,7 +145,7 @@ Lo único que el firmware exige de una tabla de expresiones es que **exista
 `neutral`**. Ese es todo el contrato.
 
 El cerebro elige entre todas las expresiones de la tabla y solo ve su nombre, así
-que conviene uno que diga cuándo usarla. Entre todos los nombres caben unos 500
+que conviene uno que diga cuándo usarla. Entre todos los nombres caben unos 250
 bytes; las que no quepan siguen sirviendo desde los reflejos. Los nombres van en
 UTF-8 y sin repetir: si dos son iguales, vale el primero.
 

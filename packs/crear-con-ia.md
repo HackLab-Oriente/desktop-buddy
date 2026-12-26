@@ -129,7 +129,7 @@ temperatura o presencia. Un pack no puede hacer nada «cada cinco minutos» ni
   `touch.down`. La respuesta tarda unos segundos.
 - El cerebro elige entre todas las caras de `faces/expressions.json`, también las
   que inventes. Solo ve el nombre: ponle uno que diga cuándo usarla. Entre todos
-  los nombres caben unos 500 bytes.
+  los nombres caben unos 250 bytes.
 - `brain.system_prompt` puede tener hasta 1024 bytes, en UTF-8. Va con cada
   pregunta: cuanto más largo, más cuesta cada respuesta.
 - `main.be` puede pesar hasta 32 KB, contando los bloques si se hizo con ellos,
