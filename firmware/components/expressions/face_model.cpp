@@ -5,11 +5,10 @@
 #include <utility>
 
 namespace buddy {
-namespace {
 
 // The fallback set. A board with no pack — or with a pack that fails to
 // parse — still has a face. See set_emotions() for why "neutral" is required.
-const std::vector<Emotion>& builtins() {
+const std::vector<Emotion>& builtin_emotions() {
   static const std::vector<Emotion> v = {
       //name          eye {w,h,open,lift,brow}   blink  r    g    b     mood
       {"neutral",    {26, 30, 100,  0,  0},      3800,   0, 190, 255, "calm"},
@@ -24,9 +23,11 @@ const std::vector<Emotion>& builtins() {
   return v;
 }
 
+namespace {
+
 std::mutex s_mu;
 Emotions& table() {
-  static Emotions t = std::make_shared<const std::vector<Emotion>>(builtins());
+  static Emotions t = std::make_shared<const std::vector<Emotion>>(builtin_emotions());
   return t;
 }
 

@@ -8,12 +8,14 @@ const TIMEOUT_MS = 20000;
 // also covers the body, so it returns the text and not the response.
 export async function request(path, options) {
   const abort = new AbortController();
-  const timer = setTimeout(() => abort.abort(), TIMEOUT_MS);
+  const timer = setTimeout(() => abort.abort(), (options && options.timeout) || TIMEOUT_MS);
   try {
     const res = await fetch(path, { ...options, signal: abort.signal });
-    const text = await res.text();
+    // `bytes` for what is not text, unless it says what went wrong.
+    const bytes = options && options.binary && res.ok ? new Uint8Array(await res.arrayBuffer()) : null;
+    const text = bytes ? '' : await res.text();
     setLink(true);
-    return { ok: res.ok, status: res.status, text };
+    return { ok: res.ok, status: res.status, text, bytes };
   } catch (err) {
     setLink(false);
     throw err;
@@ -22,7 +24,8 @@ export async function request(path, options) {
   }
 }
 
-const post = (path, body) => request(path, {
+const post = (path, body, timeout) => request(path, {
+  timeout,
   method: 'POST',
   // Neither a form nor always JSON: a type that forces a CORS preflight, see
   // content_type_ok().
@@ -32,9 +35,9 @@ const post = (path, body) => request(path, {
 
 // Every change goes through here. When the buddy asks who it is, so does this
 // page, and then it sends the same again. Still 401 if the owner gave up.
-export async function change(path, body) {
+export async function change(path, body, timeout) {
   for (;;) {
-    const res = await post(path, body);
+    const res = await post(path, body, timeout);
     if (res.status !== 401 || !await unlock(res.text, post)) return res;
   }
 }

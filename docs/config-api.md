@@ -56,15 +56,20 @@ porque son del pack, no de este buddy: ver el límite, abajo.
 |---|---|
 | `GET /pack` | el pack activo: `id`, `manifest` (`pack.json`) y `expressions` (el mapa de expresiones), los dos como texto, y `lines`, con las frases de cada expresión. `?id=zero` da el que vino con el firmware |
 | `POST /pack` | un cambio: `{"system_prompt": "…"}`, o `{"expression": "happy", "lines": "Una.\nDos.", "use_markov": true}`, donde `lines` y `use_markov` pueden ir por separado. Las frases reemplazan a las que había. `face` y `lights` cambian la cara entera y le dan luces propias, con [los campos del pack](pack-format.md#los-campos-de-una-cara). Un nombre que no existe crea la cara. `{"expression": "x", "remove": true}` la borra |
+| `GET /packs` | los packs guardados: `{"active": "zero", "packs": [{"id": "zero", "name": "Desktop Buddy"}]}` |
+| `POST /packs` | una orden: `{"use": id}` lo activa, `{"copy": id, "name": "Mi gato"}` crea otro igual sin activarlo, `{"rename": id, "name": "…"}` cambia solo el nombre visible y `{"remove": id}` lo borra |
+| `GET /packs/file?id=…` | el pack entero en un solo cuerpo: por cada archivo, su ruta, un salto de línea, su tamaño, otro salto y sus bytes. Es el formato de [pack_image.py](../firmware/components/pack/pack_image.py). El `.zip` lo hace y lo abre la página |
+| `POST /packs/file` | sube un pack en ese formato, hasta 256 KB y 80 archivos. Queda en la lista **sin activar**: sus reflejos son código y no corren hasta que alguien lo elige, o hasta que lo pide un reflejo del pack activo con `buddy.pack_load()` |
 | `POST /pack/try` | `{"expression": "happy", "text": "Hola."}` enseña esa cara con esa frase. Con `face` y `lights` la enseña como quedaría, hasta que cambie de cara o se guarde algo. `text` es opcional. No guarda nada |
 
-Los dos `POST` piden `content-type: application/json` y responden 401 como
-`/config`. Además:
+Todos los `POST` piden `content-type: application/json`, también el que sube un
+pack, y responden 401 como `/config`. Además:
 
 | respuesta | qué significa |
 |---|---|
-| 200 `saved` o `shown` | guardado y ya en uso, o mostrado |
-| 422 y un nombre | qué está mal: `system_prompt`, `expression` (no existe, o es `neutral` y no se puede borrar), `expression.name` (el nombre no sirve), `expression.many` (ya hay 64), `lights` (ya hay 64), `lines` (no es texto), `lines.long` (una frase pasa de 120 bytes), `lines.size` (más de 64 KB en una expresión), `lines.total` (no caben todas en memoria), `lines.neutral` (no puede quedar vacía), `text` o `json`. No cambió nada |
+| 200 y un id, o `shown` | guardado, también con `POST /reflex`, y el id del pack en que quedó; o mostrado |
+| 409 `pack` | `POST /pack` y `POST /reflex` aceptan `?pack=id`, el pack que la página está editando. Si el buddy ya usa otro, no cambia nada |
+| 422 y un nombre | qué está mal: `system_prompt`, `expression` (no existe, o es `neutral` y no se puede borrar), `expression.name` (el nombre no sirve), `expression.many` (ya hay 64), `lights` (ya hay 64), `lines` (no es texto), `lines.long` (una frase pasa de 120 bytes), `lines.size` (más de 64 KB en una expresión), `lines.total` (no caben todas en memoria), `lines.neutral` (no puede quedar vacía), `text` o `json`. De los packs: `pack` (no existe), `name`, `pack.many` (ya hay 32), `pack.full` (no queda espacio), `pack.newer` (pide un `api_level` que este firmware no tiene), `pack.active` (en uso, no se borra), `pack.zero` (el original no se toca), `pack.broken` (un archivo mal escrito), `pack.reflexes` y en la línea siguiente el error de Berry, `file`, `file.size` o `file.names`. No cambió nada |
 | 503 `busy` | el buddy no llegó a atenderlo. No cambió nada |
 | 500 `not saved` | falló la memoria, o un archivo del pack pasaría de 64 KB. Puede haber quedado creada la copia de `zero` |
 
@@ -189,7 +194,7 @@ Qué necesita reinicio y qué no, para que la UI pueda decirlo con honestidad:
 | sección | efecto |
 |---|---|
 | `brain`, `voice` | en caliente: el cerebro lee la configuración en cada pregunta, sin depender del evento, que se puede perder con la cola llena |
-| `pack.active` | hoy lo cambia solo el firmware, al copiar `zero`: el contenido es el mismo y no hay nada que recargar. Elegir otro pack está pendiente: con un reinicio, o en caliente si se carga en una VM Berry nueva y cambia solo si carga. Así lo hace `POST /reflex` con `reflexes_replace()`, pero cambiar de pack necesita su propia llamada: `system.reload` no recarga nada |
+| `pack.active` | en caliente, con `POST /packs` o con `buddy.pack_load()`. El pack nuevo se lee entero y sus reflejos corren en otra VM antes de soltar el anterior: si algo falla, sigue el que estaba. No se cambia por `POST /config` |
 | `wifi` | reinicia. Si la red nueva no conecta en 30 s, el portal se abre |
 | `auth` | en caliente. Todos los navegadores tienen que volver a entrar, también el que hizo el cambio |
 | `device.name` | en caliente: cambia `http://<nombre>.local/`. El SSID del portal no lo usa, porque un nombre largo agranda el QR |
@@ -380,7 +385,7 @@ firmware solo pone el valor de fábrica:
 
 Las lecturas no piden nada en ningún modo; el selector cubre las escrituras.
 `GET /config` no devuelve secretos, así que no hay nada que proteger ahí. `GET
-/pack` y `GET /reflex` sí llevan texto del dueño: la página avisa de no poner
+/pack`, `GET /packs/file` y `GET /reflex` sí llevan texto del dueño: la página avisa de no poner
 datos privados en el carácter.
 
 **De fábrica, con autenticación. El desarrollo la apaga en su `sdkconfig`.** El
@@ -394,8 +399,8 @@ manda sobre eso.
 
 ### Cómo se entra
 
-`POST /reflex`, `POST /config`, `POST /pack` y `POST /pack/try` contestan 401 con `pin` o `password` a un
-navegador que no ha entrado. Las páginas lo preguntan ahí mismo y repiten el
+`POST /reflex`, `POST /config`, `POST /pack`, `POST /pack/try`, `POST /packs` y
+`POST /packs/file` contestan 401 con `pin` o `password` a un navegador que no ha entrado. Las páginas lo preguntan ahí mismo y repiten el
 envío. `/pin` y `/login` también piden `content-type: application/json`:
 
 | ruta | qué hace | respuestas |

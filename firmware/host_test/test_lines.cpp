@@ -281,7 +281,7 @@ static int test_pack_load(const std::string& zero) {
   // Sentences alone are a pack: they go with the built-in expressions.
   fs::remove_all(dir);
   put("lines/neutral.txt", "Aqui.\n");
-  CHECK(pack_load(dir.c_str()));
+  CHECK(pack_read_from(dir.c_str()));
   CHECK(say("neutral") == "Aqui.");
 
   // A manifest nested past the limit is not parsed for the map's path either:
@@ -290,28 +290,28 @@ static int test_pack_load(const std::string& zero) {
   put("lines/rara.txt", "Rara.\n");
   put("pack.json", R"({"expressions":{"map":"otra.json"},"x":)" + std::string(30, '[') +
                        std::string(30, ']') + "}");
-  CHECK(pack_load(dir.c_str()));
+  CHECK(pack_read_from(dir.c_str()));
   CHECK(!lines_has("rara"));
   put("pack.json", R"({"expressions":{"map":"otra.json"}})");
-  CHECK(pack_load(dir.c_str()));
+  CHECK(pack_read_from(dir.c_str()));
   CHECK(say("rara") == "Rara.");
 
   // A file refused for a NUL is not used up to the NUL.
   put("lines/neutral.txt", "Aqui.\nAlla.\n");
   put("pack.json", R"({"markov":{"use_markov":true,"no_repeat_last":1}})" + std::string(1, '\0') + "x");
   put("faces/expressions.json", R"({"neutral":{"use_markov":true}})" + std::string(1, '\0') + "x");
-  CHECK(pack_load(dir.c_str()));
-  CHECK(lines_stats().chains == 0 && lines_stats().lines == 3);   // and "Rara."
+  CHECK(pack_read_from(dir.c_str()));
+  CHECK(lines_stats().chains == 0 && lines_stats().lines == 2);   // not "Rara." either: no map says it
   put("faces/expressions.json", R"({"neutral":{"use_markov":true}})");
-  CHECK(pack_load(dir.c_str()));
+  CHECK(pack_read_from(dir.c_str()));
   CHECK(lines_stats().chains == 1);
 
   // Without PSRAM the sentences must not take the RAM the face needs.
   put("lines/neutral.txt", std::string(20000, 'a') + "\n");
   stub_psram = 0;
-  CHECK(pack_load(dir.c_str()) && say("neutral") != "<mute>");
+  CHECK(pack_read_from(dir.c_str()) && say("neutral") == "<mute>");   // nor those of another pack
   put("lines/neutral.txt", "Aqui.\n");
-  CHECK(pack_load(dir.c_str()));
+  CHECK(pack_read_from(dir.c_str()));
   CHECK(lines_stats().chains == 0 && say("neutral") == "Aqui.");
   stub_psram = 8 << 20;
   put("pack.json", R"({"expressions":{"map":"otra.json"}})");
@@ -319,17 +319,17 @@ static int test_pack_load(const std::string& zero) {
   // The character comes with the pack, and leaves with it.
   CHECK(pack_system_prompt().empty());
   put("pack.json", R"({"expressions":{"map":"otra.json"},"brain":{"system_prompt":"Eres un gato."}})");
-  CHECK(pack_load(dir.c_str()) && pack_system_prompt() == "Eres un gato.");
+  CHECK(pack_read_from(dir.c_str()) && pack_system_prompt() == "Eres un gato.");
   put("pack.json", R"({"expressions":{"map":"otra.json"},"brain":{"system_prompt":7}})");
-  CHECK(pack_load(dir.c_str()) && pack_system_prompt().empty());
+  CHECK(pack_read_from(dir.c_str()) && pack_system_prompt().empty());
   put("pack.json", R"({"expressions":{"map":"no.json"},"brain":{"system_prompt":"Eres un perro."}})");
-  CHECK(pack_load(dir.c_str()) && pack_system_prompt() == "Eres un perro.");
+  CHECK(pack_read_from(dir.c_str()) && pack_system_prompt() == "Eres un perro.");
 
   // A pack refused for its face brings no sentences, and no character.
   put("pack.json", R"({"expressions":{"map":"otra.json"},"brain":{"system_prompt":"Eres un gato."}})");
   put("otra.json", "{");
   put("lines/neutral.txt", "Otra.\n");
-  CHECK(!pack_load(dir.c_str()));
+  CHECK(!pack_read_from(dir.c_str()));
   CHECK(say("neutral") == "Aqui.");
   CHECK(pack_system_prompt() == "Eres un perro.");
   fs::remove_all(dir);
@@ -349,7 +349,7 @@ static int test_pack_load(const std::string& zero) {
   for (const std::string& what : p.problems) std::printf("packs/zero: %s\n", what.c_str());
   CHECK(p.problems.empty());
   CHECK(p.banks.size() == names.size());
-  CHECK(pack_load(zero.c_str()));
+  CHECK(pack_read_from(zero.c_str()));
   for (const std::string& n : names) CHECK(lines_has(n.c_str()));
   CHECK(pack_system_prompt().find("Desktop Buddy") != std::string::npos);
   const LineStats s = lines_stats();

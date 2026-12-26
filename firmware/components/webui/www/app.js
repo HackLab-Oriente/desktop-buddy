@@ -1,4 +1,4 @@
-import { change, loadConfig, request } from './buddy.js';
+import { change, config, loadConfig, request } from './buddy.js';
 import { paint } from './berry.js';
 import { join, split } from './program.js';
 import './terminal.js';
@@ -20,6 +20,7 @@ const startPanel = document.getElementById('start');
 // What the buddy has, or null while that is unknown. Nothing can be saved
 // until it is known: the empty box of a failed load would erase the reflexes.
 let onBuddy = null;
+let pack = '';   // whose reflexes these are
 // A save whose answer never came may still have been written.
 let unconfirmed = false;
 let busy = false;
@@ -109,6 +110,9 @@ async function load() {
   render();
   show('', 'Leyendo los reflejos…');
   try {
+    // First: if the buddy changes its pack in between, saving is refused.
+    await loadConfig();
+    pack = config.pack.active;
     const res = await request('/reflex', { cache: 'no-store' });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     script.value = res.text;   // the box normalises line endings, so read it back
@@ -160,13 +164,17 @@ async function upload() {
   render();
   show('', 'Probando el código…');
   try {
-    const res = await change('/reflex', body);
+    const res = await change('/reflex?pack=' + pack, body);
     if (res.ok) {
       onBuddy = text;
       savedProgram = saving;
       if (!saving && !isFromBlocks()) program = null;
       unconfirmed = false;
       show('', 'Guardado. El buddy ya usa estos reflejos.' + (dirty() ? ' Lo que escribiste después está sin guardar.' : ''));
+      // The first change to the pack that came with the buddy makes a copy.
+      pack = res.text;
+    } else if (res.status === 409) {
+      show('error', 'No se guardó: el buddy ya usa otro pack. Copia tu código y vuelve a cargar la página para ver los reflejos de ese pack.');
     } else if (res.status === 422) {
       showScriptError(res.text);
     } else if (res.status === 401) {
@@ -377,5 +385,4 @@ window.addEventListener('beforeunload', (ev) => {
   ev.returnValue = '';   // older Chrome ignores preventDefault() alone
 });
 
-loadConfig().catch(console.error);   // only for the frame: load() says what is wrong
 load();

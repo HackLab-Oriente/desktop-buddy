@@ -2,6 +2,7 @@
 // what an edit may say (anyone on the network can send one), and that zero is
 // never the one written to. The image of zero is the one the firmware carries.
 #include "bus.h"
+#include "esp_littlefs.h"
 #include "face_model.h"
 #include "lines.h"
 #include "mood_model.h"
@@ -478,9 +479,192 @@ static int test_change() {
   return 0;
 }
 
+static PackChange order(const std::string& body) { return pack_order(body); }
+static std::string refused(const PackChange& r) { return r.status == Status::kWrong ? r.field : "<done>"; }
+
+static std::string image(const std::vector<std::pair<std::string, std::string>>& files) {
+  std::string out;
+  for (const auto& [name, text] : files) out += name + "\n" + std::to_string(text.size()) + "\n" + text;
+  return out;
+}
+static PackChange install(const std::string& sent) {
+  const std::vector<char> exact(sent.begin(), sent.end());
+  return pack_install(exact.data(), exact.size());
+}
+
+static std::vector<std::string> published;
+static bool script_ok = true;
+static bool swap_script(const std::string& main_script, const std::function<bool()>& accept, std::string* error) {
+  if (!script_ok) { *error = "string:1: " + main_script; return false; }
+  return accept();
+}
+
+static int test_packs() {
+  blank_flash();
+  boot();
+  bus().pump();
+  bus().subscribe("*", [](const Event& ev) { published.push_back(ev.name + "=" + ev.payload); });
+  pack_reflexes(swap_script);
+
+  using packparse::id_from;
+  CHECK(id_from("Mi gata Ñoña") == "mi-gata-nona" && id_from("../..") == "pack" && id_from("  A  b!") == "a-b");
+  CHECK(id_from("猫") == "pack" && id_from(std::string(40, 'x')).size() == 24 && id_from("e\xCC\x81l.new") == "el-new");
+
+  for (const char* bad : {"", "7", "{}", "[]", R"({"use":7})", R"({"use":"a","remove":"b"})", R"({"use":"zero","name":"x"})",
+                          R"({"copy":"zero"})", R"({"name":"x"})", R"({"use":"zero","x":1})", R"({"use":"zero\u0000"})",
+                          R"({"use":"zero","use":"zero"})"})
+    CHECK(refused(order(bad)) == "json");
+  for (const char* bad : {"", " a", "a\\nb", "\xC3", "1234567890123456789012345678901234567890123456789"})
+    CHECK(refused(order(std::string(R"({"copy":"zero","name":")") + bad + "\"}")) == "name");
+  for (const char* id : {"no-esta", "../packs/zero", ".new", "", "zero/", "."})
+    for (const char* what : {"use", "remove"})
+      CHECK(refused(order(std::string("{\"") + what + "\":\"" + id + "\"}")) == "pack");
+
+  // A copy is not in use, and zero stays as it came.
+  PackChange r = order(R"({"copy":"zero","name":"Mi gata"})");
+  CHECK(r.status == Status::kSaved && r.detail == "mi-gata" && pack_active() == "zero");
+  CHECK(order(R"({"copy":"zero","name":"Mi Gata"})").detail == "mi-gata-2");
+  CHECK(refused(order(R"({"rename":"zero","name":"x"})")) == "pack.zero" && refused(order(R"({"remove":"zero"})")) == "pack.zero");
+  CHECK(order(R"({"rename":"mi-gata-2","name":"Otra \"ñ\""})").status == Status::kSaved);
+  cJSON* list = cJSON_Parse(pack_list().c_str());
+  CHECK(cJSON_GetArraySize(cJSON_GetObjectItem(list, "packs")) == 3);
+  CHECK(std::string(cJSON_GetObjectItem(cJSON_GetArrayItem(cJSON_GetObjectItem(list, "packs"), 1), "name")->valuestring) ==
+        "Otra \"ñ\"");
+  cJSON_Delete(list);
+
+  // Another pack, all of it at once, and nothing of the one before stays: this one
+  // has a single face, and no sentences, lights or character.
+  const std::string bare = R"({"neutral":{"color":"#ff0000"}})";
+  r = install(image({{"pack.json", R"({"name":"Pelado","id":"zero"})"}, {"faces/expressions.json", bare},
+                     {"reflexes/main.be", ""}}));
+  CHECK(r.status == Status::kSaved && r.detail == "pelado" && pack_active() == "zero" && lines_has("happy"));
+  bus().pump();
+  published.clear();
+  CHECK(order(R"({"use":"pelado"})").status == Status::kSaved && saved == "pelado");
+  CHECK(emotions()->size() == 1 && !lines_has("happy") && say("happy") == "<mute>" && pack_system_prompt().empty());
+  CHECK(moods()->size() == builtin_moods().size());
+  bus().pump();
+  CHECK((published == std::vector<std::string>{"face.emotion=neutral", "pack.changed=pelado"}));
+  published.clear();
+  CHECK(order(R"({"use":"pelado"})").status == Status::kSaved);   // it is already
+  bus().pump();
+  CHECK(published.empty());
+  CHECK(refused(order(R"({"remove":"pelado"})")) == "pack.active");
+
+  // Whatever fails leaves the one there was, whole, and says nothing on the bus.
+  put(flash + "/packs/mi-gata/faces/expressions.json", "{");
+  CHECK(refused(order(R"({"use":"mi-gata"})")) == "pack.broken");
+  script_ok = false;
+  r = order(R"({"use":"zero"})");
+  CHECK(refused(r) == "pack.reflexes" && r.detail == "string:1: " + flash + "/packs/zero/reflexes/main.be");
+  script_ok = true;
+  can_save = false;
+  CHECK(order(R"({"use":"zero"})").status == Status::kFailed);
+  can_save = true;
+  bus().pump();
+  CHECK(published.empty() && pack_active() == "pelado" && saved == "pelado" && emotions()->size() == 1);
+
+  // One that brings nothing at all has the face the firmware is born with.
+  CHECK(install(image({{"pack.json", "{}"}})).detail == "pack");
+  CHECK(order(R"({"use":"pack"})").status == Status::kSaved && emotions()->size() == builtin_emotions().size());
+  CHECK(order(R"({"use":"zero"})").status == Status::kSaved && say("happy") != "<mute>" && !pack_system_prompt().empty());
+  CHECK(order(R"({"remove":"mi-gata-2"})").status == Status::kSaved && !fs::exists(flash + "/packs/mi-gata-2"));
+
+  // Out and in again is the same pack, under another name.
+  const std::string out = pack_file("zero");
+  CHECK(!out.empty() && pack_file("no-esta").empty() && pack_file("../packs/zero").empty());
+  r = install(out);
+  CHECK(r.status == Status::kSaved && r.detail == "desktop-buddy");
+  CHECK(install(out).detail == "desktop-buddy-2");
+  CHECK(slurp(flash + "/packs/desktop-buddy-2/pack.json").find("\"Desktop Buddy 2\"") != std::string::npos);
+  CHECK(slurp(flash + "/packs/desktop-buddy/lines/happy.txt") == slurp(flash + "/packs/zero/lines/happy.txt"));
+  CHECK(slurp(flash + "/packs/desktop-buddy/reflexes/main.be") == slurp(flash + "/packs/zero/reflexes/main.be"));
+
+  // What somebody on the network can send instead of a pack.
+  const auto files = [] { return std::distance(fs::recursive_directory_iterator(flash), {}); };
+  const auto before = files();
+  const std::pair<std::string, std::string> manifest = {"pack.json", "{}"};
+  for (const std::string& path :
+       {std::string("../x"), std::string("/x"), std::string("a/../../x"), std::string("a//b"), std::string("a/"),
+        std::string(""), std::string("."), std::string(".new"), std::string("a.new"), std::string("a.new/b"),
+        std::string("a/b/c/d/e"), std::string("pack.json"), std::string("ñ"), std::string("a\0b", 3), std::string("a\\b"),
+        std::string(97, 'a'), std::string("pack.json/x"), std::string("a\tb")})
+    CHECK(refused(install(image({manifest, {path, "x"}}))) == "file.names");
+  std::vector<std::pair<std::string, std::string>> many = {manifest};
+  for (int i = 0; i < 80; i++) many.push_back({"f" + std::to_string(i), ""});
+  CHECK(refused(install(image(many))) == "file");
+  CHECK(refused(install("PK\x03\x04")) == "file" && refused(install("")) == "file");
+  CHECK(refused(install("pack.json\n4000000000\n{}")) == "file" && refused(install("pack.json\n-1\n{}")) == "file");
+  for (const std::string& bad : {std::string(""), std::string("[]"), std::string("{"), std::string("{}\0{}", 5),
+                                 std::string(60000, '['), "{\"a\":" + std::string(5000, '[') + "}",
+                                 "{\"x\":\"" + std::string(65 * 1024, 'x') + "\"}", std::string(R"({"moods":7})")})
+    CHECK(refused(install(image({{"pack.json", bad}}))) == "pack.broken");
+  CHECK(refused(install(image({{"a", "{}"}}))) == "pack.broken");
+  CHECK(refused(install(image({manifest, {"faces/expressions.json", "{\"happy\":{}}"}}))) == "pack.broken");
+  CHECK(files() == before);
+  CHECK(install(image({{"pack.json", R"({"name":"../../x\n"})"}})).detail == "pack-2");
+
+  // Three bytes for each entry here, thirty in memory: it restarted the board.
+  std::string empties;
+  while (empties.size() < 256 * 1024 - 3) empties += "\n0\n";
+  CHECK(refused(install(empties)) == "file");
+  CHECK(refused(install(image({{"pack.json", R"({"api_level":99})"}}))) == "pack.newer");
+  stub_flash_used = (4u << 20) - 300 * 1024;
+  CHECK(refused(install(out)) == "pack.full" && refused(order(R"({"copy":"zero","name":"p"})")) == "pack.full");
+  stub_flash_used = 0;
+  CHECK(files() == before + 2);   // pack-2 and its pack.json
+
+  // Names that differ in an accent share a file: 24 MB of answer out of 66 KB.
+  std::string faces = "{\"neutral\":{}";
+  for (int i = 0; i < 63; i++) faces += std::string(",\"a\xCC") + static_cast<char>(0x80 + i) + "\":{}";
+  r = install(image({{"pack.json", R"({"name":"Eco"})"}, {"faces/expressions.json", faces + "}"},
+                     {"lines/a.txt", std::string(64 * 1024, '\1')}}));
+  CHECK(r.detail == "eco" && pack_export("eco").size() < 1024 * 1024);
+  CHECK(order(R"({"remove":"eco"})").status == Status::kSaved);
+
+  // The same pack after a restart, whatever little it brings.
+  CHECK(install(image({{"pack.json", R"({"name":"Solo reflejos"})"}, {"reflexes/main.be", "x = 1"}})).detail == "solo-reflejos");
+  CHECK(order(R"({"use":"solo-reflejos"})").status == Status::kSaved);
+  boot();
+  CHECK(pack_active() == "solo-reflejos" && emotions()->size() == builtin_emotions().size());
+
+  // One that is gone does not leave its place, in use, to the next with that name.
+  put(flash + "/packs/solo-reflejos/pack.json", R"({"moods":7})");
+  boot();
+  CHECK(pack_active() == "zero" && saved == "zero");
+  CHECK(order(R"({"remove":"solo-reflejos"})").status == Status::kSaved);
+  saved = "solo-reflejos";
+  boot();
+  CHECK(pack_active() == "zero" && saved == "zero");
+
+  // The last sentence of a pack goes too.
+  CHECK(install(image({{"pack.json", R"({"name":"Una"})"}, {"faces/expressions.json", R"({"neutral":{},"happy":{}})"},
+                       {"lines/happy.txt", "Vieja."}})).detail == "una");
+  CHECK(order(R"({"use":"una"})").status == Status::kSaved && say("happy") == "Vieja.");
+  CHECK(change(R"({"expression":"happy","lines":""})").status == Status::kSaved && say("happy") == "<mute>");
+  CHECK(order(R"({"use":"zero"})").status == Status::kSaved && order(R"({"remove":"una"})").status == Status::kSaved);
+  bus().pump();
+
+  // What a power cut left half written is not a pack, and goes at boot.
+  put(flash + "/packs/a.new/pack.json", "{}");
+  put(flash + "/packs/.gone.new/pack.json", "{}");
+  CHECK(refused(order(R"({"use":"a.new"})")) == "pack" && pack_list().find("new") == std::string::npos);
+  boot();
+  CHECK(!fs::exists(flash + "/packs/a.new") && !fs::exists(flash + "/packs/.gone.new"));
+
+  int n = 0;
+  while (order(R"({"copy":"pack","name":"p"})").status == Status::kSaved && n < 40) n++;
+  CHECK(refused(order(R"({"copy":"pack","name":"p"})")) == "pack.many" && refused(install(out)) == "pack.many");
+  list = cJSON_Parse(pack_list().c_str());
+  CHECK(cJSON_GetArraySize(cJSON_GetObjectItem(list, "packs")) == 32);
+  cJSON_Delete(list);
+  pack_reflexes(nullptr);
+  return 0;
+}
+
 int main() {
   if (test_image() || test_edit() || test_first_boot() || test_old_layout() || test_change() || test_faces() ||
-      test_hand_made()) return 1;
+      test_hand_made() || test_packs()) return 1;
   std::printf("pack changes: %d checks OK\n", checks);
   return 0;
 }

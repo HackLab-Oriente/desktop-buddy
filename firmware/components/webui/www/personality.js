@@ -4,6 +4,7 @@
 import { FACES, LIGHTS } from './blockdefs.js';
 import { change, config, el, loadConfig, request } from './buddy.js';
 import { animate, BUILT_IN, drawFace, readFace, readLights, writeFace } from './face.js';
+import { fromImage, fromZip, NotAPack, toImage, toZip, whatIsIn } from './packfile.js';
 import './terminal.js';
 
 const MAX_PROMPT = 1024;
@@ -13,6 +14,7 @@ const MAX_NAMES = 256;   // what Claude gets to choose from, brain_request.h
 const MAX_COLORS = 8;
 
 const NEW = {};
+const PACKS = {};
 const $ = (id) => document.getElementById(id);
 const prompt = $('prompt');
 const lines = $('lines');
@@ -22,7 +24,8 @@ const message = $('message');
 let saved = null;      // { id, prompt, moods, faces: Map(name -> { look, lights, lines, mix }) }
 let original = null;   // the same, of the one that came with the firmware
 let now = null;        // the same, as it is on the page
-let openName = null;   // the open face, null for the character or NEW
+let openName = null;   // the open face, null for the character, or PACKS or NEW
+let packs = [];        // [{ id, name }], since the last time they were asked for
 let tab = 'lines';
 let busy = false;
 
@@ -43,14 +46,14 @@ const ownMood = (name) => 'face:' + name;
 
 function readPack(json) {
   const sent = JSON.parse(json);
-  const manifest = JSON.parse(sent.manifest);
-  let map = {};
-  try { map = JSON.parse(sent.expressions); } catch (err) { console.error(err); }   // it keeps its built-in faces
+  // Of a pack that somebody wrote badly the buddy uses what it can. So does this, or
+  // there would be no page to choose another one from.
+  const read = (text) => { try { return JSON.parse(text) || {}; } catch (err) { console.error(err); return {}; } };
+  const manifest = read(sent.manifest);
+  const map = read(sent.expressions);
   const moods = manifest.moods || BUILT_IN;
   const faces = new Map();
   for (const [name, text] of Object.entries(sent.lines)) {
-    // The buddy lists the faces of the active pack, also for another one.
-    if (!map[name] && Object.keys(map).length) continue;
     const look = readFace(map[name]);
     faces.set(name, {
       look,
@@ -59,7 +62,9 @@ function readPack(json) {
       mix: (map[name] || {}).use_markov === true,
     });
   }
-  return { id: sent.id, prompt: (manifest.brain || {}).system_prompt || '', moods, faces };
+  // The buddy passes over what is not text, and so does this.
+  const { system_prompt: said } = manifest.brain || {};
+  return { id: sent.id, prompt: typeof said === 'string' ? said : '', moods, faces };
 }
 
 const copyFace = (face) => structuredClone(face);
@@ -90,10 +95,11 @@ function buildList() {
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svg.setAttribute('viewBox', '0 0 40 40');
     svg.setAttribute('aria-hidden', 'true');
-    svg.innerHTML = `<path d="${d}" stroke="currentColor" stroke-width="2.5"/>`;
+    svg.innerHTML = `<path d="${d}" fill="none" stroke="currentColor" stroke-width="2.5"/>`;
     return svg;
   };
   $('faces').replaceChildren(
+    item(PACKS, 'Packs', lines3('M20 8L31 14V26L20 32L9 26V14ZM9 14L20 20L31 14M20 20V32')),
     item(null, 'Carácter', lines3('M9 13H31M9 20H31M9 27H22')),
     ...[...now.faces.keys()].map((name) => item(name, title(name), el('canvas', { width: 80, height: 80, ariaHidden: 'true' }))),
     item(NEW, 'Cara nueva', lines3('M20 10V30M10 20H30')));
@@ -111,7 +117,7 @@ function render() {
     drawFace(button.querySelector('canvas'), face.look, null, { open: 1, x: 0, now: 0 });
   }
   $('save').disabled = $('revert').disabled = busy || !changed;
-  for (const box of document.querySelectorAll('main textarea, main input, main select, #add-file, #remove, #try')) box.disabled = busy;
+  for (const box of document.querySelectorAll('main textarea, main input, main select, #add-file, #remove, #try, #packs button')) box.disabled = busy;
 
   const used = bytes(now.prompt.trim());
   const count = $('prompt-count');
@@ -281,6 +287,7 @@ function open(name) {
   const face = now.faces.get(name);
   $('character').hidden = name !== null;
   $('new').hidden = name !== NEW;
+  $('packs').hidden = name !== PACKS;
   $('face').hidden = !face;
   if (face) {
     $('face-title').textContent = title(name);
@@ -296,6 +303,7 @@ function open(name) {
   }
   render();
   if (name === NEW) $('new-name').focus();
+  if (name === PACKS) listPacks();
 }
 
 function copyOf(pack) {
@@ -325,7 +333,7 @@ async function load() {
   prompt.value = now.prompt;
   buildList();
   show('');
-  open(saved.faces.has(openName) ? openName : null);
+  open(openName === PACKS || saved.faces.has(openName) ? openName : null);
   if (saved.id === 'zero') {
     original = saved;
   } else {
@@ -348,11 +356,26 @@ const WRONG = {
   'expression': 'El buddy no conoce esta cara. Vuelve a cargar la página.',
   'expression.name': 'El buddy no puede usar ese nombre: es muy largo, tiene signos raros o se parece demasiado al de otra cara.',
   'expression.many': 'Ya son 64 caras, y no caben más.',
+  'name': 'Ese nombre no sirve: que tenga entre 1 y 40 letras.',
+  'pack': 'Ese pack ya no está. Vuelve a cargar la página.',
+  'pack.many': 'Ya son 32 packs, y no caben más. Borra uno primero.',
+  'pack.full': 'No queda espacio en la memoria del buddy. Borra un pack que no uses.',
+  'pack.newer': 'Ese pack es para una versión más nueva del buddy. Actualízalo primero.',
+  'pack.active': 'Ese pack está en uso. Usa otro antes de borrarlo.',
+  'pack.zero': 'El pack original no se cambia ni se borra.',
+  'pack.broken': 'Ese pack tiene un archivo mal escrito, y el buddy no lo puede usar.',
+  'file': 'El buddy no entendió ese archivo, o trae más de 80 archivos.',
+  'file.size': 'Ese pack es demasiado grande para el buddy.',
+  'file.names': 'Ese pack trae archivos con nombres que el buddy no puede guardar: usa letras sin tildes, números y guiones.',
   'lights': 'Ya son 64 luces en este pack, y no caben más.',
 };
 
 function failure(res) {
   if (res.status === 401) return 'No se guardó: el buddy no sabe si eres tú.';
+  if (res.status === 409) return 'No se guardó: el buddy ya usa otro pack. Copia lo que quieras conservar y vuelve a cargar la página.';
+  if (res.status === 422 && res.text.startsWith('pack.reflexes\n')) {
+    return 'El buddy sigue como estaba: los reflejos de ese pack tienen un error. ' + res.text.slice(14);
+  }
   if (res.status === 422) return WRONG[res.text] || 'El buddy no entendió el cambio (' + res.text + ').';
   if (res.status === 503) return 'El buddy está ocupado. Espera un momento y vuelve a intentarlo.';
   return 'El buddy no pudo guardarlo en su memoria (error ' + res.status + ').';
@@ -384,11 +407,11 @@ async function save() {
   let problem = null;
   for (const [name, edit, done] of todo) {
     try {
-      const res = await change('/pack', JSON.stringify(edit));
+      const res = await change('/pack?pack=' + saved.id, JSON.stringify(edit));
       if (!res.ok) problem = failure(res);
       else {
         done();
-        saved.id = '';   // from here on it is a copy, and its name is the buddy's business
+        saved.id = res.text;   // the first change to zero makes a copy
       }
     } catch (err) {
       console.error(err);
@@ -465,9 +488,11 @@ async function remove() {
     busy = true;
     render();
     let problem = '';
+    let id = '';
     try {
-      const res = await change('/pack', JSON.stringify({ expression: name, remove: true }));
-      if (!res.ok) problem = failure(res);
+      const res = await change('/pack?pack=' + saved.id, JSON.stringify({ expression: name, remove: true }));
+      if (res.ok) id = res.text;
+      else problem = failure(res);
     } catch (err) {
       console.error(err);
       problem = 'El buddy no confirmó el cambio. Revisa la conexión y vuelve a intentarlo.';
@@ -478,7 +503,7 @@ async function remove() {
       return show(problem, 'error');
     }
     if (saved === original) saved = copyOf(saved);
-    saved.id = '';
+    saved.id = id;
     saved.faces.delete(name);
   }
   now.faces.delete(name);
@@ -519,6 +544,131 @@ async function addFiles(files) {
       (repeated ? ' ' + plural(repeated, 'ya estaba.', 'ya estaban.') : ''));
 }
 
+// ===== the packs =====
+
+const nameOf = (id) => (packs.find((p) => p.id === id) || { name: id }).name;
+
+async function listPacks() {
+  try {
+    const res = await request('/packs', { cache: 'no-store' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    ({ packs } = JSON.parse(res.text));
+  } catch (err) {
+    console.error(err);
+    return show('No se pudo leer la lista de packs. Revisa que el buddy esté encendido y en tu misma red.', 'error');
+  }
+  const action = (text, pack, onclick) =>
+    el('button', { type: 'button', onclick, ariaLabel: text + ' ' + pack.name }, text);
+  $('packs-list').replaceChildren(...packs.map((pack) => {
+    const active = pack.id === saved.id;
+    const row = el('li', { className: active ? 'active' : '' }, el('span', { className: 'name' }, pack.name + ' ',
+      el('small', {}, [pack.id, active && 'en uso', pack.id === 'zero' && 'el original'].filter(Boolean).join(', '))));
+    if (!active) row.append(action('Usar', pack, () => usePack(pack.id)));
+    row.append(action('Descargar', pack, () => download(pack.id)));
+    if (pack.id !== 'zero') row.append(action('Renombrar', pack, () => renamePack(pack)));
+    if (pack.id !== 'zero' && !active) row.append(action('Borrar', pack, () => removePack(pack)));
+    return row;
+  }));
+  const from = $('pack-from').value || 'zero';
+  $('pack-from').replaceChildren(...packs.map((p) => el('option', { value: p.id }, 'Una copia de ' + p.name)));
+  $('pack-from').value = packs.some((p) => p.id === from) ? from : 'zero';
+  render();
+}
+
+// Everything the buddy is asked about packs goes through here, one at a time.
+// Its answer, or null once the owner knows what went wrong.
+async function ask(doing, send) {
+  busy = true;
+  show(doing);
+  render();
+  let problem = '';
+  let res = null;
+  try {
+    res = await send();
+    if (!res.ok) problem = failure(res);
+  } catch (err) {
+    if (!(err instanceof NotAPack)) console.error(err);
+    problem = err instanceof NotAPack ? err.message
+      : 'El buddy no confirmó el cambio. Revisa la conexión y vuelve a intentarlo.';
+  }
+  busy = false;
+  render();
+  if (problem) show(problem, 'error');
+  return problem ? null : res;
+}
+const order = (doing, what) => ask(doing, () => change('/packs', JSON.stringify(what)));
+
+// Another pack takes the place of what is on the page.
+function mayLeave() {
+  if (!dirty()) return true;
+  show('Tienes cambios sin guardar en «' + nameOf(saved.id) + '». Guárdalos o descártalos antes de cambiar de pack.', 'error');
+  return false;
+}
+
+async function usePack(id) {
+  if (!mayLeave() || !await order('Cambiando de pack…', { use: id })) return false;
+  loadConfig().catch(console.error);
+  await load();
+  show('El buddy ya usa «' + nameOf(id) + '».');
+  return true;
+}
+
+async function createPack(ev) {
+  ev.preventDefault();
+  const name = $('pack-name').value.trim().normalize('NFC');
+  const wrong = !name ? 'Ponle un nombre.' : bytes(name) > 40 ? 'Ese nombre es muy largo.'
+    : packs.some((p) => p.name === name) ? 'Ya hay un pack con ese nombre.' : '';
+  $('pack-error').textContent = wrong;
+  if (wrong || busy || !mayLeave()) return;
+  const res = await order('Creando el pack…', { copy: $('pack-from').value, name });
+  if (!res) return;
+  $('pack-name').value = '';
+  packs.push({ id: res.text, name });
+  if (await usePack(res.text)) show('El buddy ya usa «' + name + '». Lo que cambies desde ahora se guarda en ese pack.');
+  else listPacks();
+}
+
+async function renamePack({ id, name }) {
+  const wanted = (window.prompt('Nombre nuevo para «' + name + '»:', name) || '').trim().normalize('NFC');
+  if (!wanted || wanted === name) return;
+  if (!await order('Guardando…', { rename: id, name: wanted })) return;
+  await listPacks();
+  show('Ahora se llama «' + wanted + '».');
+}
+
+async function removePack({ id, name }) {
+  if (!confirm('¿Borrar el pack «' + name + '», con sus caras, frases y reflejos? No se puede deshacer. Si quieres guardarlo, descárgalo antes.')) return;
+  if (!await order('Borrando…', { remove: id })) return;
+  await listPacks();
+  show('Pack borrado.');
+}
+
+async function download(id) {
+  const res = await ask('Leyendo el pack…', () => request('/packs/file?id=' + id, { cache: 'no-store', binary: true }));
+  if (!res) return;
+  const url = URL.createObjectURL(new Blob([toZip(fromImage(res.bytes), id)], { type: 'application/zip' }));
+  const link = el('a', { href: url, download: id + '.zip' });
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  show('Descargado «' + nameOf(id) + '» como ' + id + '.zip.' + (id === saved.id && dirty() ? ' Va sin los cambios que no has guardado.' : ''));
+}
+
+async function uploadPack(file) {
+  if (busy) return;
+  let files;
+  const res = await ask('Subiendo el pack…', async () => {
+    if (file.size > 4 * 1024 * 1024) throw new NotAPack('Ese archivo es demasiado grande para ser un pack.');
+    files = await fromZip(new Uint8Array(await file.arrayBuffer()));
+    return change('/packs/file', toImage(files), 60000);
+  });
+  if (!res) return;
+  if (openName !== PACKS) open(PACKS);
+  await listPacks();
+  const { faces, sentences: said, reflexes } = whatIsIn(files);
+  show('Subido «' + nameOf(res.text) + '». Trae ' + [plural(faces, 'cara', 'caras'), plural(said, 'frase', 'frases'),
+    reflexes ? 'reflejos propios' : 'ningún reflejo'].join(', ').replace(/, ([^,]*)$/, ' y $1') + '. Pulsa «Usar» para ponerlo.');
+}
+
 // What was said about the last change is not about this one.
 function edited() {
   show('');
@@ -557,6 +707,13 @@ $('file').addEventListener('change', async (ev) => {
   await addFiles([...ev.target.files]);
   ev.target.value = '';   // or the same file again would not be a change
 });
+$('pack-new').addEventListener('submit', createPack);
+$('pack-upload').addEventListener('click', () => $('pack-file').click());
+$('pack-file').addEventListener('change', async (ev) => {
+  const [file] = ev.target.files;
+  if (file) await uploadPack(file);
+  ev.target.value = '';
+});
 $('try').addEventListener('click', tryIt);
 $('save').addEventListener('click', save);
 $('retry').addEventListener('click', load);
@@ -565,7 +722,7 @@ $('revert').addEventListener('click', () => {
   now = copyOf(saved);
   prompt.value = now.prompt;
   buildList();
-  open(now.faces.has(openName) ? openName : null);
+  open(openName === PACKS || now.faces.has(openName) ? openName : null);
   show('');
 });
 
@@ -585,6 +742,8 @@ document.addEventListener('drop', (ev) => {
   ev.preventDefault();
   $('face').classList.remove('dropping');
   if (now === null || busy) return;
+  const zip = [...ev.dataTransfer.files].find((f) => /\.zip$/i.test(f.name));
+  if (zip) return uploadPack(zip);
   if (!now.faces.has(openName)) return show('Abre primero la cara que va a decir esas frases.', 'error');
   tab = 'lines';
   addFiles([...ev.dataTransfer.files]);

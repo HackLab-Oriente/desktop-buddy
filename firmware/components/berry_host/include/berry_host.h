@@ -20,6 +20,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 
 #ifndef BUDDY_FLASH   // the host test points it at a temporary directory
@@ -49,6 +50,7 @@ enum class ReloadStatus : uint8_t {
   kNotSaved,  // the filesystem failed; nothing changed
   kBusy,      // the bus task did not get to it in time; nothing changed
   kStuck,     // main.be is blocking the bus; the board restarts without it
+  kOtherPack, // `still` said no; nothing changed
   kNoBerry,   // this firmware was built without Berry
 };
 struct ReloadResult {
@@ -63,7 +65,24 @@ struct ReloadResult {
 // answer, and the bus drops events when a script floods it, which is when
 // replacing the script matters most.
 //
+// `still`, if given, is asked on the bus task right before: whether what is there is
+// still what the caller meant to replace.
+//
 // Blocks for up to about 20 s. One caller at a time, never the bus task.
-ReloadResult reflexes_replace();
+ReloadResult reflexes_replace(const std::function<bool()>& still = nullptr);
+
+// The reflexes of another pack. Runs `main_script` beside the ones there are and,
+// if it loads, asks `accept`: only when that says true do the old ones go. A pack
+// may have none, and then nothing reacts. False: nothing changed, and `error` is
+// Berry's message, or empty if it was `accept` that refused.
+//
+// On the bus task, and never while a script is running.
+bool reflexes_switch(const std::string& main_script, const std::function<bool()>& accept,
+                     std::string* error);
+
+// What buddy.pack_load(id) does. It is called on the bus task once every script
+// handler of that event has finished, because it frees the VM they were running
+// on. Firmware that subscribed later than this hears that event afterwards.
+void reflexes_on_pack_load(void (*use)(const std::string& id));
 
 }  // namespace buddy

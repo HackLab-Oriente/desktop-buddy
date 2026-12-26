@@ -30,7 +30,7 @@ packs, la web los edita, los autores los escriben).
 <pack-id>/
   pack.json                 manifiesto obligatorio (esquema abajo)
   reflexes/
-    main.be                 punto de entrada obligatorio; otros .be se importan desde él
+    main.be                 punto de entrada, opcional: sin él nada reacciona; otros .be se importan desde él
   faces/
     *.anim.json             definiciones de animación
     sprites/                sprite sheets (PNG o RGB565 .bin)
@@ -87,8 +87,7 @@ la copia. Si el pack activo falta o no carga, el buddy arranca con `zero`.
 
 - `id`: kebab-case, igual al nombre del directorio.
 - `api_level`: la versión de la API de scripts del framework a la que apunta
-el pack; el loader rechaza packs del futuro y corre los antiguos en modo
-compatibilidad.
+el pack, hoy `1`. El loader rechaza packs del futuro.
 - `brain.system_prompt`: quién es el buddy y cómo habla, incluido el idioma en
 que responde (`language` todavía no lo decide). Va con cada pregunta, hasta 1024
 bytes en UTF-8. El firmware le añade después cómo tiene que hablar. Si falta
@@ -777,7 +776,7 @@ buddy.sense(name)                 # lectura cacheada de un sensor; nil si falta 
 buddy.sense([n1, n2])             # varios de golpe -> map, una sola llamada
 buddy.lang                        # active language code, from pack + device config
 buddy.pack.meta                   # own manifest as a map
-buddy.pack_load(name)             # pide cambiar de pack; ocurre DESPUÉS del dispatch
+buddy.pack_load(id)               # ✅ pide cambiar de pack; ocurre DESPUÉS del dispatch
 ```
 
 **`buddy.pack_load` es un método y no un evento, a propósito** (sesión 1). Dos
@@ -797,15 +796,21 @@ reaccionar.
 
 Tres reglas que hacen que esto no muerda:
 
-1. **Se difiere hasta el final del dispatch completo, no del handler.** Si no,
+1. **Se difiere hasta que terminan todos los handlers de Berry de ese evento,
+   no solo el que lo pide.** Los del firmware que se suscribieron después lo
+   reciben ya con las tablas nuevas. Si no se difiriera,
    los demás handlers del mismo evento seguirían corriendo contra las tablas
-   del pack nuevo. Los eventos en cola del pack viejo se descartan.
+   del pack nuevo. Los eventos que ya estaban en cola los recibe el pack
+   nuevo: también llevan hechos del hardware y respuestas del cerebro, y el
+   bus no sabe de cuál de los dos eran.
 2. **Fallo = no pasa nada.** Si el pack no existe o está malformado, se queda el
-   actual y sale un evento de error. Es «nunca un ladrillo»: un cartucho mal
+   actual y sale `pack.failed`. Es «nunca un ladrillo»: un cartucho mal
    grabado no puede dejar el bicho tieso.
 3. **Guarda contra el bucle.** El pack A carga el B, cuyo reflejo de arranque
    carga el A. Es un error que un autor bien intencionado escribe sin querer, y
-   desde fuera se ve como un cuelgue. Un cambio por dispatch.
+   desde fuera se ve como un cuelgue. Un cambio por dispatch, y ninguno en los
+   3 s que siguen al anterior. Tampoco vale mientras `main.be` se carga: solo
+   dentro de un handler.
 
 Por qué hace falta diferir, y no es estilo: `dispatch()` ejecuta el handler
 **dentro** de la VM, así que recargar el pack desde el reflejo sería liberar el
@@ -945,9 +950,11 @@ acentos: ver «Nombres de archivo con acentos».
 (coste de tooling).
 - Esquema de definición de animaciones (`*.anim.json`) — paramétrico (estilo
 m5stack-avatar) vs sprite-sheet, o ambos.
-- Semántica del cambio de pack: qué estado sobrevive (¿volumen? ¿idioma?) y
-qué se resetea. El *mecanismo* ya está decidido (`buddy.pack_load` diferido);
-lo que queda abierto es qué se conserva.
+- Semántica del cambio de pack: hoy se pierden las variables de los reflejos y
+la cara vuelve a `neutral`; los ajustes del buddy se quedan. Falta decidir qué
+pasa con lo que aún no existe, como el volumen o el idioma.
+- Si un pack recién elegido tumba la placa, el siguiente arranque lo deja puesto
+pero sin sus reflejos, y se cambia desde la web. ¿Debería volver al anterior?
 - Formato de las animaciones de entrada/salida: GIF es la recomendación, sin
 medir. Pendiente del spike de decodificación en el S3.
 - Multi-pack: una personalidad activa + "packs de contenido" pasivos, ¿o

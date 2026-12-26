@@ -27,6 +27,35 @@
 
     <div class="faces" id="faces" role="group" aria-label="Partes de la personalidad"></div>
 
+    <section class="part-open" id="packs" aria-labelledby="packs-title" hidden>
+      <h2 id="packs-title">Packs</h2>
+      <p>Un pack es una personalidad entera: carácter, caras, luces, frases y <a href="/">reflejos</a>. Puedes tener varios y cambiar de uno a otro sin reiniciar el buddy. En los reflejos, cada uno se llama por el nombre que sale en gris.</p>
+      <ul class="packs" id="packs-list"></ul>
+      <form id="pack-new">
+        <h3>Crear uno</h3>
+        <div class="pair">
+          <div>
+            <label for="pack-name">Nombre</label>
+            <input id="pack-name" maxlength="40" autocomplete="off" aria-describedby="pack-error">
+          </div>
+          <div>
+            <label for="pack-from">Empieza como</label>
+            <select id="pack-from"></select>
+          </div>
+          <div class="buttons"><button type="submit">Crear y usarlo</button></div>
+        </div>
+        <p class="hint error" id="pack-error" role="status"></p>
+      </form>
+      <div>
+        <h3>Traer uno de otra persona</h3>
+        <p class="hint">Un pack trae código que corre en tu buddy. Sube solo los de gente en la que confíes.</p>
+        <div class="buttons">
+          <button id="pack-upload" type="button">Subir un archivo .zip</button>
+          <input id="pack-file" type="file" accept=".zip,application/zip" hidden>
+        </div>
+      </div>
+    </section>
+
     <form class="part-open" id="new" hidden>
       <h2>Cara nueva</h2>
       <label for="new-name">Nombre</label>

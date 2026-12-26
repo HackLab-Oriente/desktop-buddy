@@ -239,6 +239,15 @@ extern "C" void app_main() {
   buddy::face_start(); // GC9A01 round color face + boot splash
   buddy::led_start();  // WS2812 mood ring
 
+  // Another pack brings its reflexes, and a reflex can ask for another pack.
+  buddy::pack_reflexes(buddy::reflexes_switch);
+  buddy::reflexes_on_pack_load([](const std::string &id) {
+    const buddy::PackChange r = buddy::pack_use(id);
+    if (r.status == buddy::PackChange::Status::kSaved) return;
+    ESP_LOGW(TAG, "pack_load(%s): %s %s", id.c_str(), r.field, r.detail.c_str());
+    buddy::bus().publish("pack.failed", id);
+  });
+
   // Reflex layer: Berry when present, C fallback otherwise.
   buddy::bus().publish("boot.status", "loading reflexes");
   // No C fallback. It was a second copy of the seed behaviour that had

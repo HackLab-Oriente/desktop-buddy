@@ -9,12 +9,14 @@
 // without that one the built-in tables stay and the buddy boots with a face.
 //
 // Emits: face.emotion · speech.say, when the web UI tries a sentence
+//        face.emotion · pack.changed, when another pack is in use
+#include <functional>
 #include <string>
 
 namespace buddy {
 
 constexpr char kFactoryPack[] = "zero";
-// What the owner's copy of it is called, until they can choose.
+// What the copy is called that the first change to zero makes.
 constexpr char kOwnPack[] = "mi-buddy";
 constexpr char kOwnPackName[] = "Mi buddy";
 
@@ -38,12 +40,37 @@ bool pack_make_own();
 struct PackChange {
   enum class Status { kSaved, kWrong, kFailed } status;
   const char* field = "";   // what is wrong, only with kWrong
+  std::string detail = "";  // the id of the pack, or Berry's words with "pack.reflexes"
 };
 // One change from the web UI, see pack_edit.h. Saved and in use when it returns:
 // the character from the next question, the sentences from the next one said and
 // the face and the lights right away. On the bus task only, because that is where
 // sentences are said.
 PackChange pack_change(const char* body, size_t size);
+
+// Runs the reflexes in `main_script` and, if they load, asks `accept`: they take
+// the place of the ones there were only if it says true. `error` stays empty when
+// it was `accept` that refused. Kept here because this component knows no Berry.
+using ReflexSwap = bool (*)(const std::string& main_script, const std::function<bool()>& accept,
+                            std::string* error);
+void pack_reflexes(ReflexSwap swap);
+
+// Another pack, all of it at once: face, lights, sentences, character and reflexes.
+// If any of it is broken nothing changes. On the bus task only, and never from
+// inside a reflex, which would free the VM it is running on.
+PackChange pack_use(const std::string& id);
+
+// The body of POST /packs: use, copy, rename or remove one, see pack_edit.h.
+PackChange pack_order(const std::string& body);
+
+// A pack that comes from outside, as an image (pack_store.h). It is checked and
+// put beside the others, not in use. On the bus task, like all of these.
+PackChange pack_install(const char* image, size_t size);
+size_t pack_upload_limit();
+// The same image of one that is here. Empty if there is no such pack or it is too big.
+std::string pack_file(const std::string& id);
+// {"active": id, "packs": [{"id", "name"}]}
+std::string pack_list();
 
 // {"expression", "text"}: that face with that sentence on the screen, and nothing
 // saved. With "face" or "lights" it can be one that is not saved, until the buddy
@@ -62,6 +89,6 @@ std::string pack_export(const std::string& id = "");
 // the bus task runs, or on it.
 // Returns true if any of them took effect. Here for the host tests: the firmware
 // calls pack_start(), which knows what to do when it returns false.
-bool pack_load(const char* root);
+bool pack_read_from(const char* root);
 
 }  // namespace buddy
