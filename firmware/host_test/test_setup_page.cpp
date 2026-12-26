@@ -58,6 +58,17 @@ void a_missing_password_is_called_that() {
   assert(has(join_failure_text(JoinFailure::kSecurity, "MiRed", true), "no tiene contraseña"));
 }
 
+// The page asks until the answer is no longer itself, so only it may carry the
+// mark, whatever the network is called.
+void only_the_waiting_page_keeps_waiting(const std::string& html) {
+  const char* mark = "<meta name='buddy-trying'>";
+  const std::string evil = std::string(mark) + "<script>alert(1)</script>";
+  assert(has(trying_page("MiRed"), mark));
+  assert(!has(joined_page(evil), mark) && !has(joined_page(evil), "<script"));
+  assert(!has(setup_page(html, join_failure_text(JoinFailure::kUnknown, evil, true), evil), mark));
+  assert(!has(trying_page(evil), "alert(1)</script>"));
+}
+
 }  // namespace
 
 int main() {
@@ -72,5 +83,6 @@ int main() {
   a_page_without_markers_is_served_as_it_is();
   every_failure_names_the_network();
   a_missing_password_is_called_that();
+  only_the_waiting_page_keeps_waiting(html);
   std::cout << "All setup page tests passed!" << std::endl;
 }

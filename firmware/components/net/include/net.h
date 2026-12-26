@@ -20,7 +20,7 @@ namespace buddy {
 
 // Starts WiFi and the task that looks after it for good: it retries a saved
 // network forever, and opens the provisioning portal only when there is none,
-// when wifi_portal_open() asks, or when the network typed into the portal
+// when wifi_portal_open() asks, or when the network typed into the settings
 // never connected. The rules are in net_policy.h.
 //
 // Blocks up to 15 s for an address, plus 10 s for the clock. True when online.
@@ -61,20 +61,44 @@ struct FailedJoin {
   std::string ssid;
   bool has_password;
 };
-// The network somebody typed into the portal, if it has never connected.
+// The saved network, typed into the settings, if it has never connected.
 std::optional<FailedJoin> wifi_failed_join();
 
+// The network typed into the portal, tried while the AP stays up. Nothing is
+// saved until it gives an address, so a typo costs neither a restart nor the
+// network that was there before.
+struct WifiTrial {
+  enum class State {
+    kNone,
+    kTrying,
+    kJoined,   // it works and is saved: the buddy restarts in a moment
+    kFailed,
+    kError,    // the radio or NVS refused, which says nothing about the network
+  };
+  State state = State::kNone;
+  std::string ssid;
+  bool has_password = false;
+  JoinFailure why = JoinFailure::kUnknown;   // with kFailed
+};
+
+// Starts trying a network that network_error() accepts. Returns at once: ask
+// wifi_trial() how it goes. Ignored without a portal, and while another one is
+// being tried or has just worked.
+void wifi_try(const NetworkChange& change);
+WifiTrial wifi_trial();
+
+// Whoever typed the network has been sent kJoined. The restart waits for this,
+// but not for long: the phone may have lost the AP, which has to follow the
+// station to the channel of the new network.
+void wifi_trial_told();
+
 // While this is held the portal neither opens nor closes, so wifi_portal_up()
-// stays true or stays false. Closing the AP under a request that is saving a
-// network would cut the answer off, or start the station halfway.
+// stays true or stays false.
 std::unique_lock<std::mutex> wifi_hold();
 
-// Saves a network that network_error() accepts. Call it with wifi_hold(), and
-// restart after a true without letting go: the new network is only used from
-// the next boot.
-//
-// With the portal open, the AP stays up either way, to carry the answer. At
-// home this takes the station down first, so answer before calling it, and
+// Saves, untried, a network that network_error() accepts. Only at home: the
+// portal has wifi_try(). Call it with wifi_hold(), and restart after it without
+// letting go. It takes the station down first, so answer before calling it, and
 // restart after a false too: that brings the old network back.
 bool wifi_save(const NetworkChange& change);
 

@@ -305,6 +305,17 @@ jobs:
             -I../components/net test_net_policy.cpp -o test_net_policy
           ./test_net_policy
 
+      - name: Trying a network from the portal (with sanitizers)
+        # A right password can take several attempts, and a wrong one must be
+        # told while the person is still looking at the page (#87).
+        working-directory: firmware/host_test
+        run: |
+          c++ -std=c++17 -Wall -Wextra \
+            -fsanitize=address,undefined -fno-sanitize-recover=all \
+            -I../components/net -I../components/net/include \
+            -I../components/config/include test_net_trial.cpp -o test_net_trial
+          ./test_net_trial
+
       - name: BOOT button (with sanitizers)
         # 3 s opens the portal and 10 s erases everything, on the same button.
         working-directory: firmware/host_test

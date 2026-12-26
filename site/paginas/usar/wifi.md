@@ -7,13 +7,17 @@ No necesitas computador ni instalar una app: basta un teléfono.
 1. **Enciende el buddy.** Si no tiene ninguna red guardada, la pantalla muestra un código QR y dice «Escanea el QR».
 2. **Escanéalo con la cámara del teléfono**, a unos 10–20 cm. El teléfono se une a una red que se llama `buddy-` y cuatro caracteres.
 3. **Espera a que se abra la página «Configuración Wi-Fi».** Si no aparece, abre `http://192.168.4.1/setup` en el navegador.
-4. **Escribe el nombre y la contraseña de tu red** y guarda. El buddy se reinicia y se conecta.
+4. **Escribe el nombre y la contraseña de tu red** y toca «Conectar». El buddy prueba la red ahí mismo, hasta un minuto. Cuando la página diga «¡Conectado!», se reinicia y ya está en tu red.
 
 Tu red tiene que ser de **2,4 GHz**. El buddy no ve las de 5 GHz.
 
 ## Si te equivocas en la contraseña
 
-Espera unos 30 segundos. Si la red que acabas de poner nunca conectó, el QR vuelve a aparecer y puedes corregirla. Pasa una vez por arranque; después, usa el botón BOOT.
+La misma página te dice qué falló y te deja corregirlo. El buddy no se reinicia ni pierde la red que tenía antes.
+
+Si durante la prueba el teléfono se sale de la red del buddy, vuelve a unirte: la página sigue donde estaba.
+
+Si la cambiaste desde **Ajustes** y la contraseña estaba mal, el QR aparece a los 30 segundos para que la corrijas. Pasa una vez por arranque; después, usa el botón BOOT.
 
 ## Cambiar de red
 
