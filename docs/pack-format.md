@@ -95,6 +95,8 @@ o no sirve, usa un carácter mínimo propio y lo dice en el log.
 - `brain.guardrails`: **todavía no se lee**, y el log lo avisa. Se concatenarán de forma no
 negociable después del prompt — los packs tipo kiosco (de cara al público) viven
 o mueren por este campo. Mientras tanto, esas reglas van en `system_prompt`.
+- `voice`: **todavía no se lee**. La voz la elige el dueño en los ajustes del
+buddy, y es la misma con todos los packs.
 - `voice.mode`: `"live"` (siempre TTS), `"cached-first"` (reproduce un
 archivo de media si el reflejo lo nombra, TTS si no).
 

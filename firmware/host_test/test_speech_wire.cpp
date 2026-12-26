@@ -1,6 +1,7 @@
 // What the speech providers are sent and what they answer. The answers come
 // from the network, and the audio ends up in the speaker.
 #include <cstdio>
+#include <cstring>
 #include <string>
 
 #include "cJSON.h"
@@ -94,6 +95,20 @@ int main() {
   event("\"type\"", Kind::kOther);
   event("\"type\":", Kind::kOther);
   event("\"type\":\"", Kind::kOther);
+
+  const auto refused = [](int status, const char* body, const char* want) {
+    check(!strcmp(failure(status, body), want), std::to_string(status) + " " + body);
+  };
+  refused(401, "", voice_error::kAuth);
+  // What a free ElevenLabs account gets for a voice of the library.
+  refused(402, R"({"detail":{"status":"paid_plan_required"}})", voice_error::kPlan);
+  refused(401, R"({"detail":{"status":"quota_exceeded"}})", voice_error::kPlan);
+  refused(429, R"({"error":{"code":"insufficient_quota"}})", voice_error::kPlan);
+  refused(429, "slow down", voice_error::kRateLimit);
+  // OpenAI accepts the socket and refuses the key inside it.
+  refused(0, R"({"type":"error","error":{"code":"invalid_api_key"}})", voice_error::kAuth);
+  refused(0, R"({"type":"error"})", voice_error::kBadReply);
+  refused(500, "", voice_error::kBadReply);
 
   printf(failed ? "\n%d failed\n" : "\nall good\n", failed);
   return failed ? 1 : 0;

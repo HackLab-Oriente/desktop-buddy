@@ -9,7 +9,8 @@ Expressions, el adaptador de cerebro cloud y la web de recarga en caliente.
 |---|---|
 | Bus, Berry, web UI, cerebro cloud, tacto, NFC | ✓ |
 | Cara GC9A01 a color | ✓ frame completo + caché PSRAM, **33 fps medidos** |
-| Modelo local / voz | probado en un spike, no integrado / planificado |
+| Voz: pulsar para hablar | escrita, sin probar en hardware. Se activa con `BUDDY_VOICE_ENABLED` |
+| Modelo local | probado en un spike, no integrado |
 | Verificado | en hardware, completo |
 
 ## La capa gráfica

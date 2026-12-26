@@ -50,6 +50,18 @@ jobs:
           target: ${{ matrix.target }}
           path: firmware
 
+      - name: Build what is off by default
+        # The voice, whose wiring in main.cpp nothing else here compiles.
+        uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: v6.1
+          target: ${{ matrix.target }}
+          path: firmware
+          command: >-
+            idf.py -B build-dev -DSDKCONFIG=build-dev/sdkconfig
+            "-DSDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.defaults.esp32s3;sdkconfig.defaults.dev"
+            build
+
       - name: Berry redirects reached the firmware
         # The host test cannot see CMakeLists.txt. Without a redirect the
         # firmware still builds, only without that check.

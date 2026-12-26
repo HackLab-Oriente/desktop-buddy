@@ -62,11 +62,11 @@ implementations: on-device cloud adapter (default), optional hub server, none
 - **Behavior is data, not firmware**: anything a pack author touches must be
   hot-reloadable via the web UI. Recompiling to change behavior is a bug.
 - **Voice v1 = push-to-talk only**: release = end of utterance (no VAD),
-  touch = mute (half-duplex, no AEC). Whole-clip HTTPS POST for STT — no
-  streaming STT in v1. Wake word (microWakeWord) is v2.
+  the button cuts the buddy off (half-duplex, no AEC). STT is one HTTPS POST,
+  uploaded while the owner talks. Wake word is v2.
 - **Provider picks** (see `docs/services.md`; all swappable behind the Brain):
-  Claude Haiku 5.5 (LLM), OpenAI gpt-4o-mini-transcribe (STT), OpenAI
-  gpt-4o-mini-tts (TTS); an OpenAI-only single-account preset must also work.
+  Claude Haiku 5.5 (LLM); ElevenLabs for STT and TTS, with OpenAI as the
+  owner's alternative for either.
   Stream LLM replies — that's where perceived latency is won.
 - **Memory discipline**: DMA + WiFi buffers in internal RAM only; TLS ≈ 50 KB
   per connection; big buffers (eye cache, audio) in PSRAM. Audio tasks pinned to

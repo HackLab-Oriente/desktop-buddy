@@ -9,6 +9,7 @@
 #include "setup_page.h"
 #include "urldecode.h"
 #include "net.h"
+#include "voice.h"
 
 #include <cerrno>
 #include <cstdio>
@@ -549,6 +550,7 @@ esp_err_t get_config(httpd_req_t* req) {
   };
   provider("elevenlabs", config.elevenlabs_key, config.elevenlabs_voice);
   provider("openai", config.openai_key, config.openai_voice);
+  if (const char* problem = voice_problem()) cJSON_AddStringToObject(voice, "problem", problem);
 #endif
   cJSON* pack = cJSON_AddObjectToObject(root, "pack");
   cJSON_AddStringToObject(pack, "active", pack_active().c_str());

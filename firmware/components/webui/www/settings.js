@@ -9,6 +9,14 @@ const wires = $('wires');
 
 // `side` is where the label goes next to the drawing. The order on a phone,
 // where there is no drawing, is in style.css.
+// voice.problem, as the owner reads it.
+const NOT_SAID = {
+  auth: 'la clave no sirve',
+  plan: 'tu plan no incluye esa voz, o no queda crédito',
+  rate_limit: 'demasiadas peticiones seguidas',
+  timeout: 'el servicio no respondió',
+};
+
 const PARTS = [
   {
     id: 'wifi', side: 'left', piece: 'Antena', title: 'Red WiFi',
@@ -87,8 +95,12 @@ const PARTS = [
     value: () => {
       const { voice } = config;
       if (!voice) return 'Todavía no habla';
+      if (voice.problem === 'no_audio') return 'El audio no arrancó: revisa los pines y el log';
       const names = [...new Set([voice.stt, voice.tts])];
       const without = names.filter((p) => !voice[p].api_key_set);
+      if (!without.length && voice.problem) {
+        return 'La última frase no sonó: ' + (NOT_SAID[voice.problem] || 'el servicio no la aceptó');
+      }
       return without.length ? 'Falta la clave de ' + without.map((p) => SPEECH[p]).join(' y la de ')
         : names.map((p) => SPEECH[p]).join(' y ');
     },

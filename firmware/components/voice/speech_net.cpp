@@ -30,8 +30,30 @@ constexpr size_t kReplyBytes = 4 * 1024;
 constexpr size_t kMaxReplyBytes = 128 * 1024;
 
 // One HTTP connection per provider, kept between turns: the TLS handshake costs
-// more than the rest of the request. Hearing and speaking share it. As in the
-// brain, the reuse comes from never calling esp_http_client_close().
+// more than the rest of the request. Hearing and speaking share it.
+struct Backend {
+  const char* key_header;
+  const char* key_prefix;
+  const char* transcribe_url;
+  int rate;
+  const char* (*speak)(const SpeechAccess&, const std::string&, const SpeechSink&);
+};
+const char* speak_elevenlabs(const SpeechAccess&, const std::string&, const SpeechSink&);
+const char* speak_openai(const SpeechAccess&, const std::string&, const SpeechSink&);
+
+const Backend& backend(SpeechProvider provider) {
+  static constexpr Backend kElevenLabs = {"xi-api-key", "", "https://api.elevenlabs.io/v1/speech-to-text",
+                                          16000, speak_elevenlabs};
+  static constexpr Backend kOpenAi = {"authorization", "Bearer ",
+                                      "https://api.openai.com/v1/audio/transcriptions", 24000,
+                                      speak_openai};
+  switch (provider) {   // no default: another provider must not compile until it is here
+    case SpeechProvider::kElevenLabs: return kElevenLabs;
+    case SpeechProvider::kOpenAi: return kOpenAi;
+  }
+  return kElevenLabs;
+}
+
 struct Connection {
   esp_http_client_handle_t client = nullptr;
   std::string api_key;   // it is in the headers of the client
@@ -39,7 +61,7 @@ struct Connection {
 Connection s_connections[2];
 
 Connection& connection(SpeechProvider provider) {
-  return s_connections[provider == SpeechProvider::kOpenAi];
+  return s_connections[static_cast<int>(provider)];
 }
 
 void drop(Connection& c) {
@@ -47,8 +69,13 @@ void drop(Connection& c) {
   c.client = nullptr;
 }
 
+// The server hung up. Closed and not dropped: the client has the TLS session,
+// and with it the next handshake is a fraction of the first.
+void hang_up(Connection& c) { esp_http_client_close(c.client); }
+
 esp_http_client_handle_t client_for(const SpeechAccess& access, const std::string& url,
                                     const std::string& content_type) {
+  const Backend& api = backend(access.provider);
   Connection& c = connection(access.provider);
   if (c.client && c.api_key != access.api_key) drop(c);
   if (!c.client) {
@@ -62,10 +89,7 @@ esp_http_client_handle_t client_for(const SpeechAccess& access, const std::strin
     c.client = esp_http_client_init(&http);
     if (!c.client) return nullptr;
     c.api_key = access.api_key;
-    if (access.provider == SpeechProvider::kElevenLabs)
-      esp_http_client_set_header(c.client, "xi-api-key", c.api_key.c_str());
-    else
-      esp_http_client_set_header(c.client, "authorization", ("Bearer " + c.api_key).c_str());
+    esp_http_client_set_header(c.client, api.key_header, (api.key_prefix + c.api_key).c_str());
   }
   if (esp_http_client_set_url(c.client, url.c_str()) != ESP_OK ||
       esp_http_client_set_method(c.client, HTTP_METHOD_POST) != ESP_OK ||
@@ -80,35 +104,50 @@ bool write_all(esp_http_client_handle_t client, const char* data, size_t len) {
   return esp_http_client_write(client, data, len) == static_cast<int>(len);
 }
 
-// Null for 200. The body says why, and it is the provider talking about the
-// request, never about the key itself.
+// Null for 200. The body says why, but OpenAI's about a bad key has part of it.
 const char* check_status(esp_http_client_handle_t client) {
   const int status = esp_http_client_get_status_code(client);
   if (status == 200) return nullptr;
   char why[257] = {};
   esp_http_client_read(client, why, sizeof why - 1);
-  ESP_LOGE(TAG, "HTTP %d: %s", status, why);
-  if (status == 401 || status == 403) return voice_error::kAuth;
-  // ElevenLabs says 402 when the plan does not include what was asked.
-  if (status == 402 || status == 429) return voice_error::kRateLimit;
-  return voice_error::kBadReply;
+  const char* reason = failure(status, why);
+  ESP_LOGE(TAG, "HTTP %d: %s", status, reason == voice_error::kAuth ? "the key" : why);
+  return reason;
 }
 
 // One attempt. kStaleConnection is worth another one: the server hangs up on a
 // connection that has been quiet, and that is only found out by using it.
-enum class Sent { kAnswered, kStaleConnection, kNobodyWaits };
+enum class Sent { kAnswered, kStaleConnection, kSilence, kNobodyWaits };
 
 // Also after a failed write: a server that refuses the key can say so and hang
 // up without reading the rest.
-Sent wait_for_answer(esp_http_client_handle_t client) {
-  return esp_http_client_fetch_headers(client) < 0 ? Sent::kStaleConnection : Sent::kAnswered;
+//
+// Second by second, to notice that nobody waits for it any more. A server that
+// took the request and says nothing does not get it again.
+Sent wait_for_answer(esp_http_client_handle_t client, const std::function<bool()>& nobody_waits) {
+  const int64_t start_us = esp_timer_get_time();
+  Sent out = Sent::kSilence;
+  esp_http_client_set_timeout_ms(client, 1000);
+  while (esp_timer_get_time() - start_us < kTimeoutMs * 1000LL) {
+    const int64_t got = esp_http_client_fetch_headers(client);
+    if (got != -ESP_ERR_HTTP_EAGAIN) {
+      out = got < 0 ? Sent::kStaleConnection : Sent::kAnswered;
+      break;
+    }
+    if (nobody_waits()) {
+      out = Sent::kNobodyWaits;
+      break;
+    }
+  }
+  esp_http_client_set_timeout_ms(client, kTimeoutMs);
+  return out;
 }
 
 Sent send_recording(esp_http_client_handle_t client, const Upload& upload,
                     const Recording& recording) {
   // Chunked, because nobody knows how long it will be. Each chunk goes out in
-  // one write: one TLS record instead of three.
-  constexpr size_t kMaxSamples = 2048;   // 128 ms
+  // one write, and with its frame it fits one TLS record.
+  constexpr size_t kMaxSamples = 2044;   // 128 ms
   static char* packet = static_cast<char*>(
       heap_caps_malloc(16 + kMaxSamples * sizeof(int16_t), MALLOC_CAP_SPIRAM));
   if (!packet) return Sent::kStaleConnection;
@@ -120,7 +159,7 @@ Sent send_recording(esp_http_client_handle_t client, const Upload& upload,
   };
 
   if (esp_http_client_open(client, -1) != ESP_OK) return Sent::kStaleConnection;
-  if (!send(upload.head.data(), upload.head.size())) return wait_for_answer(client);
+  if (!send(upload.head.data(), upload.head.size())) return wait_for_answer(client, recording.stale);
   for (size_t sent = 0;;) {
     bool done = false;
     const size_t frames = recording.frames(&done);
@@ -128,7 +167,7 @@ Sent send_recording(esp_http_client_handle_t client, const Upload& upload,
     const size_t n = std::min(frames - sent, kMaxSamples);
     if (n == kMaxSamples || (done && n > 0)) {
       if (!send(reinterpret_cast<const char*>(recording.pcm + sent), n * sizeof(int16_t)))
-        return wait_for_answer(client);
+        return wait_for_answer(client, recording.stale);
       sent += n;
     } else if (done) {
       break;
@@ -137,7 +176,7 @@ Sent send_recording(esp_http_client_handle_t client, const Upload& upload,
     }
   }
   if (send(upload.tail.data(), upload.tail.size())) write_all(client, "0\r\n\r\n", 5);
-  return wait_for_answer(client);
+  return wait_for_answer(client, recording.stale);
 }
 
 const char* speak_elevenlabs(const SpeechAccess& access, const std::string& text,
@@ -150,9 +189,15 @@ const char* speak_elevenlabs(const SpeechAccess& access, const std::string& text
     esp_http_client_handle_t client = client_for(access, url, "application/json");
     if (!client) return voice_error::kTimeout;
     if (esp_http_client_open(client, body.size()) != ESP_OK ||
-        !write_all(client, body.data(), body.size()) || esp_http_client_fetch_headers(client) < 0) {
-      drop(c);
+        !write_all(client, body.data(), body.size())) {
+      hang_up(c);
       continue;
+    }
+    const Sent sent = wait_for_answer(client, [&sink] { return !sink(nullptr, 0); });
+    if (sent != Sent::kAnswered) {
+      hang_up(c);
+      if (sent == Sent::kStaleConnection) continue;
+      return sent == Sent::kSilence ? voice_error::kTimeout : nullptr;
     }
     if (const char* reason = check_status(client)) {
       drop(c);   // the rest of the answer is still in it
@@ -173,23 +218,38 @@ const char* speak_elevenlabs(const SpeechAccess& access, const std::string& text
   return voice_error::kTimeout;
 }
 
+// The TLS under the WebSocket. It outlives the connection for the session it
+// keeps: without it every sentence would pay a whole handshake.
+esp_transport_handle_t s_tls = nullptr;
+
 // A WebSocket message can come in several frames, and a frame in several reads.
 class Socket {
  public:
   explicit Socket(const std::string& api_key) {
-    ssl_ = esp_transport_ssl_init();
-    ws_ = ssl_ ? esp_transport_ws_init(ssl_) : nullptr;
+    if (!s_tls && (s_tls = esp_transport_ssl_init()))
+      esp_transport_ssl_crt_bundle_attach(s_tls, esp_crt_bundle_attach);
+    ws_ = s_tls ? esp_transport_ws_init(s_tls) : nullptr;
     message_ = static_cast<char*>(heap_caps_malloc(kMaxMessage, MALLOC_CAP_SPIRAM));
     if (!ws_ || !message_) return;
-    esp_transport_ssl_crt_bundle_attach(ssl_, esp_crt_bundle_attach);
     esp_transport_ws_set_path(ws_, "/v1/realtime?model=gpt-realtime-2.1-mini");
     esp_transport_ws_set_auth(ws_, ("Bearer " + api_key).c_str());
     connected_ = esp_transport_connect(ws_, "api.openai.com", 443, kTimeoutMs) >= 0;
   }
   ~Socket() {
-    if (connected_) esp_transport_close(ws_);
+    bool resumable = false;
+    if (connected_) {
+      // Now and not on connecting, because TLS 1.3 sends it after that.
+      esp_transport_ssl_session_ticket_operation(s_tls, ESP_TRANSPORT_SESSION_TICKET_SAVE);
+      resumable = esp_transport_ssl_session_ticket_operation(
+                      s_tls, ESP_TRANSPORT_SESSION_TICKET_USE) == ESP_OK;
+      esp_transport_close(ws_);
+    }
     if (ws_) esp_transport_destroy(ws_);
-    if (ssl_) esp_transport_destroy(ssl_);
+    // Without a new session it still points at the one that was just freed.
+    if (s_tls && !resumable) {
+      esp_transport_destroy(s_tls);
+      s_tls = nullptr;
+    }
     heap_caps_free(message_);
   }
   Socket(const Socket&) = delete;
@@ -204,8 +264,9 @@ class Socket {
     return esp_transport_ws_send_raw(ws_, opcode, text.data(), text.size(), kTimeoutMs) >= 0;
   }
 
-  // The next whole message; empty when the connection is over or went quiet.
-  std::string_view receive() {
+  // The next whole message; empty when the connection is over or went quiet, or
+  // nobody waits for it.
+  std::string_view receive(const SpeechSink& sink) {
     size_t len = 0;
     int in_frame = 0;
     int64_t last_us = esp_timer_get_time();
@@ -214,6 +275,7 @@ class Socket {
       if (n < 0) return {};
       // Zero is also a ping, which the transport answers by itself.
       if (n == 0) {
+        if (!sink(nullptr, 0)) return {};
         if (esp_timer_get_time() - last_us > kTimeoutMs * 1000LL) return {};
         continue;
       }
@@ -230,7 +292,6 @@ class Socket {
 
  private:
   static constexpr size_t kMaxMessage = 256 * 1024;
-  esp_transport_handle_t ssl_ = nullptr;
   esp_transport_handle_t ws_ = nullptr;
   char* message_ = nullptr;
   bool connected_ = false;
@@ -240,21 +301,22 @@ const char* speak_openai(const SpeechAccess& access, const std::string& text,
                          const SpeechSink& sink) {
   Socket socket(access.api_key);
   if (!socket.connected()) {
-    ESP_LOGE(TAG, "no realtime connection (HTTP %d)", socket.status());
     const int status = socket.status();
-    if (status == 401 || status == 403) return voice_error::kAuth;
-    return status == 429 ? voice_error::kRateLimit : voice_error::kTimeout;
+    ESP_LOGE(TAG, "no realtime connection (HTTP %d)", status);
+    return status > 0 ? failure(status, {}) : voice_error::kTimeout;
   }
   if (!socket.send(realtime_request(text, access.voice))) return voice_error::kTimeout;
   for (;;) {
-    const std::string_view message = socket.receive();
-    if (message.empty()) return voice_error::kTimeout;
+    const std::string_view message = socket.receive(sink);
+    if (message.empty()) return sink(nullptr, 0) ? voice_error::kTimeout : nullptr;
     const RealtimeEvent event = read_realtime_event(message);
     if (event.kind == RealtimeEvent::Kind::kDone) return nullptr;
     if (event.kind == RealtimeEvent::Kind::kFailed) {
-      ESP_LOGE(TAG, "realtime: %.*s", static_cast<int>(std::min<size_t>(message.size(), 400)),
-               message.data());
-      return voice_error::kBadReply;
+      const char* reason = failure(0, message);
+      if (reason != voice_error::kAuth)   // that one has part of the key
+        ESP_LOGE(TAG, "realtime: %.*s", static_cast<int>(std::min<size_t>(message.size(), 400)),
+                 message.data());
+      return reason;
     }
     if (event.kind != RealtimeEvent::Kind::kAudio) continue;
     // On top of itself: what comes out is always behind what goes in.
@@ -271,9 +333,7 @@ const char* speak_openai(const SpeechAccess& access, const std::string& text,
 std::optional<std::string> hear(const SpeechAccess& access, const Recording& recording,
                                 const char** reason) {
   const Upload upload = transcript_upload(access.provider);
-  const std::string url = access.provider == SpeechProvider::kElevenLabs
-                              ? "https://api.elevenlabs.io/v1/speech-to-text"
-                              : "https://api.openai.com/v1/audio/transcriptions";
+  const std::string url = backend(access.provider).transcribe_url;
   const std::string type = std::string("multipart/form-data; boundary=") + kBoundary;
   Connection& c = connection(access.provider);
   *reason = voice_error::kTimeout;
@@ -282,9 +342,9 @@ std::optional<std::string> hear(const SpeechAccess& access, const Recording& rec
     if (!client) return std::nullopt;
     const Sent sent = send_recording(client, upload, recording);
     if (sent != Sent::kAnswered) {
-      drop(c);   // half a request is in it
+      hang_up(c);   // half a request is in it
       if (sent == Sent::kStaleConnection) continue;
-      *reason = nullptr;
+      if (sent == Sent::kNobodyWaits) *reason = nullptr;
       return std::nullopt;
     }
     if ((*reason = check_status(client))) {
@@ -310,13 +370,12 @@ std::optional<std::string> hear(const SpeechAccess& access, const Recording& rec
   return std::nullopt;
 }
 
-int speech_rate(SpeechProvider provider) {
-  return provider == SpeechProvider::kElevenLabs ? 16000 : 24000;
-}
+void silence_key_log() { esp_log_level_set("transport_ws", ESP_LOG_NONE); }
+
+int speech_rate(SpeechProvider provider) { return backend(provider).rate; }
 
 const char* speak(const SpeechAccess& access, const std::string& text, const SpeechSink& sink) {
-  return access.provider == SpeechProvider::kElevenLabs ? speak_elevenlabs(access, text, sink)
-                                                        : speak_openai(access, text, sink);
+  return backend(access.provider).speak(access, text, sink);
 }
 
 }  // namespace buddy

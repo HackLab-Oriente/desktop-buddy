@@ -27,6 +27,10 @@ Upload transcript_upload(SpeechProvider provider);
 // enough: the text comes before the timing of each word.
 std::optional<std::string> read_transcript(const std::string& json);
 
+// Which voice_error an answer that is not the good one means. OpenAI refuses a
+// key inside the WebSocket, with no HTTP status: there it is 0.
+const char* failure(int status, std::string_view body);
+
 // The body for ElevenLabs.
 std::string speech_request(const std::string& text);
 

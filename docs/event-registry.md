@@ -122,16 +122,18 @@ Solo en un firmware compilado con `BUDDY_VOICE_ENABLED`.
 | `voice.listening` | — | voice | el botón está mantenido y el micro graba. Un toque de menos de 100 ms no publica nada |
 | `voice.thinking` | — | voice | soltaste el botón y empieza la espera. Si se entendió algo, sigue `brain.ask` y desde ahí mandan los `brain.*` |
 | `voice.idle` | — | voice | el turno acabó **sin llegar a `brain.ask`**. Detrás va siempre `voice.error` |
-| `voice.error` | `offline` \| `no_key` \| `auth` \| `rate_limit` \| `timeout` \| `bad_reply` \| `unheard` | voice | por qué. `unheard`: todo funcionó y no había palabras |
+| `voice.error` | `offline` \| `no_key` \| `auth` \| `rate_limit` \| `plan` \| `timeout` \| `bad_reply` \| `unheard` | voice | por qué. `unheard`: todo funcionó y no había palabras. `plan`: no queda crédito, o el plan no incluye lo pedido |
 
-Si alguien vuelve a pulsar antes de que acabe el turno, llega otro
-`voice.listening` y del anterior no se sabe más.
+Si alguien vuelve a pulsar antes de `brain.ask`, llega otro `voice.listening` y
+del turno anterior no se sabe más. Si la pregunta ya iba para el cerebro, su
+respuesta llega igual: no se pronuncia si cae mientras le hablan, y sí si cae
+después.
 
 **La grabación nunca sale por el bus**, que lo oyen todos los packs. Lo que se
 entendió sí, porque es el texto de `brain.ask`.
 
-**Una frase que no se pudo pronunciar no publica nada**, solo lo dice el log. Ya
-está en la pantalla, y un pack contesta a `voice.error` con otra frase, que
+**Una frase que no se pudo pronunciar no publica nada**, solo lo dicen el log y la página
+de ajustes. Ya está en la pantalla, y un pack contesta a `voice.error` con otra frase, que
 fallaría igual, sin fin.
 
 ### Expressions — peticiones a subsistemas de salida
@@ -147,7 +149,7 @@ fallaría igual, sin fin.
 
 | evento | payload | lo consume | notas |
 |---|---|---|---|
-| `speech.say` | texto | main → `face.say`, voice | **estas palabras exactas salen**, por todos los canales que tenga el buddy: la pantalla y, si tiene voz con una clave puesta, el parlante. Si llega otra mientras una suena, espera; de las que esperan solo queda la última. Mientras alguien le habla no se pronuncia nada. Es lo que publica `buddy.say()` |
+| `speech.say` | texto | main → `face.say`, voice | **estas palabras exactas salen**, por todos los canales que tenga el buddy: la pantalla y, si tiene voz con una clave puesta, el parlante. Si llega otra mientras una suena, espera; de las que esperan solo queda la última. Mientras alguien le habla no se pronuncia nada. Con OpenAI las lee un modelo que conversa, al que se le pide que no cambie nada. Es lo que publica `buddy.say()` |
 | `speech.line` | nombre de expresión, o vacío para la cara que tenga puesta | main → `speech.say` | sale **una frase del pack** para esa expresión, escrita o recombinada con Markov. Funciona sin internet. Si la expresión no tiene frases usa las de `neutral`, o las que haya, y avisa en el log. Es lo que publica `buddy.line()` |
 
 Por qué separado de `face.say`: son cosas distintas. Lo que el buddy *dice* no

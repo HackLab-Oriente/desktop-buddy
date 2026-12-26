@@ -27,10 +27,14 @@ struct Recording {
 std::optional<std::string> hear(const SpeechAccess& access, const Recording& recording,
                                 const char** reason);
 
+// Call it once, before anything else. The WebSocket of ESP-IDF logs its whole
+// request when it cannot send it, and the key is in there.
+void silence_key_log();
+
 int speech_rate(SpeechProvider provider);
 
 // Little-endian 16-bit mono at speech_rate(), in pieces of any size. Return
-// false to stop.
+// false to stop. Also called with nothing while there is a wait, to ask.
 using SpeechSink = std::function<bool(const uint8_t*, size_t)>;
 
 // Null when all of it was said, or it was stopped; otherwise the reason.

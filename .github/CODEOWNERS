@@ -24,8 +24,6 @@
 /firmware/components/webui/         @jelondoca
 
 # --- Voz — Elkin Botero
-# La carpeta aún no existe: el track de voz arranca con eventos que tampoco
-# existen (voice.listening, voice.thinking — agujero nº 3 del registro).
 /firmware/components/voice/         @cybux
 /docs/services.md                   @cybux
 

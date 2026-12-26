@@ -185,8 +185,12 @@ int native_emit(bvm* vm) {
     } else if (strnlen(name, kMaxEventName + 1) > kMaxEventName) {
       ESP_LOGW(TAG, "event name too long — dropped");
     } else {
-      // Truncated rather than dropped: a long say is still a say.
-      Event ev{name, std::string(payload, strnlen(payload, kMaxPayload))};
+      // Truncated rather than dropped: a long say is still a say. Not inside a
+      // character, because a speech provider refuses text that is not UTF-8.
+      size_t len = strnlen(payload, kMaxPayload);
+      if (len == kMaxPayload)
+        while (len > 0 && (payload[len] & 0xC0) == 0x80) len--;
+      Event ev{name, std::string(payload, len)};
       if (!s_candidate) {
         bus().publish(std::move(ev));
       } else if (s_held.size() < Bus::kMaxQueued) {
@@ -229,8 +233,8 @@ int native_log(bvm* vm) {
 // Berry-side list; C only ever calls _dispatch(name, payload).
 //
 // say goes to speech.say, not face.say: the words the buddy says out loud are
-// not the same thing as text on its screen, and they stop being the same event
-// the moment voice lands. hint is the screen-only one.
+// not the same thing as text on its screen: with a speaker they are spoken too.
+// hint is the screen-only one.
 //
 // line is a sentence the pack wrote (or Markov made out of them) for an
 // expression, or for the face it is wearing when called with none.
@@ -240,8 +244,7 @@ int native_log(bvm* vm) {
 // face.say -- so "say" meant utter-these-words at one layer and ask-the-model
 // at the other, and whichever you learned first taught you the other one
 // backwards. Now: say = these exact words come out; ask = the brain decides
-// what comes out. When voice lands, `say` grows to mean screen AND speaker,
-// which is already what a reader expects it to mean.
+// what comes out.
 constexpr char kPrelude[] = R"(
 _handlers = []
 buddy = module('buddy')

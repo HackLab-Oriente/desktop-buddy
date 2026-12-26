@@ -70,9 +70,9 @@ tu copia**, así que tampoco le lleva los cambios de `packs/zero`. Para volver a
 | `buddy.on(patrón, función)` | escucha un evento. El patrón es un nombre exacto, un prefijo (`"touch.*"`) o `"*"` |
 | `buddy.face.emotion(nombre)` | cambia la cara. También pone el color y la animación del anillo que esa cara declara |
 | `buddy.led.mood(nombre)` | cambia la animación del anillo. Llámala **después** de `face.emotion`, o la cara la reemplaza |
-| `buddy.say(texto)` | el buddy dice estas palabras exactas. Hoy salen solo en la pantalla: no tiene voz |
+| `buddy.say(texto)` | el buddy dice estas palabras exactas, en la pantalla y, si tiene parlante, en voz alta. Cada frase en voz alta se le paga al servicio de voz: para mostrar un dato usa `buddy.hint` |
 | `buddy.line(cara)` | dice una de las frases propias del buddy para esa cara (las de `lines/`). No necesita internet. No cambia la cara: para eso, `face.emotion`. Sin argumento, usa la cara que tenga puesta. Si esa cara no tiene frases, usa las de `neutral`. No la combines con `buddy.say` en la misma función: sale una detrás de otra y solo se lee la última |
-| `buddy.hint(texto)` | texto solo para la pantalla, aunque algún día tenga voz |
+| `buddy.hint(texto)` | texto solo para la pantalla: nunca se dice en voz alta |
 | `buddy.ask(texto)` | le pregunta al cerebro (un modelo en la nube), que elige la cara y las palabras |
 | `buddy.emit(nombre, dato)` | publica un evento, por ejemplo uno propio: `"gato.siesta"` |
 | `buddy.pack_load(id)` | cambia a otro pack de los que tiene el buddy, por su id (`"zero"`, `"mi-gata"`). Pasa cuando terminan los `buddy.on` de ese evento. Si no existe o tiene un error, todo sigue igual y sale `pack.failed`. Si antes pediste `buddy.line`, la frase sale del pack nuevo: para despedirte, usa `buddy.say`. Solo dentro de un `buddy.on`, y una vez cada 3 segundos como mucho |
@@ -103,15 +103,30 @@ Un nombre que no existe no rompe nada: la cara o el anillo se quedan como estaba
 | `brain.reasoned` | vacío | el modelo razonó de verdad; no siempre pasa. Llega con la respuesta, así que no sirve para animar la espera, y un `buddy.say()` aquí taparía la respuesta: anótalo en una variable y úsalo en `face.emotion` o `brain.error` |
 | `brain.idle` | vacío | terminó sin elegir una animación; vuelve al reposo |
 | `brain.error` | `offline`, `no_key`, `auth`, `rate_limit`, `timeout`, `bad_reply` o `busy` | no hubo respuesta |
+| `voice.listening` | vacío | alguien mantiene el botón y le está hablando |
+| `voice.thinking` | vacío | soltaron el botón. Si entendió algo, sigue `brain.thinking`: lo que le dicen va solo al cerebro |
+| `voice.idle` | vacío | no hay nada que preguntar. Justo después llega `voice.error` |
+| `voice.error` | `offline`, `no_key`, `auth`, `rate_limit`, `plan`, `timeout`, `bad_reply` o `unheard` | por qué. `unheard`: no había palabras |
 | `boot.ready` | vacío | terminó de arrancar |
 | `time.synced` | vacío | el reloj quedó en hora, una vez por arranque |
+
+Los `voice.*` necesitan micrófono y un firmware compilado con la voz. Una copia
+de `zero` hecha antes de que existieran no los atiende, y entonces un fallo pasa
+en silencio. Para arreglarlo se le agrega esto:
+
+```berry
+buddy.on("voice.error", def (ev)
+  buddy.face.emotion("sad")
+  buddy.say(ev['payload'] == "unheard" ? "No te oí bien." : "No pude escucharte.")
+end)
+```
 
 Los `nfc.*` necesitan un lector RC522, el único que el firmware maneja hoy. La
 lista completa está en el [registro de eventos](../docs/event-registry.md).
 
 ## Lo que no existe todavía
 
-No hay temporizadores, sonido, voz, micrófono ni sensores de movimiento,
+No hay temporizadores, efectos de sonido ni sensores de movimiento,
 temperatura o presencia. Un pack no puede hacer nada «cada cinco minutos» ni
 «si nadie lo toca»: solo reacciona a eventos. Tampoco puede:
 

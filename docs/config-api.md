@@ -126,7 +126,9 @@ los proveedores son intercambiables, y se puede escuchar con uno y hablar con
 otro. Con una clave por uso, cambiar de proveedor mandaría a uno la clave del
 otro, y usar el mismo para las dos cosas pediría pegarla dos veces. Los modelos
 no se eligen: van con el firmware, que es el que sabe hablar con ellos. `voice`
-no sale en `GET /config` si el firmware se compiló sin voz.
+no sale en `GET /config` si el firmware se compiló sin voz. Cuando la última
+frase no se pudo pronunciar trae además `problem`, con las palabras de
+`voice.error`, o `no_audio` si el micrófono no arrancó.
 
 **Los proveedores se validan contra una lista, no son texto libre.** Una errata
 en `"opanai"` no debe descubrirse como un 401 raro tres capas más abajo; se
@@ -382,7 +384,7 @@ firmware solo pone el valor de fábrica:
 
 | modo | qué pide para escribir | para quién |
 |---|---|---|
-| `none` | nada | red de casa, y el modo de trabajo mientras desarrollamos |
+| `none` | nada | red de casa, y el modo de trabajo mientras desarrollamos. Cualquiera en esa red puede poner su propia clave de voz, y entonces recibe en su cuenta lo que le dices al buddy |
 | `pin` | un PIN de 6 dígitos que sale **en la pantalla** | un taller, un congreso: presencia física como factor |
 | `password` | una contraseña que el dueño fija en la configuración | quien administra su buddy sin estar delante |
 

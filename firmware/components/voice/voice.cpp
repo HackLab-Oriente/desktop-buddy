@@ -37,7 +37,10 @@ constexpr char TAG[] = "voice";
 
 constexpr size_t kChunk = 512;                 // 32 ms
 constexpr size_t kMaxFrames = kMicRate * 30;   // 960 KB of PSRAM
-constexpr size_t kMinFrames = kMicRate / 10;   // anything shorter is a tap
+constexpr int kTapMs = 100;                    // let go sooner and it is not a turn
+// The driver has 90 ms queued from before the press, and those are kept: people
+// start talking as they press.
+constexpr size_t kStartFrames = kMicRate / 4;
 
 // A button bounces, and so does a wire held against GND by hand.
 constexpr int kPressMs = 30;
@@ -51,18 +54,20 @@ constexpr float kHighpassHz = 400.0f;   // it cannot play what is below
 // they are out cuts the last word.
 constexpr int kDrainMs = 100;
 
-constexpr size_t kStreamBytes = 96 * 1024;   // 2 s at the higher rate
+// A usual answer whole. While it does not fit nobody reads the socket, and what
+// arrives waits in WiFi buffers, which are internal RAM.
+constexpr size_t kStreamBytes = 512 * 1024;   // 11 s at the higher rate
 constexpr int kPrebufferMs = 200;
 
 VoiceConfig s_cfg;
 i2s_chan_handle_t s_rx = nullptr;
 i2s_chan_handle_t s_tx = nullptr;
-int32_t* s_chunk = nullptr;
+std::atomic<const char*> s_problem{nullptr};
 TaskHandle_t s_speech = nullptr;
 
 // The recording. s_turn moves on when a new one takes its place.
 int16_t* s_clip = nullptr;
-int16_t* s_start = nullptr;   // its first kMinFrames, until it is not a tap
+int16_t* s_start = nullptr;   // what may still be a tap
 std::atomic<uint32_t> s_turn{0};
 std::atomic<size_t> s_frames{0};
 std::atomic<bool> s_recorded{true};
@@ -102,8 +107,9 @@ void close(i2s_chan_handle_t& channel) {
   channel = nullptr;
 }
 
-// Never ESP_ERROR_CHECK: this runs on every turn and needs up to 11.5 KB of
-// internal RAM, which something else can be holding.
+// Never ESP_ERROR_CHECK: this runs on every turn and needs 3 KB of internal
+// RAM, which something else can be holding. It would be four times that with
+// 32-bit samples: the wire has 32 bits per slot and only the high 16 are used.
 bool open(i2s_chan_handle_t& channel, int rate, bool mic) {
   const VoicePins& pins = s_cfg.pins;
   i2s_chan_config_t port = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
@@ -114,7 +120,9 @@ bool open(i2s_chan_handle_t& channel, int rate, bool mic) {
     i2s_std_config_t cfg = {};
     cfg.clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(static_cast<uint32_t>(rate));
     cfg.slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(
-        I2S_DATA_BIT_WIDTH_32BIT, mic ? I2S_SLOT_MODE_MONO : I2S_SLOT_MODE_STEREO);
+        I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_MONO);
+    cfg.slot_cfg.slot_bit_width = I2S_SLOT_BIT_WIDTH_32BIT;
+    cfg.slot_cfg.ws_width = 32;
     if (mic) cfg.slot_cfg.slot_mask = I2S_STD_SLOT_LEFT;  // L/R tied to GND
     cfg.gpio_cfg.mclk = I2S_GPIO_UNUSED;
     cfg.gpio_cfg.bclk = static_cast<gpio_num_t>(pins.bclk);
@@ -137,12 +145,11 @@ bool open(i2s_chan_handle_t& channel, int rate, bool mic) {
 // Raises `peak` to the loudest sample.
 size_t read_mic(int16_t* out, size_t room, int& peak) {
   size_t got = 0;
-  if (i2s_channel_read(s_rx, s_chunk, kChunk * sizeof(int32_t), &got, 200) != ESP_OK) return 0;
-  const size_t n = std::min(got / sizeof(int32_t), room);
-  for (size_t i = 0; i < n; i++) {
-    out[i] = static_cast<int16_t>(s_chunk[i] >> 16);
-    peak = std::max(peak, std::abs(static_cast<int>(out[i])));
-  }
+  // Never more than there is room for: what the driver gives is gone from it.
+  const size_t want = std::min(kChunk, room);
+  if (i2s_channel_read(s_rx, out, want * sizeof *out, &got, 200) != ESP_OK) return 0;
+  const size_t n = got / sizeof *out;
+  for (size_t i = 0; i < n; i++) peak = std::max(peak, std::abs(static_cast<int>(out[i])));
   return n;
 }
 
@@ -156,7 +163,7 @@ void log_level(size_t frames, int peak) {
 }
 
 // From here on what is recorded is a turn, and whatever was going on is over.
-void begin_turn() {
+void begin_turn(size_t frames) {
   {
     std::lock_guard<std::mutex> lock(s_mu);
     s_turn++;   // before the recording it had is overwritten
@@ -164,22 +171,25 @@ void begin_turn() {
     s_recorded = false;
     s_hear = true;
     s_say.clear();
+    s_playback = Playback::kSilent;   // one may have started since the press
   }
-  memcpy(s_clip, s_start, kMinFrames * sizeof(int16_t));
-  s_frames = kMinFrames;
+  memcpy(s_clip, s_start, frames * sizeof(int16_t));
+  s_frames = frames;
   xTaskNotifyGive(s_speech);
   bus().publish("voice.listening");
 }
 
-void record() {
+void record(int64_t pressed_us) {
   int peak = 0;
   size_t frames = 0, released = 0;
-  while (released < kReleaseChunks && frames < kMinFrames) {
-    frames += read_mic(s_start + frames, kMinFrames - frames, peak);
+  // By the clock and not by what was recorded: the first reads give what was
+  // queued, and return at once.
+  while (ms_since(pressed_us) < kTapMs && frames < kStartFrames) {
+    frames += read_mic(s_start + frames, kStartFrames - frames, peak);
     released = ptt_held() ? 0 : released + 1;
   }
-  if (frames < kMinFrames) return;
-  begin_turn();
+  if (released > 1) return;   // one can be a bounce
+  begin_turn(frames);
   int misses = 0;   // a microphone that stopped must not hold the turn for ever
   while (released < kReleaseChunks && frames < kMaxFrames && misses < 10) {
     const size_t n = read_mic(s_clip + frames, kMaxFrames - frames, peak);
@@ -226,11 +236,10 @@ void play() {
       const size_t n = xStreamBufferReceive(s_stream, in, sizeof in, pdMS_TO_TICKS(20)) / sizeof(int16_t);
       if (n == 0 && filled) break;
       for (size_t i = 0; i < n; i++) {
-        const float v = std::clamp(filter(in[i]) * kSpeechGain, -32768.0f, 32767.0f);
-        s_chunk[i * 2] = s_chunk[i * 2 + 1] = static_cast<int32_t>(v) * 65536;
+        in[i] = static_cast<int16_t>(std::clamp(filter(in[i]) * kSpeechGain, -32768.0f, 32767.0f));
       }
       size_t wrote = 0;
-      if (n) i2s_channel_write(s_tx, s_chunk, n * 2 * sizeof(int32_t), &wrote, 1000);
+      if (n) i2s_channel_write(s_tx, in, n * sizeof *in, &wrote, 1000);
     }
     if (!cut) vTaskDelay(pdMS_TO_TICKS(kDrainMs));
     amp(false);
@@ -255,10 +264,11 @@ void voice_task(void*) {
       continue;
     }
     if (ptt_held()) {
+      const int64_t pressed_us = esp_timer_get_time();
       vTaskDelay(pdMS_TO_TICKS(kPressMs));
       if (!ptt_held()) continue;
       s_playback = Playback::kSilent;
-      record();
+      record(pressed_us);
     } else if (ready_to_play()) {
       play();
     } else {
@@ -307,9 +317,14 @@ void say(const std::string& text) {
     if (interrupted()) return;
     vTaskDelay(pdMS_TO_TICKS(20));
   }
-  xStreamBufferReset(s_stream);
-  s_rate = speech_rate(access.provider);
-  s_playback = Playback::kFilling;
+  {
+    // With the lock, or a turn that begins right now would not silence it.
+    std::lock_guard<std::mutex> lock(s_mu);
+    if (s_hear) return;
+    xStreamBufferReset(s_stream);
+    s_rate = speech_rate(access.provider);
+    s_playback = Playback::kFilling;
+  }
 
   const int64_t start_us = esp_timer_get_time();
   bool first = true;
@@ -325,7 +340,7 @@ void say(const std::string& text) {
     return true;
   };
   const char* reason = speak(access, text, [&](const uint8_t* data, size_t len) {
-    if (len == 0) return true;
+    if (len == 0) return s_playback == Playback::kFilling;
     if (first) ESP_LOGI(TAG, "first sound after %d ms", ms_since(start_us));
     first = false;
     if (has_odd) {
@@ -341,6 +356,7 @@ void say(const std::string& text) {
   // Only if nobody cut in.
   Playback filling = Playback::kFilling;
   s_playback.compare_exchange_strong(filling, Playback::kFilled);
+  s_problem = reason;
   if (reason) ESP_LOGE(TAG, "not said: %s", reason);
 }
 
@@ -360,6 +376,10 @@ void speech_task(void*) {
       if (hear) hear_turn(turn);
       else if (!text.empty()) say(text);
       else break;
+      // What this board runs out of. Voice has the brain and the web UI beside it.
+      ESP_LOGI(TAG, "internal RAM: %u bytes free, %u at the lowest",
+               static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)),
+               static_cast<unsigned>(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL)));
     }
   }
 }
@@ -380,10 +400,9 @@ bool setup() {
 
   const auto psram = [](size_t bytes) { return heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM); };
   s_clip = static_cast<int16_t*>(psram(kMaxFrames * sizeof(int16_t)));
-  s_start = static_cast<int16_t*>(psram(kMinFrames * sizeof(int16_t)));
-  s_chunk = static_cast<int32_t*>(psram(kChunk * sizeof(int32_t)));
+  s_start = static_cast<int16_t*>(psram(kStartFrames * sizeof(int16_t)));
   s_stream = xStreamBufferCreateWithCaps(kStreamBytes, 1, MALLOC_CAP_SPIRAM);
-  if (!s_clip || !s_start || !s_chunk || !s_stream) {
+  if (!s_clip || !s_start || !s_stream) {
     ESP_LOGE(TAG, "no PSRAM for the recording");
     return false;
   }
@@ -394,11 +413,9 @@ void undo() {
   close(s_rx);
   heap_caps_free(s_clip);
   heap_caps_free(s_start);
-  heap_caps_free(s_chunk);
   if (s_stream) vStreamBufferDeleteWithCaps(s_stream);
   if (s_speech) vTaskDeleteWithCaps(s_speech);
   s_clip = s_start = nullptr;
-  s_chunk = nullptr;
   s_stream = nullptr;
   s_speech = nullptr;
 }
@@ -407,6 +424,7 @@ void undo() {
 
 bool voice_start(const VoiceConfig& cfg) {
   s_cfg = cfg;
+  silence_key_log();
   // Both stacks are in PSRAM because internal RAM is what this board runs out
   // of, so nothing on these tasks may write to flash.
   if (!setup() ||
@@ -415,18 +433,21 @@ bool voice_start(const VoiceConfig& cfg) {
       xTaskCreatePinnedToCoreWithCaps(voice_task, "voice", 6144, nullptr, 5, nullptr, 1,
                                       MALLOC_CAP_SPIRAM) != pdPASS) {
     undo();
+    s_problem = "no_audio";
     ESP_LOGE(TAG, "no audio");
     return false;
   }
   bus().subscribe("speech.say", [](const Event& ev) {
-    if (!s_recorded) return;   // it is on the screen; the owner is talking
     {
       std::lock_guard<std::mutex> lock(s_mu);
+      if (!s_recorded) return;   // it is on the screen; the owner is talking
       s_say = ev.payload;
     }
     xTaskNotifyGive(s_speech);
   });
   return true;
 }
+
+const char* voice_problem() { return s_problem; }
 
 }  // namespace buddy

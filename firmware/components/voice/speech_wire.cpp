@@ -114,6 +114,16 @@ std::optional<std::string> read_transcript(const std::string& json) {
   return out;
 }
 
+const char* failure(int status, std::string_view body) {
+  const auto says = [body](const char* word) { return body.find(word) != body.npos; };
+  // Before the status: each provider files these under a different one.
+  if (status == 402 || says("quota_exceeded") || says("insufficient_quota"))
+    return voice_error::kPlan;
+  if (status == 401 || status == 403 || says("invalid_api_key")) return voice_error::kAuth;
+  if (status == 429 || says("rate_limit_exceeded")) return voice_error::kRateLimit;
+  return voice_error::kBadReply;
+}
+
 std::string speech_request(const std::string& text) {
   cJSON* root = cJSON_CreateObject();
   cJSON_AddStringToObject(root, "text", text.c_str());

@@ -23,12 +23,13 @@
 
 namespace buddy {
 
-// The same words as brain_error, so that a pack handles both alike.
+// The same words as brain_error and a few more, so that a pack handles both alike.
 namespace voice_error {
 constexpr char kOffline[] = "offline";
 constexpr char kNoKey[] = "no_key";
 constexpr char kAuth[] = "auth";
 constexpr char kRateLimit[] = "rate_limit";
+constexpr char kPlan[] = "plan";         // no credit left, or not in what is paid for
 constexpr char kTimeout[] = "timeout";
 constexpr char kBadReply[] = "bad_reply";
 constexpr char kUnheard[] = "unheard";   // it worked, and there were no words
@@ -58,5 +59,10 @@ struct VoiceConfig {
 // False when there is no audio: bad pins, no PSRAM, no memory. Optional
 // hardware must not cost the creature its face.
 bool voice_start(const VoiceConfig& cfg);
+
+// Why the last sentence was not said, in the same words, or "no_audio" if
+// voice_start() failed. Null when all is well. For the settings page and not an
+// event: a pack that answered it with another sentence would never stop.
+const char* voice_problem();
 
 }  // namespace buddy

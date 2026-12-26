@@ -40,6 +40,10 @@ CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
 # count is in webui_start().
 CONFIG_LWIP_MAX_SOCKETS=13
 
+# The headers of the answer that opens OpenAI's WebSocket have to fit in here,
+# and cookies come in them. With the default 1024 it may never connect.
+CONFIG_WS_BUFFER_SIZE=2048
+
 # mDNS stays up while the buddy is online, and every packet waiting for its task
 # holds a receive buffer of up to 1.5 KB. The brain's TLS handshake keeps that
 # task waiting ~2 s with about 14 KB of internal RAM free (measured), less than

@@ -184,7 +184,7 @@ static int test_old_layout() {
   // Untouched ones were zero's: there is nothing to keep.
   blank_flash();
   put(flash + "/pack.json", "{}");
-  put(flash + "/reflexes/main.be", slurp("../../packs/zero/reflexes/main.be"));
+  put(flash + "/reflexes/main.be", slurp("test_packs/old_main.be"));
   boot();
   CHECK(pack_active() == "zero" && !fs::exists(flash + "/reflexes") && !fs::exists(flash + "/pack.json"));
   return 0;
