@@ -159,7 +159,7 @@ inline bool has_object_member(const char* json, const char* key) {
 
 // Sent with every question, and held in internal RAM several times over while
 // one is in flight. Measured on an S3 after three asks, least free: 13.8 KB with
-// 229 bytes, 2.6 KB with 2048.
+// 229 bytes, 7 KB with 1024, 2.6 KB with 2048.
 constexpr size_t kMaxSystemPrompt = 1024;
 
 // Strict: no overlong forms, no surrogates, nothing past U+10FFFF.
