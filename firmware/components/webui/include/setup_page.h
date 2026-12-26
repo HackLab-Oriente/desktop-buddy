@@ -56,7 +56,7 @@ inline std::string setup_page(std::string_view html, std::string_view notice, st
 
   std::string out(html.substr(0, n));
   if (!notice.empty())
-    out += "<p role='alert' style='background:#fdecea;color:#8a1c12;padding:0.75em;border-radius:4px'>" +
+    out += "<p role='alert' style='background:#fdecea;color:#8a1c12;padding:0.75em;border-radius:4px;overflow-wrap:anywhere'>" +
            html_escape(notice) + "</p>";
   out += html.substr(n + kNotice.size(), s - n - kNotice.size());
   out += html_escape(ssid);
