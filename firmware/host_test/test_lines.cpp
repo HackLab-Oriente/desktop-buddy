@@ -309,7 +309,7 @@ static int test_pack_load(const std::string& zero) {
   // Without PSRAM the sentences must not take the RAM the face needs.
   put("lines/neutral.txt", std::string(20000, 'a') + "\n");
   stub_psram = 0;
-  CHECK(pack_load(dir.c_str()) && say("neutral") != "<mute>");
+  CHECK(pack_load(dir.c_str()) && say("neutral") == "<mute>");   // nor those of another pack
   put("lines/neutral.txt", "Aqui.\n");
   CHECK(pack_load(dir.c_str()));
   CHECK(lines_stats().chains == 0 && say("neutral") == "Aqui.");
