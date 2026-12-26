@@ -131,7 +131,7 @@ void load_config() {
   snprintf(name, sizeof name, "buddy-%02x%02x", mac[4], mac[5]);
   buddy::config_start({
       .device_name = name,
-      .brain_model = "claude-haiku-4-5",
+      .brain_model = "claude-haiku-5-5",
       .brain_api_key = CONFIG_BUDDY_ANTHROPIC_API_KEY,
   });
 }

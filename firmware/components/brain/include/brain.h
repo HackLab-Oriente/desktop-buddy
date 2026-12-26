@@ -38,7 +38,7 @@ constexpr char kBusy[] = "busy";           // a call is already in flight
 
 struct BrainAccess {
   std::string api_key;        // empty: never configured
-  std::string model;          // e.g. "claude-haiku-4-5"
+  std::string model;          // e.g. "claude-haiku-5-5"
 };
 
 struct BrainConfig {

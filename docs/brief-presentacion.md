@@ -85,7 +85,7 @@ oro: **nunca brick** — sin red sigue vivo, sin nube sigue siendo tuyo.
   activo con audio propio silenciado (half-duplex, sin cancelación de eco);
   soltar = fin de la frase (sin VAD). Un POST HTTPS del clip completo, sin
   streaming.
-- Proveedores recomendados (intercambiables): Claude Haiku 4.5 (cerebro),
+- Proveedores recomendados (intercambiables): Claude Haiku 5.5 (cerebro),
   OpenAI mini-transcribe (STT) y mini-tts (TTS). **~medio centavo de
   dólar por interacción de voz** (~$7/mes con uso intenso). Preset alternativo
   de una sola cuenta (todo OpenAI).

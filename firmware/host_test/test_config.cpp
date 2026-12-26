@@ -20,7 +20,7 @@ void check(bool ok, const std::string& what) {
   if (!ok) failed++;
 }
 
-const Config kFactory = {"buddy-a3f2", "claude-haiku-4-5", ""};
+const Config kFactory = {"buddy-a3f2", "claude-haiku-5-5", ""};
 
 ConfigChange parsed(const std::string& json) {
   ConfigChange change;
@@ -65,7 +65,7 @@ int main() {
             config_get().device_name == "pepe",
         "survives a restart");
   check(applied(R"({"brain":{"model":"","api_key":""}})") == "brain" &&
-            config_get().brain_model == "claude-haiku-4-5" && config_get().brain_api_key.empty() &&
+            config_get().brain_model == "claude-haiku-5-5" && config_get().brain_api_key.empty() &&
             g_nvs.count("brain.key") == 0,
         "empty goes back to the factory value, and erases the key");
   check(applied(R"({"brain":{"api_key":""}})").empty(), "erasing it twice");
