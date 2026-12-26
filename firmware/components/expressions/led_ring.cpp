@@ -194,7 +194,7 @@ void led_start() {
     const std::string& mood = (*faces)[i].mood;
     if (!mood.empty()) select_mood(mood.c_str(), true);
   };
-  // The first face.emotion does not arrive until after the network is up (~25 s);
+  // The first face.emotion does not arrive until after the network is up (up to 15 s);
   // until then the ring is the pack's "neutral" too.
   follow("neutral");
   bus().subscribe("face.emotion", [follow](const Event& ev) { follow(ev.payload.c_str()); });
