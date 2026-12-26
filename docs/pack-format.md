@@ -79,7 +79,7 @@ ambos, así el contenido puede migrar de nivel sin tocar scripts.
 el pack; el loader rechaza packs del futuro y corre los antiguos en modo
 compatibilidad.
 - `brain.system_prompt`: quién es el buddy y cómo habla, incluido el idioma en
-que responde (`language` todavía no lo decide). Va con cada pregunta, hasta 2048
+que responde (`language` todavía no lo decide). Va con cada pregunta, hasta 1024
 bytes en UTF-8. El firmware le añade después el formato de la respuesta. Si falta
 o no sirve, usa un carácter mínimo propio y lo dice en el log.
 - `brain.guardrails`: **todavía no se lee**, y el log lo avisa. Se concatenarán de forma no

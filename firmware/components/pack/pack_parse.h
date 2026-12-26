@@ -158,8 +158,9 @@ inline bool has_object_member(const char* json, const char* key) {
 }
 
 // Sent with every question, and held in internal RAM several times over while
-// one is in flight.
-constexpr size_t kMaxSystemPrompt = 2048;
+// one is in flight. Measured on an S3 after three asks, least free: 13.8 KB with
+// 229 bytes, 2.6 KB with 2048.
+constexpr size_t kMaxSystemPrompt = 1024;
 
 // Strict: no overlong forms, no surrogates, nothing past U+10FFFF.
 inline bool utf8_ok(const std::string& s) {
@@ -218,7 +219,7 @@ inline std::string parse_system_prompt(const std::string& manifest,
   if (control)
     *problem = "brain.system_prompt has a control character";
   else if (out.size() > kMaxSystemPrompt)
-    *problem = "brain.system_prompt is over 2048 bytes";
+    *problem = "brain.system_prompt is over 1024 bytes";
   // A file saved as Latin-1 parses, and then the API refuses every question.
   else if (!utf8_ok(out))
     *problem = "brain.system_prompt is not UTF-8";

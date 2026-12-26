@@ -318,7 +318,7 @@ static int test_system_prompt() {
   // \u0000 cut the text there: "never" stayed and what it forbade was gone.
   CHECK(prompt("Nunca\\u0000 hables de medicinas.").empty() && problem);
   CHECK(prompt("\\u0000Eres un gato.").empty() && problem);
-  // 2048 of these fit the limit and were 12 KB in the request.
+  // Each one of these is six bytes in the request.
   CHECK(prompt("Eres\\u0001 un gato.").empty() && problem);
 
   // Not read yet, so it is said. The rest of the character stands.

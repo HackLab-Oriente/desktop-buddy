@@ -129,7 +129,7 @@ temperatura o presencia. Un pack no puede hacer nada «cada cinco minutos» ni
   `touch.down`. La respuesta tarda unos segundos.
 - El cerebro solo elige entre `neutral`, `happy`, `curious`, `sleepy`,
   `surprised`, `angry`, `sad` y `suspicious`. No conoce las caras que inventes.
-- `brain.system_prompt` puede tener hasta 2048 bytes, en UTF-8. Va con cada
+- `brain.system_prompt` puede tener hasta 1024 bytes, en UTF-8. Va con cada
   pregunta: cuanto más largo, más cuesta cada respuesta.
 - `main.be` puede pesar hasta 32 KB, contando los bloques si se hizo con ellos,
   con menos de 10 bloques uno dentro de otro.
