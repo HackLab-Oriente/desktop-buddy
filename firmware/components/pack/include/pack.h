@@ -8,11 +8,17 @@
 //
 // Never fatal. A missing, unreadable or malformed pack leaves the built-in
 // tables in place and the buddy boots with a face.
+#include <string>
+
 namespace buddy {
 
-// Reads <root>/pack.json (moods, markov, pools), <root>/faces/expressions.json
+// Reads <root>/pack.json (moods, markov, pools, brain), <root>/faces/expressions.json
 // and the sentences in <root>/lines/.
 // Returns true if any of them took effect.
 bool pack_load(const char* root = "/flash");
+
+// Who the pack says the buddy is, for the brain. Empty if it does not say.
+// Only pack_load() writes it.
+const std::string& pack_system_prompt();
 
 }  // namespace buddy
