@@ -16,7 +16,6 @@ namespace buddy {
 namespace packparse {
 
 constexpr size_t kMaxBankBytes = 64 * 1024;
-constexpr size_t kMaxEditBytes = 72 * 1024;   // a bank, its escapes and the rest
 
 struct PackEdit {
   std::optional<std::string> system_prompt;
@@ -27,12 +26,12 @@ struct PackEdit {
 
 // The text of a bank, or why not.
 inline const char* bank_error(const std::string& text) {
-  if (text.size() > kMaxBankBytes) return "lines.size";
   if (!utf8_ok(text)) return "lines";
   for (const char c : text)
     if (static_cast<unsigned char>(c) < 0x20 && !std::strchr("\t\r\n", c)) return "lines";
   std::string copy = text;
-  return normalize_bank(copy) > 0 ? "lines.long" : nullptr;
+  if (normalize_bank(copy) > 0) return "lines.long";
+  return copy.size() > kMaxBankBytes ? "lines.size" : nullptr;   // as it will be saved
 }
 
 // Null, or the name of what is wrong.

@@ -21,6 +21,10 @@ publican y escuchan cada evento: [event-registry.html](event-registry.html).
 - `bus().publish(name, payload)` encola; la entrega ocurre en `pump()`,
   ejecutado por la tarea del bus. **Los handlers por tanto nunca corren en
   paralelo** y no necesitan locks propios.
+- `bus().call(fn, espera)` ejecuta `fn` en la tarea del bus, entre dos tandas de
+  eventos, y espera a que termine. Es para órdenes que necesitan respuesta, como
+  guardar un cambio del pack desde la web. Solo en C++, y nunca desde un handler,
+  que se esperaría a sí mismo.
 - **La capa de reflejos se suscribe a `*`** y pasa todo a la VM de Berry salvo
   `system.reload`. Por eso un pack puede reaccionar a cualquier evento de esta
   página sin tocar el firmware — es la forma más concreta que tiene «el
@@ -141,7 +145,6 @@ reflejo diría las cosas dos veces.
 | `config.changed` | secciones, separadas por coma (`"device,brain"`) | config | se guardaron ajustes y esas secciones cambiaron de verdad. **Nunca lleva valores**: los packs están suscritos al bus. `wifi` nunca aparece, porque cambiar la red reinicia |
 | `config.setup` | SSID del AP (`"buddy-a3f2"`) | net | se abrió el portal, al arrancar o después; la cara enseña el QR. Cuándo se abre: [config-api.md](config-api.md). **Nunca lleva la clave del AP**: los packs están suscritos al bus, así que la cara la lee con `esp_wifi_get_config` |
 | `config.closed` | — | net | el portal se cerró, con `touch.hold` o por tiempo, y el AP ya está apagado; la cara quita el QR. Al guardar una red desde el portal no suele salir, porque el buddy se reinicia; sí sale si alguien lo cierra antes |
-| `pack.changed` | id del pack activo (`"mi-buddy"`) | pack | el dueño cambió el carácter o las frases del pack, y ya están en uso. **Es un hecho, no una orden**: ningún evento cambia el pack, para que un reflejo no pueda escuchar la orden y repetirla en bucle |
 
 ## Eventos propuestos
 
@@ -169,6 +172,7 @@ Tres reglas para esta sección:
 | `timer.idle` | — | Firmware | [architecture.md](architecture.md) | pasó el tiempo sin interacción que fije el pack (300 s por defecto). **Sin el `_5m` en el nombre**: la propuesta de sentidos hace el intervalo configurable, y un nombre con el número dentro se vuelve falso el día que alguien lo cambie |
 | `timer.active` | — | Firmware | [architecture.md](architecture.md) | vuelve la interacción tras un `timer.idle`. Va en pareja: un umbral suelto tartamudea en el borde |
 | `storage.sd.gone` | — | Firmware | [pack-format.md](pack-format.md) | se quitó la tarjeta SD y los assets de `media/` dejan de resolver. Un evento, no un crash |
+| `pack.changed` | id del pack nuevo | Firmware | [pack-format.md](pack-format.md) | el pack terminó de cargarse y sus tablas ya están en pie. **Es un hecho, no una orden**: pedir el cambio es `buddy.pack_load()`, un método, justamente para que ningún reflejo pueda escuchar la orden y republicarla en bucle |
 | `webhook.*` | — | Firmware | [architecture.md](architecture.md) | **solo hub, v2+.** No es un evento del buddy; se lista para que nadie lo confunda con uno |
 
 ## Espacios de nombres
@@ -182,7 +186,7 @@ responsable de ese equipo.
 |---|---|---|
 | `touch.*`, `nfc.*`, `sense.*` | Electrónica | `touch.*` y `nfc.*` vivos; ningún `sense.*` propuesto |
 | `voice.*`, `sound.*` | Voz | **ninguno vivo**; 4 propuestos — los fija el equipo de voz |
-| `pack.*` | Firmware | `pack.changed` vivo |
+| `pack.*` | Firmware | **ninguno vivo**; 1 propuesto (`pack.changed`) |
 | `face.*`, `led.*` | Personalidad + Firmware | vivos |
 | `speech.*` | Firmware | `speech.say` y `speech.line` vivos |
 | `config.*` | Web UI | vivos: `config.changed`, `config.setup` y `config.closed`. Contrato en [config-api.md](config-api.md) |

@@ -103,15 +103,25 @@ bool read_file(const std::string& path, std::string* out, size_t max_bytes) {
   return got == size;
 }
 
-bool write_file(const std::string& path, const char* data, size_t size) {
-  const std::string staged = path + ".new";
-  FILE* f = fopen(staged.c_str(), "wb");
+bool stage(const std::string& path, const char* data, size_t size) {
+  FILE* f = fopen((path + ".new").c_str(), "wb");
   if (!f) return false;
   bool ok = fwrite(data, 1, size, f) == size;
   ok = fclose(f) == 0 && ok;   // a full disk may only show here
-  if (ok && rename(staged.c_str(), path.c_str()) == 0) return true;
-  unlink(staged.c_str());
+  if (!ok) unstage(path);
+  return ok;
+}
+
+bool commit(const std::string& path) {
+  if (rename((path + ".new").c_str(), path.c_str()) == 0) return true;
+  unstage(path);
   return false;
+}
+
+void unstage(const std::string& path) { unlink((path + ".new").c_str()); }
+
+bool write_file(const std::string& path, const char* data, size_t size) {
+  return stage(path, data, size) && commit(path);
 }
 
 bool exists(const std::string& path) {

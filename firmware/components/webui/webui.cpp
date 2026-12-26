@@ -3,11 +3,8 @@
 #include "berry_host.h"
 #include "bus.h"
 #include "config.h"
-#include "face_model.h"
 #include "host_header.h"
-#include "lines.h"
 #include "pack.h"
-#include "pack_edit.h"
 #include "payload_parser.h"
 #include "setup_page.h"
 #include "urldecode.h"
@@ -19,9 +16,11 @@
 #include <ctype.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <memory>
 #include <mutex>
 
 #include "cJSON.h"
+#include "esp_heap_caps.h"
 #include "esp_http_server.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
@@ -567,45 +566,42 @@ esp_err_t post_config(httpd_req_t* req) {
 // How long the bus may take to get to what a page asks of it.
 constexpr int kBusWaitMs = 3000;
 
-// The pack as its files have it, with all the sentences. ?of=zero is the one
-// that came with the firmware, for bringing back what was there.
+// The active pack as its files have it, with all the sentences, or the one in
+// ?id=: "zero" is for bringing back what came with the firmware.
 esp_err_t get_pack(httpd_req_t* req) {
   if (!owner_only(req)) return ESP_OK;
-  char query[16] = {0};
-  const bool factory =
-      httpd_req_get_url_query_str(req, query, sizeof query) == ESP_OK && strcmp(query, "of=zero") == 0;
+  char query[48] = {0}, id[40] = {0};
+  if (httpd_req_get_url_query_str(req, query, sizeof query) == ESP_OK)
+    httpd_query_key_value(query, "id", id, sizeof id);
   std::string text;
-  if (!bus().call([&] { text = pack_export(factory); }, kBusWaitMs))
+  if (!bus().call([&] { text = pack_export(id); }, kBusWaitMs))
     return send_text(req, "503 Service Unavailable", "busy");
   if (text.empty())
-    return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "no pack in flash");
+    return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "no such pack in flash");
   httpd_resp_set_type(req, "application/json");
   httpd_resp_set_hdr(req, "Cache-Control", "no-store");
   httpd_resp_set_hdr(req, "X-Content-Type-Options", "nosniff");
   return httpd_resp_send(req, text.data(), text.size());
 }
 
-// A body of `max_bytes` at most. Answers for itself when it fails.
-bool read_json(httpd_req_t* req, size_t max_bytes, std::string* body) {
-  if (!content_type_ok(req)) {
-    httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "send content-type: application/json");
-    return false;
-  }
-  if (req->content_len == 0 || req->content_len > max_bytes) {
-    httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "body is empty or too large");
-    return false;
-  }
-  body->resize(req->content_len);
-  return read_body(req, body->data());
-}
-
 // The parsing is on the bus task as well: it nests, and httpd's stack is short.
 esp_err_t post_pack(httpd_req_t* req) {
   if (!may_change(req)) return ESP_OK;
-  std::string body;
-  if (!read_json(req, packparse::kMaxEditBytes, &body)) return ESP_OK;
+  if (!content_type_ok(req))
+    return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "send content-type: application/json");
+  if (req->content_len == 0) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "empty body");
+  if (req->content_len > pack_change_limit())
+    return send_text(req, "422 Unprocessable Content", "lines.size");
+  // Not a string: up to 16 KB that would come out of the internal RAM that WiFi
+  // and TLS live on, and one that does not fit restarts the board.
+  const std::unique_ptr<char, void (*)(void*)> body(
+      static_cast<char*>(heap_caps_malloc_prefer(req->content_len, 2, MALLOC_CAP_SPIRAM, MALLOC_CAP_DEFAULT)),
+      heap_caps_free);
+  if (!body) return send_text(req, "503 Service Unavailable", "busy");
+  if (!read_body(req, body.get())) return ESP_FAIL;
+
   PackChange result{PackChange::Status::kFailed};
-  if (!bus().call([&] { result = pack_change(body); }, kBusWaitMs))
+  if (!bus().call([&] { result = pack_change(body.get(), req->content_len); }, kBusWaitMs))
     return send_text(req, "503 Service Unavailable", "busy");
   switch (result.status) {
     case PackChange::Status::kSaved: return send_text(req, "200 OK", "saved");
@@ -615,23 +611,18 @@ esp_err_t post_pack(httpd_req_t* req) {
   return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "not saved");
 }
 
-// Shows a face with a sentence, saved or not. Changes nothing.
 esp_err_t post_try(httpd_req_t* req) {
   if (!may_change(req)) return ESP_OK;
-  std::string body;
-  if (!read_json(req, 1024, &body)) return ESP_OK;
+  if (!content_type_ok(req))
+    return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "send content-type: application/json");
+  if (req->content_len == 0 || req->content_len > 1024)
+    return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "body must be 1..1024 bytes");
+  std::string body(req->content_len, '\0');
+  if (!read_body(req, body.data())) return ESP_FAIL;
   const char* wrong = nullptr;
-  const bool ran = bus().call([&] {
-    std::string expression, text;
-    wrong = packparse::parse_try(body, &expression, &text);
-    if (!wrong && emotion_index(expression.c_str()) < 0) wrong = "expression";
-    if (wrong) return;
-    bus().publish("face.emotion", expression);
-    if (!text.empty()) bus().publish("speech.say", text);
-  }, kBusWaitMs);
-  if (!ran) return send_text(req, "503 Service Unavailable", "busy");
-  if (wrong) return send_text(req, "422 Unprocessable Content", wrong);
-  return send_text(req, "200 OK", "shown");
+  if (!bus().call([&] { wrong = pack_try(body); }, kBusWaitMs))
+    return send_text(req, "503 Service Unavailable", "busy");
+  return wrong ? send_text(req, "422 Unprocessable Content", wrong) : send_text(req, "200 OK", "shown");
 }
 
 struct Route {

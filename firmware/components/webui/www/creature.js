@@ -196,7 +196,7 @@ async function load() {
   } else {
     // Only for bringing things back: without it the page still works.
     try {
-      const res = await request('/pack?of=zero', { cache: 'no-store' });
+      const res = await request('/pack?id=zero', { cache: 'no-store' });
       if (res.ok) original = readPack(res.text);
     } catch (err) { console.error(err); }
   }

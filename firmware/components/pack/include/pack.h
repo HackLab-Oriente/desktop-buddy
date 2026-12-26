@@ -8,12 +8,15 @@
 // Never fatal. A missing, unreadable or malformed pack gives way to zero, and
 // without that one the built-in tables stay and the buddy boots with a face.
 //
-// Emits: pack.changed (the id), when what the pack says changed after boot
+// Emits: face.emotion · speech.say, when the web UI tries a sentence
 #include <string>
 
 namespace buddy {
 
 constexpr char kFactoryPack[] = "zero";
+// What the owner's copy of it is called, until they can choose.
+constexpr char kOwnPack[] = "mi-buddy";
+constexpr char kOwnPackName[] = "Mi buddy";
 
 // Once, on the main task, with /flash mounted and before face_start().
 // `active` is the id saved the last time; `save_active` keeps a new one, and
@@ -39,14 +42,23 @@ struct PackChange {
 // One change from the web UI, see pack_edit.h. Saved and in use when it returns:
 // the character from the next question and the sentences from the next one said.
 // On the bus task only, because that is where sentences are said.
-PackChange pack_change(const std::string& body);
+PackChange pack_change(const char* body, size_t size);
 
-// The active pack, or the factory one, as the JSON that GET /pack answers; empty
-// if it cannot be read. On the bus task too, so that no change is half in it.
-std::string pack_export(bool factory);
+// {"expression", "text"}: that face with that sentence on the screen, and nothing
+// saved. Null, or the name of what is wrong. On the bus task only.
+const char* pack_try(const std::string& body);
+
+// The longest body of a change that this board has the memory to take.
+size_t pack_change_limit();
+
+// A pack as the JSON that GET /pack answers, the active one when `id` is empty.
+// Empty if there is no such pack. On the bus task too, so that no change is half
+// in it.
+std::string pack_export(const std::string& id = "");
 
 // Reads the tables, the character and the sentences of the pack in `root`.
-// Returns true if any of them took effect. pack_start() calls it.
+// Returns true if any of them took effect. Here for the host tests: the firmware
+// calls pack_start(), which knows what to do when it returns false.
 bool pack_load(const char* root);
 
 }  // namespace buddy

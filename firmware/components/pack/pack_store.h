@@ -22,6 +22,10 @@ bool read_image(const char* data, size_t size, std::vector<File>* out);
 // `max_bytes` 0 is no limit. `out` is empty whenever this returns false.
 bool read_file(const std::string& path, std::string* out, size_t max_bytes = 0);
 bool write_file(const std::string& path, const char* data, size_t size);
+// The two halves of write_file(), for two files that have to change together.
+bool stage(const std::string& path, const char* data, size_t size);
+bool commit(const std::string& path);
+void unstage(const std::string& path);
 bool exists(const std::string& path);
 bool remove_tree(const std::string& path);
 bool copy_tree(const std::string& from, const std::string& to);

@@ -210,7 +210,7 @@ extern "C" void app_main() {
   // cosmetic. The pack REPLACES the expression and mood tables, and the render
   // task reads those tables every frame — swapping them under a running
   // renderer is a use-after-free, not a style question. Only the first boot of
-  // a board pays for a format and for writing packs/zero.
+  // a board pays for a format, and only one with a new packs/zero for writing it.
   mount_flash();
   buddy::pack_start(buddy::config_get().pack_active, [](const std::string &id) {
     buddy::ConfigChange change;

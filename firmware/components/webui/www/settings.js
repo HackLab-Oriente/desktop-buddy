@@ -57,7 +57,7 @@ const PARTS = [
         hint: ({ mode }) => ({
           pin: 'Sale en la pantalla del buddy: hay que estar delante.',
           password: 'Sirve también desde otra habitación.',
-          none: 'Cualquiera en tu red puede cambiar los reflejos y los ajustes.',
+          none: 'Cualquiera en tu red puede cambiar la criatura, los reflejos y los ajustes.',
         })[mode] },
       { id: 'password', label: 'Contraseña', max: 64, secret: true, when: ({ mode }) => mode === 'password',
         hint: () => (config.auth.password_set
@@ -67,7 +67,7 @@ const PARTS = [
     action: 'Guardar',
     change: ({ mode, password }) => ({ auth: mode === 'password' && password ? { mode, password } : { mode } }),
     confirm: ({ mode }) => (mode === 'none'
-      ? '¿Quitar la protección? Cualquiera en tu red podrá cambiar los reflejos y los ajustes.' : ''),
+      ? '¿Quitar la protección? Cualquiera en tu red podrá cambiar la criatura, los reflejos y los ajustes.' : ''),
   },
   {
     id: 'device', side: 'right', piece: 'Pantalla', title: 'Nombre',

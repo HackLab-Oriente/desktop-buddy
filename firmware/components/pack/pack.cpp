@@ -189,12 +189,12 @@ void use_pack(const std::string& id) {
 
 // A copy of zero, active. `reflexes`, if not empty, takes the place of zero's.
 bool own_copy(const std::string& reflexes) {
-  std::string id = "mi-buddy";
+  std::string id = kOwnPack;
   // One that is there and not active is somebody's work: a factory reset
   // forgets which pack was active.
   for (int n = 2; packstore::exists(root_of(id)); n++) {
     if (n > 99) return false;
-    id = "mi-buddy-" + std::to_string(n);
+    id = std::string(kOwnPack) + "-" + std::to_string(n);
   }
   const std::string staged = root_of(".new");
   std::string manifest;
@@ -202,7 +202,7 @@ bool own_copy(const std::string& reflexes) {
   const bool ok =
       packstore::copy_tree(root_of(kFactoryPack), staged) &&
       read_file(staged + "/pack.json", manifest) &&
-      !(manifest = packparse::with_identity(manifest, id, "Mi buddy")).empty() &&
+      !(manifest = packparse::with_identity(manifest, id, kOwnPackName)).empty() &&
       save_file(staged + "/pack.json", manifest) &&
       (reflexes.empty() || save_file(staged + "/reflexes/main.be", reflexes)) &&
       rename(staged.c_str(), root_of(id).c_str()) == 0;
@@ -216,19 +216,37 @@ bool own_copy(const std::string& reflexes) {
   return true;
 }
 
+// The main.be of every packs/zero there was while it lived in the root, as FNV-1a.
+// One of these is not the owner's work, and a copy of it would keep the buddy on
+// old reflexes for good. The list is closed: later ones never were there.
+constexpr uint32_t kOldReflexes[] = {
+    0x24da2f4a, 0xaa26d629, 0x96e3fa81, 0xbfc79ee8, 0x20bee8a6,
+    0xdc865d92, 0x977b75b2, 0x543a9d41, 0xcea2c200, 0x648cde86,
+};
+
+bool came_with_firmware(const std::string& reflexes) {
+  uint32_t hash = 2166136261u;
+  for (const char c : reflexes) hash = (hash ^ static_cast<unsigned char>(c)) * 16777619u;
+  for (const uint32_t old : kOldReflexes)
+    if (hash == old) return true;
+  return false;
+}
+
 // Boards from before /flash/packs had one pack, in the root, and the web UI
 // could only write its reflexes. Theirs are kept and the rest was zero's.
-void move_old_layout(const std::vector<packstore::File>& zero) {
+void move_old_layout() {
   const std::string old = BUDDY_FLASH "/reflexes";
   std::string reflexes;
-  if (packstore::read_file(old + "/main.be", &reflexes) && !reflexes.empty()) {
-    bool same = false;
-    for (const packstore::File& f : zero)
-      same |= f.path == "reflexes/main.be" && reflexes == std::string(f.data, f.size);
-    if (!same && !own_copy(reflexes)) return;   // still there for the next boot
-  }
+  if (packstore::read_file(old + "/main.be", &reflexes) && !reflexes.empty() &&
+      !came_with_firmware(reflexes) && !own_copy(reflexes))
+    return;   // still there for the next boot
   for (const char* name : {"/reflexes", "/pack.json", "/faces", "/lines"})
     packstore::remove_tree(std::string(BUDDY_FLASH) + name);
+}
+
+// An id comes from NVS or from a request, and it becomes a path.
+bool is_pack(const std::string& id) {
+  return packparse::name_ok(id) && id[0] != '.' && packstore::exists(root_of(id) + "/pack.json");
 }
 
 // Small blocks go to internal RAM first, and reading a pack takes many while
@@ -264,12 +282,9 @@ void pack_start(const std::string& active, bool (*save_active)(const std::string
       !packstore::install(root_of(kFactoryPack), zero))
     ESP_LOGE(TAG, "could not put zero in flash");
 
-  // From NVS, but it becomes a path.
-  const bool there = packparse::name_ok(active) && active[0] != '.' &&
-                     packstore::exists(root_of(active) + "/pack.json");
-  if (there) use_pack(active);
+  if (is_pack(active)) use_pack(active);
   else ESP_LOGW(TAG, "no pack \"%.48s\" — using zero", active.c_str());
-  move_old_layout(zero);
+  move_old_layout();
 
   if (pack_load(pack_root().c_str()) || pack_active() == kFactoryPack) return;
   ESP_LOGW(TAG, "%s does not load — using zero", pack_active().c_str());
@@ -279,9 +294,10 @@ void pack_start(const std::string& active, bool (*save_active)(const std::string
 
 bool pack_make_own() { return pack_active() != kFactoryPack || own_copy(""); }
 
-PackChange pack_change(const std::string& body) {
+PackChange pack_change(const char* sent, size_t size) {
   using Status = PackChange::Status;
   SpareInternalRam spare;
+  const std::string body(sent, size);
   packparse::PackEdit edit;
   if (const char* wrong = packparse::parse_edit(body, &edit)) return {Status::kWrong, wrong};
 
@@ -298,11 +314,12 @@ PackChange pack_change(const std::string& body) {
     const std::string prompt = packparse::parse_system_prompt(manifest, &problem);
     if (prompt.empty()) return {Status::kWrong, "system_prompt"};
     if (!pack_make_own()) return {Status::kFailed};
-    // The copy has a name of its own.
+    // Again and not `manifest`: the copy has a name of its own. Empty is out of
+    // memory, and saving that would leave no pack.
     std::string own;
-    if (!read_file(pack_root() + "/pack.json", own) ||
-        !save_file(pack_root() + "/pack.json", packparse::with_system_prompt(own, prompt)))
-      return {Status::kFailed};
+    if (!read_file(pack_root() + "/pack.json", own)) return {Status::kFailed};
+    own = packparse::with_system_prompt(own, prompt);
+    if (own.empty() || !save_file(pack_root() + "/pack.json", own)) return {Status::kFailed};
     std::lock_guard<std::mutex> lock(s_mu);
     s_system_prompt = prompt;
   } else {
@@ -319,29 +336,48 @@ PackChange pack_change(const std::string& body) {
     }
     packparse::PackLines p = read_all_lines(from, manifest, map, face_names(), bank,
                                             edit.lines ? *edit.lines : "");
-    if (edit.lines && !edit.lines->empty()) {
-      // read_lines() leaves out whatever does not fit, and that may be another one.
-      for (const std::string& what : p.problems)
-        if (what.find("too much text") != std::string::npos) return {Status::kWrong, "lines.total"};
-    }
+    // It leaves out whatever does not fit, and that may be another one.
+    if (edit.lines && !edit.lines->empty() && p.left_out) return {Status::kWrong, "lines.total"};
     if (!pack_make_own()) return {Status::kFailed};
-    const std::string to = pack_root();
-    if (edit.lines) {
-      mkdir((to + "/lines").c_str(), 0755);
-      if (edit.lines->empty() ? !packstore::remove_tree(to + "/" + bank)
-                              : !save_file(to + "/" + bank, *edit.lines))
-        return {Status::kFailed};
+    // Both written before either is put in place, or a full flash would answer
+    // "not saved" and keep half of it for the next boot.
+    const std::string bank_path = pack_root() + "/" + bank, to_map = pack_root() + "/" + map_path;
+    const bool new_bank = edit.lines && !edit.lines->empty();
+    mkdir((pack_root() + "/lines").c_str(), 0755);
+    if (new_bank && !packstore::stage(bank_path, edit.lines->data(), edit.lines->size()))
+      return {Status::kFailed};
+    if (edit.use_markov && !packstore::stage(to_map, map.data(), map.size())) {
+      if (new_bank) packstore::unstage(bank_path);
+      return {Status::kFailed};
     }
-    if (edit.use_markov && !save_file(to + "/" + map_path, map)) return {Status::kFailed};
+    bool ok = !edit.use_markov || packstore::commit(to_map);
+    if (new_bank) ok = packstore::commit(bank_path) && ok;
+    else if (edit.lines) ok = packstore::remove_tree(bank_path) && ok;
+    if (!ok) return {Status::kFailed};
     set_lines(std::move(p.banks), p.pools, p.opts, esp_random());
   }
-  bus().publish("pack.changed", pack_active());
   return {Status::kSaved};
 }
 
-std::string pack_export(bool factory) {
+const char* pack_try(const std::string& body) {
+  std::string expression, text;
+  if (const char* wrong = packparse::parse_try(body, &expression, &text)) return wrong;
+  if (emotion_index(expression.c_str()) < 0) return "expression";
+  bus().publish("face.emotion", expression);
+  if (!text.empty()) bus().publish("speech.say", text);
+  return nullptr;
+}
+
+// Twice what a bank may take, because in JSON every line break is two bytes.
+size_t pack_change_limit() {
+  const bool psram = heap_caps_get_total_size(MALLOC_CAP_SPIRAM) > 0;
+  return 2 * (psram ? packparse::kMaxBankBytes : kLinesBytesNoPsram / 4) + 1024;
+}
+
+std::string pack_export(const std::string& wanted) {
   SpareInternalRam spare;
-  const std::string id = factory ? kFactoryPack : pack_active();
+  const std::string id = wanted.empty() ? pack_active() : wanted;
+  if (!is_pack(id)) return "";
   const std::string root = root_of(id);
   std::string manifest, map;
   if (!read_file(root + "/pack.json", manifest)) return "";

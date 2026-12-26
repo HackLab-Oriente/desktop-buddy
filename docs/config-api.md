@@ -54,7 +54,7 @@ porque son del pack, no de este buddy: ver el límite, abajo.
 
 | petición | qué hace |
 |---|---|
-| `GET /pack` | el pack activo: `id`, `manifest` (`pack.json`) y `expressions` (el mapa de expresiones), los dos como texto, y `lines`, con las frases de cada expresión. `?of=zero` da el que vino con el firmware |
+| `GET /pack` | el pack activo: `id`, `manifest` (`pack.json`) y `expressions` (el mapa de expresiones), los dos como texto, y `lines`, con las frases de cada expresión. `?id=zero` da el que vino con el firmware |
 | `POST /pack` | un cambio: `{"system_prompt": "…"}`, o `{"expression": "happy", "lines": "Una.\nDos.", "use_markov": true}`, donde `lines` y `use_markov` pueden ir por separado. Las frases reemplazan a las que había |
 | `POST /pack/try` | `{"expression": "happy", "text": "Hola."}` enseña esa cara con esa frase. No guarda nada |
 
@@ -66,7 +66,7 @@ Los dos `POST` piden `content-type: application/json` y responden 401 como
 | 200 `saved` o `shown` | guardado y ya en uso, o mostrado |
 | 422 y un nombre | qué está mal: `system_prompt`, `expression`, `lines` (no es texto), `lines.long` (una frase pasa de 120 bytes), `lines.size` (más de 64 KB en una expresión), `lines.total` (no caben todas en memoria), `lines.neutral` (no puede quedar vacía), `text` o `json`. No cambió nada |
 | 503 `busy` | el buddy no llegó a atenderlo. No cambió nada |
-| 500 `not saved` | falló la memoria |
+| 500 `not saved` | falló la memoria. Puede haber quedado creada la copia de `zero` |
 
 `zero` no se modifica: el primer cambio, también el de `POST /reflex`, lo copia a
 un pack nuevo (`mi-buddy`) y lo deja activo.
@@ -189,7 +189,7 @@ Qué necesita reinicio y qué no, para que la UI pueda decirlo con honestidad:
 | sección | efecto |
 |---|---|
 | `brain`, `voice` | en caliente: el cerebro lee la configuración en cada pregunta, sin depender del evento, que se puede perder con la cola llena |
-| `pack.active` | hoy lo cambia solo el firmware, al copiar `zero`: el contenido es el mismo y no hay nada que recargar. Elegir otro pack, cuando exista, será en caliente: lo carga en una VM Berry nueva y cambia solo si carga. Así lo hace `POST /reflex` con `reflexes_replace()`, pero cambiar de pack necesita su propia llamada: `system.reload` no recarga nada |
+| `pack.active` | hoy lo cambia solo el firmware, al copiar `zero`: el contenido es el mismo y no hay nada que recargar. Elegir otro pack está pendiente: con un reinicio, o en caliente si se carga en una VM Berry nueva y cambia solo si carga. Así lo hace `POST /reflex` con `reflexes_replace()`, pero cambiar de pack necesita su propia llamada: `system.reload` no recarga nada |
 | `wifi` | reinicia. Si la red nueva no conecta en 30 s, el portal se abre |
 | `auth` | en caliente. Todos los navegadores tienen que volver a entrar, también el que hizo el cambio |
 | `device.name` | en caliente: cambia `http://<nombre>.local/`. El SSID del portal no lo usa, porque un nombre largo agranda el QR |
@@ -379,7 +379,9 @@ firmware solo pone el valor de fábrica:
 | `password` | una contraseña que el dueño fija en la configuración | quien administra su buddy sin estar delante |
 
 Las lecturas no piden nada en ningún modo; el selector cubre las escrituras.
-`GET /config` no devuelve secretos, así que no hay nada que proteger ahí.
+`GET /config` no devuelve secretos, así que no hay nada que proteger ahí. `GET
+/pack` y `GET /reflex` sí llevan texto del dueño: la página avisa de no poner
+datos privados en el carácter.
 
 **De fábrica, con autenticación. El desarrollo la apaga en su `sdkconfig`.** El
 valor de fábrica es el que le llega a quien nunca abre los ajustes. Durante el
@@ -392,9 +394,9 @@ manda sobre eso.
 
 ### Cómo se entra
 
-`POST /reflex` y `POST /config` contestan 401 con `pin` o `password` a un
+`POST /reflex`, `POST /config`, `POST /pack` y `POST /pack/try` contestan 401 con `pin` o `password` a un
 navegador que no ha entrado. Las páginas lo preguntan ahí mismo y repiten el
-envío. Las dos rutas nuevas también piden `content-type: application/json`:
+envío. `/pin` y `/login` también piden `content-type: application/json`:
 
 | ruta | qué hace | respuestas |
 |---|---|---|

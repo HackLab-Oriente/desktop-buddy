@@ -60,8 +60,10 @@ static std::string prompt_of(const std::string& manifest) {
   return packparse::parse_system_prompt(manifest, &problem);
 }
 
+static PackChange change(const std::string& body) { return pack_change(body.data(), body.size()); }
+
 static bool wrong(const std::string& body, const std::string& field) {
-  const PackChange r = pack_change(body);
+  const PackChange r = change(body);
   if (r.status == Status::kWrong && field == r.field) return true;
   std::printf("%.60s: status %d, field \"%s\"\n", body.c_str(), static_cast<int>(r.status), r.field);
   return false;
@@ -171,6 +173,12 @@ static int test_old_layout() {
   boot();
   CHECK(pack_active() == "mi-buddy");
 
+  // Those of an older firmware are not the owner's either.
+  blank_flash();
+  put(flash + "/reflexes/main.be", slurp("test_packs/old_main.be"));
+  boot();
+  CHECK(pack_active() == "zero" && !fs::exists(flash + "/reflexes"));
+
   // Untouched ones were zero's: there is nothing to keep.
   blank_flash();
   put(flash + "/pack.json", "{}");
@@ -183,8 +191,6 @@ static int test_old_layout() {
 static int test_change() {
   blank_flash();
   boot();
-  std::string changed;
-  bus().subscribe("pack.changed", [&](const Event& ev) { changed += ev.payload + " "; });
 
   // Refused, and nothing was copied for it.
   CHECK(wrong(R"({"expression":"nadie","lines":"a"})", "expression"));
@@ -194,26 +200,59 @@ static int test_change() {
   CHECK(pack_active() == "zero" && !fs::exists(flash + "/packs/mi-buddy"));
 
   can_save = false;
-  CHECK(pack_change(R"({"system_prompt":"Eres un gato."})").status == Status::kFailed);
+  CHECK(change(R"({"system_prompt":"Eres un gato."})").status == Status::kFailed);
   CHECK(pack_active() == "zero" && !fs::exists(flash + "/packs/mi-buddy"));
   CHECK(pack_system_prompt() != "Eres un gato.");
   can_save = true;
 
-  CHECK(pack_change(R"({"system_prompt":"Eres un gato."})").status == Status::kSaved);
+  CHECK(change(R"({"system_prompt":"Eres un gato."})").status == Status::kSaved);
   CHECK(pack_active() == "mi-buddy" && saved == "mi-buddy" && pack_system_prompt() == "Eres un gato.");
   CHECK(slurp(pack_root() + "/pack.json").find("\"mi-buddy\"") != std::string::npos);
   CHECK(slurp(flash + "/packs/zero/pack.json") == slurp("../../packs/zero/pack.json"));
 
-  CHECK(pack_change(R"({"expression":"happy","lines":"¡Miau!","use_markov":true})").status == Status::kSaved);
+  CHECK(change(R"({"expression":"happy","lines":"¡Miau!","use_markov":true})").status == Status::kSaved);
   CHECK(say("happy") == "¡Miau!" && slurp(pack_root() + "/lines/happy.txt") == "¡Miau!\n");
   CHECK(slurp(flash + "/packs/zero/lines/happy.txt") == slurp("../../packs/zero/lines/happy.txt"));
   // Without sentences of its own it borrows neutral's.
-  CHECK(pack_change(R"({"expression":"neutral","lines":"Hum."})").status == Status::kSaved);
-  CHECK(pack_change(R"({"expression":"happy","lines":""})").status == Status::kSaved);
+  CHECK(change(R"({"expression":"neutral","lines":"Hum."})").status == Status::kSaved);
+  CHECK(change(R"({"expression":"happy","lines":""})").status == Status::kSaved);
   CHECK(!lines_has("happy") && say("happy") == "Hum." && !fs::exists(pack_root() + "/lines/happy.txt"));
-  CHECK(pack_change(R"({"expression":"happy","lines":""})").status == Status::kSaved);   // again
+  CHECK(change(R"({"expression":"happy","lines":""})").status == Status::kSaved);   // again
+
+  // Exactly the limit, and one line break more once saved: it was used, and gone
+  // after a restart.
+  std::string full;
+  for (int i = 0; i < 1023; i++) full += std::string(63, 'x') + "\\n";
+  CHECK(wrong(R"({"expression":"sad","lines":")" + full + std::string(64, 'x') + "\"}", "lines.size"));
+  CHECK(change(R"({"expression":"sad","lines":")" + full + std::string(63, 'x') + "\"}").status == Status::kSaved);
+  boot();
+  CHECK(lines_has("sad"));
+  CHECK(change(R"({"expression":"sad","lines":"Snif."})").status == Status::kSaved);
+
+  // The second of the two files cannot be written: neither changes.
+  fs::create_directory(pack_root() + "/faces/expressions.json.new");
+  CHECK(change(R"({"expression":"sad","lines":"Nueva.","use_markov":false})").status == Status::kFailed);
+  CHECK(say("sad") == "Snif." && slurp(pack_root() + "/lines/sad.txt") == "Snif.\n");
+  CHECK(!fs::exists(pack_root() + "/lines/sad.txt.new"));
+  fs::remove(pack_root() + "/faces/expressions.json.new");
+
+  // Out of memory while writing the manifest left a pack.json of 0 bytes.
+  static int prints_left;
+  cJSON_Hooks hooks{[](size_t n) { return n == 256 && prints_left-- == 0 ? nullptr : malloc(n); }, free};
+  cJSON_InitHooks(&hooks);
+  for (int i = 0; i < 3; i++) {
+    prints_left = i;
+    change(R"({"system_prompt":"Eres un gato."})");
+    CHECK(!slurp(pack_root() + "/pack.json").empty());
+  }
+  cJSON_InitHooks(nullptr);
+
+  // What the web UI tries goes to the bus, and nowhere else.
+  std::string shown;
+  bus().subscribe("*", [&](const Event& ev) { shown += ev.name + "=" + ev.payload + " "; });
+  CHECK(!pack_try(R"({"expression":"happy","text":"Hola."})") && pack_try(R"({"expression":"nadie"})"));
   bus().pump();
-  CHECK(changed == "mi-buddy mi-buddy mi-buddy mi-buddy mi-buddy ");
+  CHECK(shown == "face.emotion=happy speech.say=Hola. " && say("happy") == "Hum.");
 
   // All of it is there after a restart.
   boot();
@@ -222,24 +261,30 @@ static int test_change() {
   // More than what fits in memory, one bank at a time.
   std::string big;
   for (int i = 0; big.size() < 60000; i++) big += "Frase larga " + std::to_string(i) + "\\n";
+  // Also in a pack with so many other problems that this one is not listed.
+  const std::string manifest = slurp(pack_root() + "/pack.json");
+  std::string pools = "{\"pools\":{\"p\":[";
+  for (int i = 0; i < 20; i++) pools += (i ? ",\"zz" : "\"zz") + std::to_string(i) + "\"";
+  put(pack_root() + "/pack.json", pools + "]}," + manifest.substr(1));
   const char* names[] = {"happy", "sad", "angry", "neutral"};
   bool refused = false;
   for (const char* n : names) {
-    const PackChange r = pack_change(std::string(R"({"expression":")") + n + R"(","lines":")" + big + "\"}");
+    const PackChange r = change(std::string(R"({"expression":")") + n + R"(","lines":")" + big + "\"}");
     if (r.status == Status::kWrong) refused = std::string(r.field) == "lines.total";
   }
   CHECK(refused);
   for (int i = 0; i < emotion_count(); i++)   // and nobody lost theirs over it
     CHECK(emotions()[i].name == std::string("happy") || lines_has(emotions()[i].name.c_str()));
 
-  const std::string json = pack_export(false);
+  const std::string json = pack_export();
   cJSON* root = cJSON_Parse(json.c_str());
   CHECK(cJSON_IsObject(root));
   CHECK(prompt_of(cJSON_GetObjectItem(root, "manifest")->valuestring) == "Eres un gato.");
   CHECK(cJSON_GetArraySize(cJSON_GetObjectItem(root, "lines")) == emotion_count());
   cJSON_Delete(root);
-  root = cJSON_Parse(pack_export(true).c_str());
+  root = cJSON_Parse(pack_export("zero").c_str());
   CHECK(std::string(cJSON_GetObjectItem(root, "id")->valuestring) == "zero");
+  for (const char* id : {"no-esta", "../packs/zero", ".new", "/"}) CHECK(pack_export(id).empty());
   cJSON_Delete(root);
 
   // A factory reset forgets which pack was active; the work in it stays.
@@ -258,13 +303,13 @@ static int test_change() {
   // The tables are the renderer's by now, and a change does not touch them.
   freeze_emotions();
   freeze_moods();
-  CHECK(pack_change(R"({"expression":"happy","lines":"Tarde."})").status == Status::kSaved);
+  CHECK(change(R"({"expression":"happy","lines":"Tarde."})").status == Status::kSaved);
   CHECK(say("happy") == "Tarde." && pack_active() == "mi-buddy-3");
 
   // Without flash there is nowhere to save, and it says so.
   fs::remove_all(flash);
-  CHECK(pack_change(R"({"expression":"happy","lines":"Nada."})").status == Status::kFailed);
-  CHECK(pack_export(false).empty() && say("happy") == "Tarde.");
+  CHECK(change(R"({"expression":"happy","lines":"Nada."})").status == Status::kFailed);
+  CHECK(pack_export().empty() && say("happy") == "Tarde.");
   return 0;
 }
 

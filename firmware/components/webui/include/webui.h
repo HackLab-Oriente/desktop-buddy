@@ -27,8 +27,8 @@ namespace buddy {
 // GET  /creature → the page for what follows
 // GET  /pack     → {id, manifest, expressions, lines}: pack.json and the
 //                  expression map as text, and the sentences of each one.
-//                  /pack?of=zero is the pack that came with the firmware.
-// POST /pack     → one change, see pack_edit.h: 200 "saved" and in use, 422
+//                  /pack?id=zero is the pack that came with the firmware.
+// POST /pack     → one change, see docs/config-api.md: 200 "saved" and in use, 422
 //                  with the name of what is wrong, 503 when the bus is busy.
 // POST /pack/try → {"expression", "text"}: shows it on the screen, saves nothing
 //                  Both with the content-type of /reflex.
