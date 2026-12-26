@@ -61,8 +61,8 @@ inline bool depth_ok(const char* json, int max_depth = kMaxDepth) {
   return true;
 }
 
-// Rejected outright rather than sanitised: a name is a filename, and quietly
-// rewriting one would let two expressions collide on one bank.
+// Rejected outright rather than sanitised: a name ends up in a path. Accents are
+// fine here; bank_file() in pack_lines.h drops them from the file name.
 inline bool name_ok(const std::string& n) {
   if (n.empty() || n.size() > kMaxName) return false;
   for (const char c : n) {

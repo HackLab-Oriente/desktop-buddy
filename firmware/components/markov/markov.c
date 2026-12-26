@@ -162,20 +162,44 @@ static int fill_part(markov_chain_t* c, const char* p, const char* end,
 
 // Always compares the full width, never just `order`. Slots beyond the order
 // hold ID_BEGIN in every row and in every lookup key, so they can never change
-// the outcome -- and comparing them keeps the comparator free of the chain,
-// which is what lets qsort stay reentrant without qsort_r.
+// the outcome -- and comparing them
+// which keeps the comparator free of the chain.
 static int key_cmp_n(const uint16_t* x, const uint16_t* y) {
   for (uint8_t i = 0; i < MARKOV_MAX_ORDER; i++)
     if (x[i] != y[i]) return x[i] < y[i] ? -1 : 1;
   return 0;
 }
 
-static int row_cmp(const void* a, const void* b) {
-  const Row* p = a;
-  const Row* q = b;
+static int row_cmp(const Row* p, const Row* q) {
   int r = key_cmp_n(p->k, q->k);
   if (r) return r;
   return p->next < q->next ? -1 : (p->next > q->next);
+}
+
+// Heapsort, not qsort(): newlib's turns quadratic on input a pack can choose. A
+// 62 KB bank took 56 million comparisons, an estimated 15-30 s of dark screen
+// at every boot. This one is O(n log n) whatever it is given.
+static void sift_down(Row* rows, uint32_t at, uint32_t n) {
+  const Row moving = rows[at];
+  for (;;) {
+    uint32_t child = 2 * at + 1;
+    if (child >= n) break;
+    if (child + 1 < n && row_cmp(&rows[child], &rows[child + 1]) < 0) child++;
+    if (row_cmp(&moving, &rows[child]) >= 0) break;
+    rows[at] = rows[child];
+    at = child;
+  }
+  rows[at] = moving;
+}
+
+static void sort_rows(Row* rows, uint32_t n) {
+  for (uint32_t i = n / 2; i-- > 0;) sift_down(rows, i, n);
+  for (uint32_t end = n; end-- > 1;) {
+    const Row last = rows[end];
+    rows[end] = rows[0];
+    rows[0] = last;
+    sift_down(rows, 0, end);
+  }
 }
 
 // First row whose key is >= `key`.
@@ -257,7 +281,7 @@ markov_chain_t* markov_build(const markov_corpus_t* parts, size_t n,
   }
   if (c->n_rows == 0) { markov_free(c); return NULL; }
 
-  qsort(c->rows, c->n_rows, sizeof(Row), row_cmp);
+  sort_rows(c->rows, c->n_rows);
   return c;
 }
 

@@ -10,8 +10,9 @@
 // tables in place and the buddy boots with a face.
 namespace buddy {
 
-// Reads <root>/pack.json (moods) and <root>/faces/expressions.json.
-// Returns true if either replaced its built-in table.
+// Reads <root>/pack.json (moods, markov, pools), <root>/faces/expressions.json
+// and the sentences in <root>/lines/.
+// Returns true if any of them took effect.
 bool pack_load(const char* root = "/flash");
 
 }  // namespace buddy
