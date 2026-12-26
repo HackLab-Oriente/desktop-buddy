@@ -1,17 +1,13 @@
 #include "webui.h"
 #include "berry_host.h"
-#include "bus.h"
 #include "config.h"
 #include "host_header.h"
 #include "payload_parser.h"
 #include "setup_page.h"
 #include "urldecode.h"
-#include "dns_parser.h"
-#include "net_policy.h"
+#include "net.h"
 
-#include <atomic>
 #include <cerrno>
-#include <cinttypes>
 #include <cstdio>
 #include <cstring>
 #include <ctype.h>
@@ -19,121 +15,18 @@
 #include <unistd.h>
 #include <mutex>
 
-#include "bootloader_random.h"
 #include "cJSON.h"
-#include "esp_event.h"
 #include "esp_http_server.h"
 #include "esp_log.h"
-#include "esp_netif.h"
-#include "esp_netif_sntp.h"
-#include "esp_random.h"
-#include "esp_timer.h"
-#include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
-#include "freertos/event_groups.h"
-#include "nvs.h"
-#include "esp_mac.h"
+#include "freertos/task.h"
 #include "esp_system.h"
-#include "mdns.h"
 #include "lwip/sockets.h"
 
 static const char* TAG = "webui";
 
 namespace buddy {
 namespace {
-
-EventGroupHandle_t s_wifi_events;
-constexpr int kOnline = BIT0;   // has an address, and SNTP has been started
-constexpr int kPortal = BIT1;   // the first portal is up
-std::atomic<bool> s_ap_mode{false};   // read by httpd, wifi events and the portal task
-std::atomic<bool> s_close_asked{false};
-std::atomic<bool> s_open_asked{false};
-std::atomic<bool> s_portal_alive{false};  // portal_task exists, or is about to
-std::atomic<bool> s_has_ip{false};
-std::atomic<bool> s_need_connect{false};
-std::atomic<bool> s_sta_started{false};
-bool s_has_creds = false;             // written once, before the net task exists
-char s_ssid[33] = {};                 // likewise: the network this boot tries to join
-bool s_has_pass = false;              // likewise
-std::atomic<JoinFailure> s_join_failure{JoinFailure::kUnknown};
-
-// Held by whoever is changing what the radio does: opening the portal, closing
-// it, or saving a network. That last one, from POST /setup or POST /config,
-// lets go only if saving fails; otherwise it ends in a restart. Closing the AP
-// under it would cut the answer off, or start the station halfway.
-std::mutex s_portal_mu;
-
-// The name changed and net_task has to announce it: mdns is not safe to use
-// from httpd while the portal opens or closes.
-std::atomic<bool> s_announce{false};
-
-JoinFailure join_failure(uint8_t reason) {
-  switch (reason) {
-    case WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT:
-    case WIFI_REASON_HANDSHAKE_TIMEOUT:
-    case WIFI_REASON_AUTH_FAIL:
-      return JoinFailure::kPassword;
-    case WIFI_REASON_NO_AP_FOUND:
-      return JoinFailure::kNotFound;
-    case WIFI_REASON_NO_AP_FOUND_W_COMPATIBLE_SECURITY:
-    case WIFI_REASON_NO_AP_FOUND_IN_AUTHMODE_THRESHOLD:
-      return JoinFailure::kSecurity;
-    default:
-      return JoinFailure::kUnknown;
-  }
-}
-
-// Only takes notes; net_task acts on them. Reconnecting from here meant that one
-// esp_wifi_connect() returning an error ended the retries until the next boot.
-void wifi_handler(void*, esp_event_base_t base, int32_t id, void* data) {
-  if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
-    s_sta_started = true;
-    s_need_connect = true;
-  } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
-    if (s_has_ip.exchange(false)) ESP_LOGW(TAG, "wifi lost, retrying");
-    // One attempt can miss a network that is there. One that got as far as the
-    // password says more, so nothing later replaces it.
-    const JoinFailure why = join_failure(static_cast<wifi_event_sta_disconnected_t*>(data)->reason);
-    if (why != JoinFailure::kUnknown && s_join_failure != JoinFailure::kPassword) s_join_failure = why;
-    s_need_connect = true;
-  } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_STOP) {
-    s_sta_started = false;
-    s_has_ip = false;
-  } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
-    auto* ev = static_cast<ip_event_got_ip_t*>(data);
-    ESP_LOGI(TAG, "got ip: " IPSTR, IP2STR(&ev->ip_info.ip));
-    s_has_ip = true;
-  } else if (base == IP_EVENT && id == IP_EVENT_STA_LOST_IP) {
-    s_has_ip = false;   // still associated: the lease ran out
-  }
-}
-
-// "This network came from the portal and has not connected yet." It is what
-// tells a typo, which needs the QR back, from a router that is down, which
-// does not. Losing the mark is harmless: BOOT still opens the portal.
-constexpr char kNvsNamespace[] = "buddy";
-constexpr char kNvsUnproven[] = "wifi.unproven";
-
-bool load_unproven() {
-  nvs_handle_t h;
-  if (nvs_open(kNvsNamespace, NVS_READONLY, &h) != ESP_OK) return false;
-  uint8_t v = 0;
-  nvs_get_u8(h, kNvsUnproven, &v);
-  nvs_close(h);
-  return v != 0;
-}
-
-esp_err_t save_unproven(bool on) {
-  nvs_handle_t h;
-  esp_err_t err = nvs_open(kNvsNamespace, NVS_READWRITE, &h);
-  if (err == ESP_OK) {
-    err = nvs_set_u8(h, kNvsUnproven, on);
-    if (err == ESP_OK) err = nvs_commit(h);
-    nvs_close(h);
-  }
-  if (err != ESP_OK) ESP_LOGW(TAG, "wifi mark not saved: %s", esp_err_to_name(err));
-  return err;
-}
 
 // The pages, from www/. In the app image and not in LittleFS because the portal
 // has to exist on a blank board, and because that partition belongs to the
@@ -181,7 +74,7 @@ esp_err_t send_gzip(httpd_req_t* req, const char* type, const char* start, const
 }
 
 // The address the client connected to, in network order. It tells the AP from
-// the home LAN for good, which s_ap_mode cannot: httpd outlives both switches,
+// the home LAN for good, which wifi_portal_up() cannot: httpd outlives both switches,
 // so a request can be served in one mode after arriving in the other.
 bool local_address(httpd_req_t* req, uint32_t* v4) {
   struct sockaddr_storage local = {};
@@ -199,8 +92,6 @@ bool local_address(httpd_req_t* req, uint32_t* v4) {
   return true;
 }
 
-constexpr uint32_t kApAddress = 0xC0A80401;   // 192.168.4.1, host order
-
 // Two questions and not one negated, because they fail in opposite directions:
 // when it cannot be told, /reflex must be refused and so must /setup.
 //
@@ -208,7 +99,7 @@ constexpr uint32_t kApAddress = 0xC0A80401;   // 192.168.4.1, host order
 // slow request would be served after the portal closed, and a reflex persists.
 bool from_portal(httpd_req_t* req) {
   uint32_t v4 = 0;
-  return s_ap_mode || !local_address(req, &v4) || v4 == htonl(kApAddress);
+  return wifi_portal_up() || !local_address(req, &v4) || v4 == htonl(kPortalAddress);
 }
 
 // surely_portal: did this certainly come over the AP? Otherwise any page open on
@@ -216,7 +107,7 @@ bool from_portal(httpd_req_t* req) {
 // moving the buddy to a network of its choosing.
 bool surely_portal(httpd_req_t* req) {
   uint32_t v4 = 0;
-  return s_ap_mode && local_address(req, &v4) && v4 == htonl(kApAddress);
+  return wifi_portal_up() && local_address(req, &v4) && v4 == htonl(kPortalAddress);
 }
 
 // Everything that reads or changes what the owner has here: not from the
@@ -249,7 +140,7 @@ esp_err_t send_page(httpd_req_t* req, const char* start, const char* end, const 
 }
 
 esp_err_t get_root(httpd_req_t* req) {
-  if (s_ap_mode) {
+  if (wifi_portal_up()) {
     httpd_resp_set_status(req, "302 Found");
     httpd_resp_set_hdr(req, "Location", "http://192.168.4.1/setup");
     return httpd_resp_send(req, nullptr, 0);
@@ -307,16 +198,17 @@ esp_err_t send_setup(httpd_req_t* req, std::string_view notice, std::string_view
 }
 
 esp_err_t get_setup(httpd_req_t* req) {
-  if (!s_ap_mode) {
+  if (!wifi_portal_up()) {
     return httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "Provisioning only allowed in AP mode");
   }
-  // The mark is still there: the network somebody typed here never connected.
+  // Why the network somebody typed here never connected.
   // Only by our address, which is where the portal sends every phone: the captive
   // DNS lends us every other name, so a page left open could read the answer.
   char host[80] = {0};
-  if (s_has_creds && httpd_req_get_hdr_value_str(req, "Host", host, sizeof host) == ESP_OK &&
-      host_ok(host) && load_unproven())
-    return send_setup(req, join_failure_text(s_join_failure, s_ssid, s_has_pass), s_ssid);
+  if (httpd_req_get_hdr_value_str(req, "Host", host, sizeof host) == ESP_OK && host_ok(host))
+    if (const auto failed = wifi_failed_join())
+      return send_setup(req, join_failure_text(failed->why, failed->ssid, failed->has_password),
+                        failed->ssid);
   return send_setup(req, "", "");
 }
 
@@ -342,26 +234,6 @@ bool read_body(httpd_req_t* req, char* buf) {
   return true;
 }
 
-// Call it with s_portal_mu held and a mode that includes the station. Never
-// ESP_ERROR_CHECK: what it saves was typed by somebody, and NVS can be full.
-// The network is new until it connects: if it never does, the portal opens by
-// itself.
-esp_err_t save_network(wifi_config_t* cfg) {
-  wifi_config_t before = {};
-  const bool can_undo = esp_wifi_get_config(WIFI_IF_STA, &before) == ESP_OK;
-  esp_err_t err = esp_wifi_set_storage(WIFI_STORAGE_FLASH);
-  if (err == ESP_OK) err = esp_wifi_set_config(WIFI_IF_STA, cfg);
-  // After the credentials: the other way round, a rejected password would leave
-  // the mark on the old network, which did work. Without the mark a typo never
-  // brings the QR back, so that counts as not saved too.
-  if (err == ESP_OK) err = save_unproven(true);
-  if (err != ESP_OK) {
-    ESP_LOGE(TAG, "network not saved: %s", esp_err_to_name(err));
-    if (can_undo) esp_wifi_set_config(WIFI_IF_STA, &before);
-  }
-  return err;
-}
-
 esp_err_t post_setup(httpd_req_t* req) {
   if (!surely_portal(req)) {
     return httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "Provisioning only allowed in AP mode");
@@ -377,7 +249,8 @@ esp_err_t post_setup(httpd_req_t* req) {
   buddy::setup_payload_t payload;
   buddy::parse_setup_payload(buf, &payload);
 
-  if (const char* wrong = network_error({payload.ssid, payload.pass})) {
+  const NetworkChange network{payload.ssid, payload.pass};
+  if (const char* wrong = network_error(network)) {
     httpd_resp_set_status(req, "400 Bad Request");
     if (strcmp(wrong, "wifi.psk") == 0)
       return send_setup(req, "La contraseña debe tener entre 8 y 63 caracteres.", payload.ssid);
@@ -388,24 +261,13 @@ esp_err_t post_setup(httpd_req_t* req) {
   ESP_LOGI(TAG, "Captive portal received SSID: '%s' (len: %d)", payload.ssid, strlen(payload.ssid));
   ESP_LOGI(TAG, "Captive portal received Pass len: %d", strlen(payload.pass));
 
-  wifi_config_t cfg = {};
-  memcpy(cfg.sta.ssid, payload.ssid, strlen(payload.ssid));
-  strlcpy(reinterpret_cast<char*>(cfg.sta.password), payload.pass, sizeof(cfg.sta.password));
-  
-  std::lock_guard<std::mutex> lock(s_portal_mu);   // once saved, held until the restart
+  const auto hold = wifi_hold();   // once saved, held until the restart
   if (!surely_portal(req)) {
     return httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "Provisioning only allowed in AP mode");
   }
 
-  // Saved before answering, so the page never promises what did not happen. The
-  // AP has to stay up to carry that answer; the station is only there because
-  // the driver refuses its config without it, and net_task does not connect it
-  // while the portal is open.
-  esp_err_t err = esp_wifi_set_mode(WIFI_MODE_APSTA);
-  if (err == ESP_OK) err = save_network(&cfg);
-  if (err != ESP_OK) {
-    ESP_LOGE(TAG, "portal stays open: %s", esp_err_to_name(err));
-    esp_wifi_set_mode(WIFI_MODE_AP);
+  // Saved before answering, so the page never promises what did not happen.
+  if (!wifi_save(network)) {
     httpd_resp_set_status(req, "500 Internal Server Error");
     return send_setup(req, "Buddy no pudo guardar la red. Inténtalo otra vez.", payload.ssid);
   }
@@ -424,7 +286,7 @@ esp_err_t post_setup(httpd_req_t* req) {
 }
 
 esp_err_t get_captive_portal(httpd_req_t* req) {
-  if (s_ap_mode) {
+  if (wifi_portal_up()) {
     httpd_resp_set_status(req, "302 Found");
     httpd_resp_set_hdr(req, "Location", "http://192.168.4.1/setup");
     return httpd_resp_send(req, nullptr, 0);
@@ -540,35 +402,19 @@ esp_err_t post_reflex(httpd_req_t* req) {
   return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "not saved");
 }
 
-// The .local name, while on the home network. The portal has its own, "config",
-// and takes the responder down when it closes; hence every time, and not once.
-// Only from net_task, which is also the one that opens the portal.
-// False when some of it did not go in: the responder refuses while its queue is
-// full, which happens during a TLS handshake. Then it has to be asked again.
-bool announce() {
-  return mdns_init() == ESP_OK &&
-         mdns_hostname_set(config_get().device_name.c_str()) == ESP_OK &&
-         mdns_instance_name_set("Desktop Buddy") == ESP_OK &&
-         (mdns_service_exists("_http", "_tcp", nullptr) ||
-          mdns_service_add(nullptr, "_http", "_tcp", 80, nullptr, 0) == ESP_OK);
-}
-
 // Never the secrets: only whether there is one.
 esp_err_t get_config(httpd_req_t* req) {
   if (!owner_only(req)) return ESP_OK;
   const Config config = config_get();
-  wifi_config_t wifi = {};
-  esp_wifi_get_config(WIFI_IF_STA, &wifi);
-  char ssid[sizeof wifi.sta.ssid + 1] = {};   // 32 bytes come without a NUL
-  memcpy(ssid, wifi.sta.ssid, sizeof wifi.sta.ssid);
+  const SavedNetwork wifi = wifi_saved();
 
   cJSON* root = cJSON_CreateObject();
   cJSON_AddNumberToObject(root, "schema", 1);
   cJSON* device = cJSON_AddObjectToObject(root, "device");
   cJSON_AddStringToObject(device, "name", config.device_name.c_str());
   cJSON* net = cJSON_AddObjectToObject(root, "wifi");
-  cJSON_AddStringToObject(net, "ssid", ssid);
-  cJSON_AddBoolToObject(net, "psk_set", wifi.sta.password[0] != 0);
+  cJSON_AddStringToObject(net, "ssid", wifi.ssid.c_str());
+  cJSON_AddBoolToObject(net, "psk_set", wifi.has_password);
   cJSON* brain = cJSON_AddObjectToObject(root, "brain");
   cJSON_AddStringToObject(brain, "provider", "anthropic");
   cJSON_AddStringToObject(brain, "model", config.brain_model.c_str());
@@ -602,27 +448,22 @@ esp_err_t post_config(httpd_req_t* req) {
     return httpd_resp_sendstr(req, field.c_str());
   }
 
-  std::unique_lock<std::mutex> lock(s_portal_mu, std::defer_lock);
+  std::unique_lock<std::mutex> hold;
   if (change.wifi) {
-    lock.lock();   // to the end, which is a restart: see s_portal_mu
+    hold = wifi_hold();   // to the end, which is a restart
     if (from_portal(req))
       return httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "Not in provisioning mode");
   }
 
   if (!config_apply(change))
     return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "not saved");
-  if (change.device_name) s_announce = true;
   if (!change.wifi) return httpd_resp_sendstr(req, "saved");
 
-  wifi_config_t cfg = {};
-  memcpy(cfg.sta.ssid, change.wifi->ssid.data(), change.wifi->ssid.size());
-  memcpy(cfg.sta.password, change.wifi->psk.data(), change.wifi->psk.size());
   // Answered first, unlike the portal: this answer travels over the very station
   // that has to stop. If saving fails, the restart brings the old network back.
   httpd_resp_sendstr(req, "restarting");
   vTaskDelay(pdMS_TO_TICKS(1000));   // the answer is still on its way
-  esp_wifi_stop();
-  save_network(&cfg);
+  wifi_save(*change.wifi);
   esp_restart();
   return ESP_OK;
 }
@@ -648,332 +489,13 @@ constexpr Route kRoutes[] = {
     {"/*", HTTP_GET, get_captive_portal},   // last: the first match wins
 };
 
-// Takes the AP down and goes back to being a creature. With saved credentials
-// the station keeps retrying (net_task reconnects on every drop); without them
-// the radio stays off until BOOT is held or the next boot. Returns false if the
-// portal is still open, in which case the QR must stay up too.
-bool close_portal() {
-  std::unique_lock<std::mutex> lock(s_portal_mu, std::try_to_lock);
-  if (!lock.owns_lock()) return false;   // credentials are being saved
-
-  // Never ESP_ERROR_CHECK here: a gesture must not be able to reboot the buddy.
-  esp_err_t err = esp_wifi_stop();
-  if (err != ESP_OK) {
-    ESP_LOGE(TAG, "portal still open: %s", esp_err_to_name(err));
-    return false;
-  }
-  // Only after the AP is gone. Requests it already delivered are still queued
-  // in httpd; from_portal() is what keeps those away from /reflex.
-  s_ap_mode = false;
-  mdns_free();
-
-  err = esp_wifi_set_mode(WIFI_MODE_STA);
-  if (err == ESP_OK && s_has_creds) err = esp_wifi_start();
-  if (err != ESP_OK) ESP_LOGE(TAG, "no station: %s", esp_err_to_name(err));
-  ESP_LOGI(TAG, "portal closed, %s", s_has_creds ? "retrying wifi" : "no network saved");
-  bus().publish("config.closed");
-  return true;
-}
-
-int open_dns_socket() {
-  int sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_IP);
-  if (sock < 0) {
-    ESP_LOGE(TAG, "DNS socket failed");
-    return -1;
-  }
-  struct sockaddr_in server_addr = {};
-  server_addr.sin_family = AF_INET;
-  server_addr.sin_addr.s_addr = htonl(INADDR_ANY);
-  server_addr.sin_port = htons(53);
-  if (bind(sock, (struct sockaddr*)&server_addr, sizeof(server_addr)) < 0) {
-    ESP_LOGE(TAG, "DNS bind failed");
-    close(sock);
-    return -1;
-  }
-  // So the loop below gets to look at s_close_asked with no client around.
-  struct timeval timeout = {};
-  timeout.tv_usec = 250 * 1000;
-  if (setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) < 0) {
-    ESP_LOGE(TAG, "DNS timeout failed");
-    close(sock);
-    return -1;
-  }
-  return sock;
-}
-
-// Captive DNS, and the one place the portal is closed from: stopping wifi
-// blocks, so it cannot happen in a bus handler. Without DNS the portal still
-// works by address, so the task stays alive to be able to close it.
-void portal_task(void*) {
-  const int sock = open_dns_socket();
-  char buf[512];
-  for (;;) {
-    if (s_close_asked.exchange(false) && close_portal()) break;
-    if (sock < 0) {
-      vTaskDelay(pdMS_TO_TICKS(250));
-      continue;
-    }
-    struct sockaddr_in client_addr;
-    socklen_t client_len = sizeof(client_addr);
-    const int len = recvfrom(sock, buf, sizeof(buf), 0, (struct sockaddr*)&client_addr, &client_len);
-    if (len < 0) {
-      // A timeout already waited. Anything else returns at once, and at this
-      // priority a persistent error would starve the face.
-      if (errno != EAGAIN && errno != EWOULDBLOCK) vTaskDelay(pdMS_TO_TICKS(100));
-      continue;
-    }
-
-    size_t new_len = buddy::process_dns_query(reinterpret_cast<uint8_t*>(buf), len, sizeof(buf));
-    if (new_len == 0) continue;
-
-    sendto(sock, buf, new_len, 0, (struct sockaddr*)&client_addr, client_len);
-  }
-  if (sock >= 0) close(sock);
-  s_portal_alive = false;   // last: net_task may open the next one from here on
-  vTaskDelete(nullptr);
-}
-
-// "buddy-" and 64 random bits: anyone nearby can record a WPA2 handshake and
-// guess offline, and 32 bits do not outlast that.
-//
-// Call it with wifi stopped. The S3's generator is only guaranteed to be random
-// while a noise source feeds it, and "wifi started" does not promise one: the
-// station sleeps with RF off, connected or not. This borrows the SAR ADC
-// instead, and must give it back before the radio starts again.
-constexpr size_t kApPassLen = 6 + 16;
-void make_ap_pass(char (&out)[kApPassLen + 1]) {
-  uint32_t r[2];
-  bootloader_random_enable();
-  esp_fill_random(r, sizeof r);
-  bootloader_random_disable();
-  snprintf(out, sizeof out, "buddy-%08" PRIx32 "%08" PRIx32, r[0], r[1]);
-}
-
-// Runs on net_task. On failure it leaves s_portal_alive false, which the policy
-// reads as "closed" and goes back to the station.
-void open_portal() {
-  // Without it, a network being saved finds the radio in AP mode, where the
-  // driver refuses it, and the buddy restarts on the old one.
-  std::unique_lock<std::mutex> lock(s_portal_mu);
-  s_portal_alive = true;
-  s_close_asked = false;   // a gesture meant for the previous portal
-
-  // No ESP_ERROR_CHECK from here on: this runs hours after boot, on a button
-  // press. A STA that was never started is fine to stop; v6.1 answers ESP_OK
-  // but does not document it, and a buddy with no network depends on it.
-  esp_err_t err = esp_wifi_stop();
-  if (err == ESP_ERR_WIFI_NOT_STARTED) err = ESP_OK;
-  s_ap_mode = true;
-  char pass_ap[kApPassLen + 1] = {};
-  if (err == ESP_OK) make_ap_pass(pass_ap);   // if not, no AP comes up either
-  if (err == ESP_OK) err = esp_wifi_set_mode(WIFI_MODE_AP);
-
-  uint8_t mac[6] = {};
-  esp_wifi_get_mac(WIFI_IF_STA, mac);
-  char ssid_ap[32];
-  snprintf(ssid_ap, sizeof(ssid_ap), "buddy-%02x%02x", mac[4], mac[5]);
-
-  wifi_config_t ap_cfg = {};
-  strlcpy(reinterpret_cast<char*>(ap_cfg.ap.ssid), ssid_ap, sizeof(ap_cfg.ap.ssid));
-  ap_cfg.ap.ssid_len = strlen(ssid_ap);
-  ap_cfg.ap.channel = 1;
-  strlcpy(reinterpret_cast<char*>(ap_cfg.ap.password), pass_ap, sizeof(ap_cfg.ap.password));
-  ap_cfg.ap.authmode = WIFI_AUTH_WPA2_PSK;
-  ap_cfg.ap.max_connection = 4;
-  ap_cfg.ap.pmf_cfg.required = false;
-  if (err == ESP_OK) err = esp_wifi_set_config(WIFI_IF_AP, &ap_cfg);
-  if (err == ESP_OK) err = esp_wifi_start();
-  if (err != ESP_OK) {
-    ESP_LOGE(TAG, "no portal: %s", esp_err_to_name(err));
-    esp_wifi_stop();
-    s_ap_mode = false;
-    s_portal_alive = false;
-    return;
-  }
-
-  lock.unlock();   // close_portal(), below, takes it
-
-  mdns_init();
-  mdns_hostname_set("config");
-  mdns_instance_name_set("Desktop Buddy");
-
-  // Before anything that can close the portal: config.closed overtaking
-  // config.setup would leave the QR of a dead AP on screen for good.
-  bus().publish("config.setup", ssid_ap);
-
-  if (xTaskCreatePinnedToCore(portal_task, "portal", 4096, nullptr, 5, nullptr, 0) != pdPASS) {
-    // Nothing else can close it, so an AP without its task would be the very
-    // state this file exists to avoid.
-    ESP_LOGE(TAG, "no memory for the portal task");
-    close_portal();
-    s_portal_alive = false;
-    return;
-  }
-  ESP_LOGI(TAG, "portal open: %s", ssid_ap);
-}
-
-// Runs on the lwIP task, again on every resync; only the first one is news.
-void on_time_sync(struct timeval*) {
-  static std::atomic<bool> told{false};
-  if (!told.exchange(true)) bus().publish("time.synced");
-}
-
-// The first address may arrive long after boot, so whatever needs a network
-// starts here and not in wifi_start.
-void went_online() {
-  static bool sntp_started = false;
-  if (!sntp_started) {
-    // TLS certificate validation needs real time — the chip boots in 1970.
-    esp_sntp_config_t sntp_cfg = ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");
-    sntp_cfg.sync_cb = on_time_sync;
-    const esp_err_t err = esp_netif_sntp_init(&sntp_cfg);
-    sntp_started = err == ESP_OK;
-    if (err != ESP_OK) ESP_LOGE(TAG, "no sntp: %s", esp_err_to_name(err));
-  }
-  if (load_unproven()) save_unproven(false);
-  s_announce = true;
-  xEventGroupSetBits(s_wifi_events, kOnline);
-}
-
-bool portal_has_client() {
-  wifi_sta_list_t list = {};
-  return esp_wifi_ap_get_sta_list(&list) == ESP_OK && list.num > 0;
-}
-
-// A safety net under the event-driven retries: a station that never started, or
-// an attempt whose outcome never arrived, would otherwise wait forever.
-void kick_station() {
-  if (!s_sta_started) {
-    if (esp_wifi_set_mode(WIFI_MODE_STA) == ESP_OK) esp_wifi_start();
-    return;
-  }
-  // Associated but with no address yet is DHCP's business; leave it alone.
-  wifi_ap_record_t ap;
-  if (esp_wifi_sta_get_ap_info(&ap) != ESP_OK) s_need_connect = true;
-}
-
-// The one place that decides between station and portal, for the life of the
-// buddy. The rules are in net_policy.h; this only carries them out.
-void net_task(void*) {
-  auto now_ms = [] { return esp_timer_get_time() / 1000; };
-  NetPolicy policy(s_has_creds, load_unproven(), now_ms());
-  int64_t announce_at = 0;
-  for (;;) {
-    NetPolicy::Input in = {};
-    in.now_ms = now_ms();
-    in.has_ip = s_has_ip;
-    in.portal_up = s_portal_alive;
-    in.has_client = policy.state() == NetPolicy::State::kPortal && portal_has_client();
-    in.open_asked = s_open_asked.exchange(false);
-
-    switch (policy.tick(in)) {
-      case NetPolicy::Action::kOpenPortal:
-        open_portal();
-        if (s_portal_alive) xEventGroupSetBits(s_wifi_events, kPortal);
-        break;
-      case NetPolicy::Action::kClosePortal:
-        s_close_asked = true;   // portal_task owns the closing
-        break;
-      case NetPolicy::Action::kWentOnline:
-        went_online();
-        break;
-      case NetPolicy::Action::kKickSta:
-        kick_station();
-        break;
-      case NetPolicy::Action::kNone:
-        break;
-    }
-
-    if (s_has_ip && !s_portal_alive && in.now_ms >= announce_at && s_announce.exchange(false) && !announce()) {
-      s_announce = true;
-      announce_at = in.now_ms + 2000;
-    }
-
-    if (policy.state() == NetPolicy::State::kJoining && s_need_connect.exchange(false)) {
-      const esp_err_t err = esp_wifi_connect();
-      // CONN means an attempt is already running and will report back.
-      if (err != ESP_OK && err != ESP_ERR_WIFI_CONN) s_need_connect = true;
-    }
-    vTaskDelay(pdMS_TO_TICKS(200));
-  }
-}
-
 }  // namespace
 
-bool wifi_start(const char* ssid, const char* pass) {
-  s_wifi_events = xEventGroupCreate();
-  ESP_ERROR_CHECK(esp_netif_init());
-  ESP_ERROR_CHECK(esp_event_loop_create_default());
-  esp_netif_create_default_wifi_sta();
-  esp_netif_create_default_wifi_ap();
-
-  wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
-  ESP_ERROR_CHECK(esp_wifi_init(&init));
-  esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, wifi_handler, nullptr);
-  esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, wifi_handler, nullptr);
-  esp_event_handler_register(IP_EVENT, IP_EVENT_STA_LOST_IP, wifi_handler, nullptr);
-
-  wifi_config_t cfg = {};
-  esp_wifi_get_config(WIFI_IF_STA, &cfg);
-  const bool from_nvs = cfg.sta.ssid[0];
-  s_has_creds = from_nvs || (ssid && ssid[0]);
-  if (from_nvs) memcpy(s_ssid, cfg.sta.ssid, sizeof cfg.sta.ssid);   // 32 bytes come without a NUL
-  else if (ssid) strlcpy(s_ssid, ssid, sizeof s_ssid);
-  s_has_pass = from_nvs ? cfg.sta.password[0] != 0 : pass && pass[0];
-
-  if (s_has_creds) {
-    // Logged, not checked: a password the driver rejects would otherwise be a
-    // boot loop. kKickSta keeps trying to start the station.
-    esp_err_t err = esp_wifi_set_mode(WIFI_MODE_STA);
-    if (!from_nvs) {
-      memcpy(cfg.sta.ssid, ssid, strnlen(ssid, sizeof(cfg.sta.ssid)));
-      strlcpy(reinterpret_cast<char*>(cfg.sta.password), pass ? pass : "",
-              sizeof(cfg.sta.password));
-    }
-    // Left unset, a WPA password means WPA2 or better, and a place that only has
-    // WPA looks like no network at all. Here and not where it is saved, so
-    // networks saved before this work too. Shorter is not a WPA password.
-    if (strnlen(reinterpret_cast<char*>(cfg.sta.password), sizeof(cfg.sta.password)) >= 8)
-      cfg.sta.threshold.authmode = WIFI_AUTH_WPA_PSK;
-    if (err == ESP_OK) {
-      // RAM, or the factory default is saved as if it were the owner's choice
-      // and correcting it in menuconfig does nothing until a factory reset. The
-      // owner's network stays in flash: the driver caches its key there.
-      if (!from_nvs) esp_wifi_set_storage(WIFI_STORAGE_RAM);
-      err = esp_wifi_set_config(WIFI_IF_STA, &cfg);
-    }
-    if (err == ESP_OK) err = esp_wifi_start();
-    if (err != ESP_OK) ESP_LOGE(TAG, "no station: %s", esp_err_to_name(err));
-  }
-
-  bus().subscribe("touch.hold", [](const Event&) {
-    if (s_ap_mode) s_close_asked = true;
-  });
-  if (xTaskCreatePinnedToCore(net_task, "net", 5120, nullptr, 4, nullptr, 0) != pdPASS) {
-    ESP_LOGE(TAG, "no memory for the net task — no wifi and no portal");
+bool webui_start() {
+  if (!wifi_ready()) {
+    ESP_LOGE(TAG, "no web ui without a network stack");
     return false;
   }
-
-  // Bounded: past this the creature wakes up and net_task keeps trying.
-  const EventBits_t bits = xEventGroupWaitBits(s_wifi_events, kOnline | kPortal, pdFALSE,
-                                               pdFALSE, pdMS_TO_TICKS(15000));
-  if (!(bits & kOnline)) return false;
-
-  // Its own status line: this wait is ten seconds long and the splash was
-  // still saying "connecting wifi", which by then is not true.
-  bus().publish("boot.status", "sincronizando hora");
-  // In slices, so a portal opened meanwhile gets its QR on screen: it is the cue
-  // to let go of BOOT, and holding on until 10 s erases everything.
-  for (int i = 0; i < 50 && !(xEventGroupGetBits(s_wifi_events) & kPortal); i++)
-    if (esp_netif_sntp_sync_wait(pdMS_TO_TICKS(200)) == ESP_OK) break;
-  return wifi_online();
-}
-
-bool wifi_online() { return s_has_ip; }
-
-void wifi_portal_open() { s_open_asked = true; }
-
-bool webui_start() {
   httpd_handle_t server = nullptr;
   httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
   // Without this, idle sockets take every slot and never yield one.
