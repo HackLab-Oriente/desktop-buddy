@@ -16,6 +16,8 @@ namespace buddy {
 // Starting points, for the group to try out.
 constexpr int kTalkTurns = 6;             // question and answer, besides the one being asked
 constexpr size_t kTalkBytes = 4096;       // of text; what does not fit is sent and paid for too
+// Goes away when timer.idle exists (#76), which means the same with a limit set
+// by the pack.
 constexpr int64_t kTalkIdleMs = 5 * 60 * 1000;
 
 class Talk {

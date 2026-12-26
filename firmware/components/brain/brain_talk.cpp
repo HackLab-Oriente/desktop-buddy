@@ -5,11 +5,13 @@
 namespace buddy {
 namespace {
 
+// Whole or not at all: half a message would be refused with every question.
 void add(cJSON* messages, const char* role, const char* content) {
   cJSON* message = cJSON_CreateObject();
-  cJSON_AddStringToObject(message, "role", role);
-  cJSON_AddStringToObject(message, "content", content);
-  cJSON_AddItemToArray(messages, message);
+  if (!cJSON_AddStringToObject(message, "role", role) ||
+      !cJSON_AddStringToObject(message, "content", content) ||
+      !cJSON_AddItemToArray(messages, message))
+    cJSON_Delete(message);
 }
 
 size_t text_bytes(const cJSON* messages) {

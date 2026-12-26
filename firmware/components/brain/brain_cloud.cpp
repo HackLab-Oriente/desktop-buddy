@@ -11,6 +11,7 @@
 
 #include "cJSON.h"
 #include "esp_crt_bundle.h"
+#include "esp_heap_caps.h"
 #include "esp_http_client.h"
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -167,14 +168,20 @@ void brain_task(void*) {
     bus().publish("brain.thinking");
     BrainAccess now = s_cfg.access();
     // The key is a header of the client that is kept between questions.
-    if (now.api_key != s_access.api_key) drop_client();
+    // And its account never gets to read what was said before it.
+    if (now.api_key != s_access.api_key) {
+      drop_client();
+      s_talk.forget();
+    }
     s_access = std::move(now);
-    const std::string character = s_cfg.character();
     // Its old answers would teach a new character to go on as the one before.
     // Looked at here, so an answer that arrives after the change is forgotten too.
-    const uint32_t packs_now = s_packs;
+    const uint32_t packs_now = s_packs;   // before the character, or a change in between is missed
+    const std::string character = s_cfg.character();
     const size_t who_now = std::hash<std::string>{}(character);
     if (packs_now != packs || who_now != who) s_talk.forget();
+    // In internal RAM, a full conversation would leave no room to ask anything.
+    if (heap_caps_get_total_size(MALLOC_CAP_SPIRAM) == 0) s_talk.forget();
     packs = packs_now;
     who = who_now;
     const char* reason = nullptr;

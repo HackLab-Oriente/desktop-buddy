@@ -2,6 +2,7 @@
 // first the owner, then in turns, with the new question last.
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 
@@ -27,6 +28,14 @@ static std::string flat(const cJSON* messages) {
     out += cJSON_GetObjectItem(message, "content")->valuestring;
   }
   return out;
+}
+
+static int allocations_left = -1;   // negative: no limit
+
+static void* scarce_malloc(size_t n) {
+  if (allocations_left == 0) return nullptr;
+  if (allocations_left > 0) allocations_left--;
+  return malloc(n);
 }
 
 int main() {
@@ -87,6 +96,21 @@ int main() {
       cJSON_Delete(body);
     }
   }
+  // A review found it: with no memory for the text of an answer, the turn stayed
+  // without it, and the API would have refused every question after that one.
+  cJSON_Hooks hooks = {scarce_malloc, free};
+  cJSON_InitHooks(&hooks);
+  for (int i = 0; i < 16; i++) {
+    Talk talk;
+    allocations_left = i < 8 ? i : -1;
+    talk.ask("1", 0);
+    allocations_left = i < 8 ? -1 : i - 8;
+    talk.answered("A", 0);
+    allocations_left = -1;
+    const std::string next = flat(talk.ask("2", 0));
+    check(next == "u:2" || next == "u:1 a:A u:2", "out of memory, a turn is whole or is not");
+  }
+  cJSON_InitHooks(nullptr);
   if (failures) return 1;
   printf("brain talk: ok\n");
   return 0;

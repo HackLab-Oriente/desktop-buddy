@@ -102,11 +102,13 @@ cartuchos la define el equipo de personalidad.
 | `brain.error` | `offline` \| `no_key` \| `auth` \| `rate_limit` \| `timeout` \| `bad_reply` \| `busy` | brain, main | la pregunta no produjo respuesta. **Siempre se publica**: sin clave, sin red o con la cola llena, un `brain.ask` produce esto y no silencio |
 | `brain.idle` | — | brain, main | terminó de pensar y **ninguna expresión fijó el mood**: una respuesta sin emoción usable, o un error. Una respuesta con emoción trae su propio mood vía `face.emotion` y no emite esto |
 
-El cerebro recuerda las últimas 6 preguntas con su respuesta y las manda con la
-siguiente. Todo `brain.ask` cuenta, también el que publica un reflejo por una
-caricia o una tarjeta. Olvida tras 5 minutos sin contestar nada, con
-`pack.changed`, si cambia el carácter y al reiniciar. Una pregunta que falló no
-se recuerda. Los números están en
+El cerebro recuerda hasta 6 preguntas con su respuesta, menos si son largas, y las
+manda con la siguiente. Todo `brain.ask` cuenta, también el que publica un reflejo
+por una caricia o una tarjeta: varias caricias seguidas desplazan lo que se habló.
+Olvida tras 5 minutos sin contestar nada, con `pack.changed`, si cambia el carácter
+o la clave de API, y al reiniciar. Subir otro `main.be` no lo hace olvidar. Hasta
+entonces, quien esté delante puede preguntarle de qué hablaron. Una pregunta que
+falló no se recuerda, y una placa sin PSRAM no recuerda ninguna. Los números están en
 [brain_talk.h](../firmware/components/brain/brain_talk.h).
 
 `brain.reply` se parsea centralmente en [main.cpp](../firmware/main/main.cpp)
