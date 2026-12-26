@@ -80,7 +80,7 @@ el pack; el loader rechaza packs del futuro y corre los antiguos en modo
 compatibilidad.
 - `brain.system_prompt`: quién es el buddy y cómo habla, incluido el idioma en
 que responde (`language` todavía no lo decide). Va con cada pregunta, hasta 1024
-bytes en UTF-8. El firmware le añade después el formato de la respuesta. Si falta
+bytes en UTF-8. El firmware le añade después cómo tiene que hablar. Si falta
 o no sirve, usa un carácter mínimo propio y lo dice en el log.
 - `brain.guardrails`: **todavía no se lee**, y el log lo avisa. Se concatenarán de forma no
 negociable después del prompt — los packs tipo kiosco (de cara al público) viven
@@ -143,6 +143,11 @@ tengan que respetar hoy.
 
 Lo único que el firmware exige de una tabla de expresiones es que **exista
 `neutral`**. Ese es todo el contrato.
+
+El cerebro elige entre todas las expresiones de la tabla y solo ve su nombre, así
+que conviene uno que diga cuándo usarla. Entre todos los nombres caben unos 500
+bytes; las que no quepan siguen sirviendo desde los reflejos. Los nombres van en
+UTF-8 y sin repetir: si dos son iguales, vale el primero.
 
 Un detalle de vocabulario, porque muerde: en este proyecto **«registro»
 significa ya dos cosas** — esta capa lingüística y el *registro de eventos*

@@ -19,9 +19,11 @@ void add_format(cJSON* root, const std::vector<std::string>& faces) {
   cJSON* properties = cJSON_AddObjectToObject(schema, "properties");
   cJSON* emotion = cJSON_AddObjectToObject(properties, "emotion");
   cJSON_AddStringToObject(emotion, "type", "string");
-  cJSON* names = cJSON_AddArrayToObject(emotion, "enum");
-  for (const std::string& face : faces)
-    cJSON_AddItemToArray(names, cJSON_CreateString(face.c_str()));
+  if (!faces.empty()) {
+    cJSON* names = cJSON_AddArrayToObject(emotion, "enum");
+    for (const std::string& face : faces)
+      cJSON_AddItemToArray(names, cJSON_CreateString(face.c_str()));
+  }
   cJSON* utterance = cJSON_AddObjectToObject(properties, "utterance");
   cJSON_AddStringToObject(utterance, "type", "string");
   cJSON* required = cJSON_AddArrayToObject(schema, "required");
@@ -31,6 +33,18 @@ void add_format(cJSON* root, const std::vector<std::string>& faces) {
 }
 
 }  // namespace
+
+size_t fit_faces(std::vector<std::string>& faces) {
+  size_t bytes = 0, kept = 0;
+  for (; kept < faces.size(); kept++) {
+    bytes += 3;   // quotes and comma
+    for (const char c : faces[kept]) bytes += c == '"' ? 2 : 1;
+    if (bytes > kMaxFacesBytes) break;
+  }
+  const size_t dropped = faces.size() - kept;
+  faces.resize(kept);
+  return dropped;
+}
 
 std::string build_request(const std::string& model, const std::string& character,
                           const std::vector<std::string>& faces,

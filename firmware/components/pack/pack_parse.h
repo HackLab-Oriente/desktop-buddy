@@ -233,7 +233,9 @@ inline std::string parse_system_prompt(const std::string& manifest,
 
 // { "<name>": { "eye": {...}, "blink_ms": N, "color": "#rrggbb",
 //               "mood": "..." }, ... }
-inline bool parse_expressions(const char* json, std::vector<Emotion>& out) {
+// `problems`, if given, gets a line for each face left out for its name.
+inline bool parse_expressions(const char* json, std::vector<Emotion>& out,
+                              std::vector<std::string>* problems = nullptr) {
   out.clear();
   if (!depth_ok(json)) return false;
   cJSON* root = cJSON_Parse(json);
@@ -248,9 +250,17 @@ inline bool parse_expressions(const char* json, std::vector<Emotion>& out) {
     e.name = it->string;
     // The brain sends every name to the API, and one it refuses would cost every
     // answer, not one face.
-    if (!name_ok(e.name) || !utf8_ok(e.name)) continue;
-    if (std::any_of(out.begin(), out.end(),
-                    [&](const Emotion& o) { return o.name == e.name; })) continue;
+    const char* bad = nullptr;
+    if (!utf8_ok(e.name)) bad = "is not UTF-8";
+    else if (!name_ok(e.name)) bad = "is empty, too long or not a file name";
+    else if (std::any_of(out.begin(), out.end(),
+                         [&](const Emotion& o) { return o.name == e.name; }))
+      bad = "is repeated";
+    if (bad) {
+      if (problems)
+        problems->push_back("face left out: \"" + e.name.substr(0, kMaxName) + "\" " + bad);
+      continue;
+    }
 
     const cJSON* eye = cJSON_GetObjectItemCaseSensitive(it, "eye");
     if (cJSON_IsObject(eye)) {

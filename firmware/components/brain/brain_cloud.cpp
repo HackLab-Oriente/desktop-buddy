@@ -184,6 +184,8 @@ void brain_task(void*) {
 
 bool brain_start(const BrainConfig& cfg) {
   s_cfg = cfg;
+  if (const size_t dropped = fit_faces(s_cfg.faces))
+    ESP_LOGW(TAG, "too many face names: Claude cannot pick the last %d", (int)dropped);
   if (s_cfg.access().api_key.empty()) ESP_LOGW(TAG, "no API key configured");
   s_asks = xQueueCreate(4, sizeof(char*));
   if (!s_asks ||

@@ -58,6 +58,18 @@ int main() {
             is(cJSON_GetArrayItem(required, 1), "utterance"), "both are required");
   cJSON_Delete(body);
 
+  // A legal pack: 64 names of 48 bytes, all quotes. Its body was 8 KB, on a
+  // board that a question already leaves with 7 KB free.
+  std::vector<std::string> many = {"neutral"};
+  while (many.size() < 64) many.push_back(std::string(48, '"'));
+  const size_t bare = buddy::build_request("m", "", {}, "").size();
+  check(buddy::fit_faces(many) == 64 - many.size() && many.size() == 6 &&
+            many[0] == "neutral", "too many faces: the first ones stay");
+  check(buddy::build_request("m", "", many, "").size() <=
+            bare + buddy::kMaxFacesBytes + strlen(R"(,"enum":[])"), "the body is bounded");
+  std::vector<std::string> few = {"neutral", "huraño"};
+  check(buddy::fit_faces(few) == 0 && few.size() == 2, "a normal pack loses none");
+
   if (failures) return 1;
   printf("brain request: ok\n");
   return 0;

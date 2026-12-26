@@ -35,8 +35,6 @@
 #include "senses.h"
 #include "webui.h"
 
-#include <strings.h>
-
 #include "cJSON.h"
 #include "driver/gpio.h"
 #include "esp_err.h"
@@ -168,15 +166,6 @@ std::vector<std::string> face_names() {
   return names;
 }
 
-// The model may change the case of a name it was given.
-int face_named(const char* name) {
-  const int exact = buddy::emotion_index(name);
-  if (exact >= 0) return exact;
-  for (int i = 0; i < buddy::emotion_count(); i++)
-    if (strcasecmp(buddy::emotions()[i].name.c_str(), name) == 0) return i;
-  return -1;
-}
-
 } // namespace
 
 extern "C" void app_main() {
@@ -285,7 +274,9 @@ extern "C" void app_main() {
     // a name from the table, and packs subscribe to the bus. A contract has to
     // hold at the publisher.
     const int ei =
-        cJSON_IsString(emotion) ? face_named(emotion->valuestring) : -1;
+        cJSON_IsString(emotion)
+            ? buddy::emotion_index_any_case(emotion->valuestring)
+            : -1;
     if (ei >= 0)
       buddy::bus().publish("face.emotion", buddy::emotions()[ei].name);
     else if (cJSON_IsString(emotion))

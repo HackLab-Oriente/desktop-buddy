@@ -176,7 +176,7 @@ const EV = [
   es:"El modelo razonó de verdad. Llega con la respuesta, antes de brain.reply o del error; no sale en cada pregunta.",
   en:"The model really reasoned. Arrives with the answer, before brain.reply or the error; not on every ask.",
   pub:["firmware/components/brain/brain_cloud.cpp"], sub:[]},
- {n:"brain.reply", pl:'JSON {"utterance","emotion"}', own:"Firmware", ns:"brain",
+ {n:"brain.reply", pl:'JSON {"emotion","utterance"}', own:"Firmware", ns:"brain",
   es:"El modelo contestó. Se parsea en main.cpp y se reparte en face.emotion + face.say, así que los packs suelen escuchar esos dos y no este.",
   en:"The model answered. Parsed centrally in main.cpp and fanned out to face.emotion + face.say, so packs usually listen to those instead.",
   pub:["firmware/components/brain/brain_cloud.cpp"], sub:["firmware/main/main.cpp"]},
