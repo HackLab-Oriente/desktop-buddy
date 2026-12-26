@@ -172,7 +172,7 @@ async function upload() {
       unconfirmed = false;
       show('', 'Guardado. El buddy ya usa estos reflejos.' + (dirty() ? ' Lo que escribiste después está sin guardar.' : ''));
       // The first change to the pack that came with the buddy makes a copy.
-      loadConfig().then(() => { pack = config.pack.active; }).catch(console.error);
+      pack = res.text;
     } else if (res.status === 409) {
       show('error', 'No se guardó: el buddy ya usa otro pack. Copia tu código y vuelve a cargar la página para ver los reflejos de ese pack.');
     } else if (res.status === 422) {

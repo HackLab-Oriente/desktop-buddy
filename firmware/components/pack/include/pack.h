@@ -16,7 +16,7 @@
 namespace buddy {
 
 constexpr char kFactoryPack[] = "zero";
-// What the owner's copy of it is called, until they can choose.
+// What the copy is called that the first change to zero makes.
 constexpr char kOwnPack[] = "mi-buddy";
 constexpr char kOwnPackName[] = "Mi buddy";
 
@@ -89,6 +89,6 @@ std::string pack_export(const std::string& id = "");
 // the bus task runs, or on it.
 // Returns true if any of them took effect. Here for the host tests: the firmware
 // calls pack_start(), which knows what to do when it returns false.
-bool pack_load(const char* root);
+bool pack_read_from(const char* root);
 
 }  // namespace buddy

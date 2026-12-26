@@ -119,6 +119,33 @@ constexpr char kStuckInDeinit[] =
     "buddy.on('boot.ready', def (ev) A() buddy.emit('x.go', '') end)\n"
     "buddy.on('x.go', def (ev) buddy.emit('x.go', pad) end)\n";
 
+// main.be asks for a pack that takes the board down: the next boot must not run
+// main.be, or it would ask again, for ever.
+void asked_for_it() {
+  put(kMainScript, "buddy.on('boot.ready', def (ev) buddy.pack_load('b') end)\n");
+  put(BUDDY_FLASH "/b.be", "class A def deinit() while true end end end\na = A()\nraise 'x', 'y'\n");
+  fflush(stdout);
+  const pid_t pid = fork();
+  if (pid == 0) {
+    alarm(20);
+    reflexes_on_pack_load([](const std::string&) {
+      std::string e;
+      reflexes_switch(BUDDY_FLASH "/b.be", [] { return true; }, &e);
+    });
+    berry_host_start(kMainScript);
+    bus().publish("boot.ready");
+    std::thread([] { while (true) bus().pump(); }).detach();
+    std::this_thread::sleep_for(std::chrono::seconds(2));
+    if (!s_candidate) _exit(1);
+    trial_expired(nullptr);
+    g_reason = ESP_RST_SW;
+    _exit(g_restarted && trial_failed() ? 0 : 2);
+  }
+  int status = 0;
+  waitpid(pid, &status, 0);
+  check(WIFEXITED(status) && WEXITSTATUS(status) == 0, "a pack that main.be asked for hangs: main.be is left out");
+}
+
 void replaces_stuck_script(const char* what, const char* script) {
   put(kMainScript, script);
   fflush(stdout);
@@ -164,6 +191,8 @@ int main() {
   survives_old_script("deinit() that never ends", "class A def deinit() while true end end end\na = A()\n");
   replaces_stuck_script("stuck in a native call", kStuckInCall);
   replaces_stuck_script("stuck in a deinit() run by the collector", kStuckInDeinit);
+
+  asked_for_it();
 
   bus().subscribe("speech.say", [](const Event& ev) { s_said += ev.payload; });
   bus().subscribe("face.emotion", [](const Event& ev) { s_face = ev.payload; });
@@ -237,6 +266,18 @@ int main() {
   r = upload(says("E"));
   check(r.status == ReloadStatus::kNotSaved && touched() == "D", "not saved means not running");
   rmdir(kMainScript);
+
+  // The buddy changed its pack while the upload was on its way.
+  put(kStagedScript, says("W"));
+  {
+    std::atomic<bool> done{false};
+    std::thread bus_task([&] { while (!done) if (!bus().pump()) std::this_thread::yield(); });
+    r = reflexes_replace([] { return false; });
+    done = true;
+    bus_task.join();
+  }
+  check(r.status == ReloadStatus::kOtherPack && touched() == "D" && access(kStagedScript, F_OK) != 0,
+        "an upload for another pack");
 
   // An accepted upload goes where save_to says, and from then on that is the one.
   static bool nowhere = true;

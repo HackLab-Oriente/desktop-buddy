@@ -313,6 +313,16 @@ inline std::string with_identity(const std::string& manifest, const std::string&
   });
 }
 
+// The API its reflexes were written for. One that is not said is the first.
+constexpr int kApiLevel = 1;
+inline bool too_new(const std::string& manifest) {
+  cJSON* root = parse_object(manifest);
+  const cJSON* it = cJSON_GetObjectItemCaseSensitive(root, "api_level");
+  const bool yes = cJSON_IsNumber(it) && it->valuedouble > kApiLevel;
+  cJSON_Delete(root);
+  return yes;
+}
+
 // The name a manifest says, or `instead`.
 inline std::string pack_name(const std::string& manifest, const std::string& instead) {
   cJSON* root = parse_object(manifest);

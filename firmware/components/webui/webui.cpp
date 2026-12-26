@@ -448,7 +448,7 @@ esp_err_t post_reflex(httpd_req_t* req) {
   if (req->content_len == 0 || req->content_len > kMaxScriptBytes)
     return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "body must be 1..32768 bytes");
 
-  if (other_pack(query_value(req, "pack"))) return send_text(req, kConflict, "pack");
+  const std::string pack = query_value(req, "pack");
 
   // Never the real file. Opening that one with "w" truncated it before a single
   // byte arrived, so any interrupted upload -- or a Content-Length the size_t
@@ -487,12 +487,15 @@ esp_err_t post_reflex(httpd_req_t* req) {
 
   // Holds httpd's only task meanwhile. Every page waits, and none can start a
   // second upload over this one.
-  const ReloadResult result = reflexes_replace();
+  const ReloadResult result = reflexes_replace([&] { return !other_pack(pack); });
   httpd_resp_set_type(req, "text/plain; charset=utf-8");
   httpd_resp_set_hdr(req, "X-Content-Type-Options", "nosniff");
   switch (result.status) {
     case ReloadStatus::kLoaded:
-      return httpd_resp_sendstr(req, "loaded");
+      return httpd_resp_sendstr(req, pack_active().c_str());
+    case ReloadStatus::kOtherPack:
+      httpd_resp_set_status(req, kConflict);
+      return httpd_resp_sendstr(req, "pack");
     case ReloadStatus::kRefused:
       httpd_resp_set_status(req, "422 Unprocessable Content");
       return httpd_resp_sendstr(req, result.error.c_str());

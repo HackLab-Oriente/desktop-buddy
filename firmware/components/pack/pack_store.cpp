@@ -43,10 +43,22 @@ bool remove_tree(const std::string& path, int levels) {
   return ok && rmdir(path.c_str()) == 0;
 }
 
+// For what is written where nobody looks until it is whole: write_file() would
+// write each one twice over in directory entries.
+bool put_file(const std::string& path, const char* data, size_t size) {
+  FILE* f = fopen(path.c_str(), "wb");
+  if (!f) return false;
+  const bool ok = fwrite(data, 1, size, f) == size;
+  return fclose(f) == 0 && ok;   // a full disk may only show here
+}
+
+size_t in_blocks(size_t bytes) { return (bytes / 4096 + 1) * 4096; }
+
+// `to` is not in use yet: a copy that fails is thrown away.
 bool copy_tree(const std::string& from, const std::string& to, int levels) {
   if (!is_dir(from)) {
     std::string text;
-    return read_file(from, &text) && write_file(to, text.data(), text.size());
+    return read_file(from, &text) && put_file(to, text.data(), text.size());
   }
   if (levels == 0) return false;
   mkdir(to.c_str(), 0755);
@@ -113,9 +125,23 @@ std::string write_image(const std::string& dir, size_t max_bytes) {
   return out.size() == total ? out : "";
 }
 
+size_t flash_bytes(const std::vector<File>& files) {
+  size_t total = 0;
+  for (const File& f : files) total += in_blocks(f.size);
+  return total;
+}
+
+size_t flash_bytes(const std::string& dir) {
+  std::vector<std::string> paths;
+  find_files(dir, "", kMaxLevels, &paths);
+  size_t total = 0;
+  struct stat st;
+  for (const std::string& path : paths)
+    if (stat((dir + "/" + path).c_str(), &st) == 0) total += in_blocks(static_cast<size_t>(st.st_size));
+  return total;
+}
+
 bool paths_ok(const std::vector<File>& files) {
-  constexpr size_t kMaxFiles = 128;
-  if (files.size() > kMaxFiles) return false;
   std::set<std::string> seen;
   for (const File& f : files) {
     if (f.path.empty() || f.path.size() > 96 || !seen.insert(f.path).second) return false;
@@ -142,6 +168,9 @@ bool read_image(const char* data, size_t size, std::vector<File>* out) {
   const char* at = data;
   const char* const end = data + size;
   while (at < end) {
+    // Here and not once they are all read: an empty one is three bytes in the
+    // image and thirty in memory, and running out of it restarts the board.
+    if (out->size() == kMaxFiles) return false;
     const char* name_end = static_cast<const char*>(memchr(at, '\n', end - at));
     if (!name_end) return false;
     const char* number = name_end + 1;
@@ -213,9 +242,12 @@ bool install(const std::string& dir, const std::vector<File>& files) {
 
   const std::string staged = dir + ".new";
   if (!remove_tree(staged) || mkdir(staged.c_str(), 0755) != 0) return false;
+  std::string made;
   for (const File& f : files) {
-    make_dirs(staged, f.path);
-    if (!write_file(staged + "/" + f.path, f.data, f.size)) {
+    const std::string dir_of = f.path.substr(0, f.path.rfind('/') + 1);
+    if (dir_of != made) make_dirs(staged, f.path);
+    made = dir_of;
+    if (!put_file(staged + "/" + f.path, f.data, f.size)) {
       remove_tree(staged);
       return false;
     }

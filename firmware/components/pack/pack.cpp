@@ -10,6 +10,7 @@
 
 #include "bus.h"
 #include "esp_heap_caps.h"
+#include "esp_littlefs.h"
 #include "esp_log.h"
 #include "esp_random.h"
 #include "pack_edit.h"
@@ -300,10 +301,11 @@ struct Tables {
   std::vector<Mood> moods;
   std::string prompt;
   packparse::PackLines lines;
-  bool any = false;             // it brings something
+  bool any = false;             // there was something to read
 };
 
-bool read_pack(const std::string& base, Tables* out) {
+// Null, or the name of what is wrong: then it is not to be used at all.
+const char* read_pack(const std::string& base, Tables* out) {
 
   // Parse BOTH files before applying EITHER. Applying as it went let a pack
   // with good moods and a broken expression map install its moods over the
@@ -317,6 +319,11 @@ bool read_pack(const std::string& base, Tables* out) {
   bool have_moods = false;
   bool moods_present = false;   // the manifest declared a "moods" section
   if (read_file(base + "/pack.json", json)) {
+    out->any = true;
+    if (packparse::too_new(json)) {
+      ESP_LOGW(TAG, "%s is for a newer firmware", base.c_str());
+      return "pack.newer";
+    }
     emo_rel = expressions_path(json);
     moods_present = packparse::has_object_member(json.c_str(), "moods");
     // bare_map = false: this is the manifest. Read as a bare mood map, every
@@ -330,7 +337,7 @@ bool read_pack(const std::string& base, Tables* out) {
   bool have_emos = false;
   bool emos_present = false;    // the expressions file exists on flash
   if (read_file(base + "/" + emo_rel, map_json)) {
-    emos_present = true;
+    emos_present = out->any = true;
     if (!packparse::parse_expressions(map_json.c_str(), emos_new, &problems)) {
       ESP_LOGW(TAG, "%s did not parse", emo_rel.c_str());
     } else if (!has_neutral(emos_new)) {
@@ -352,7 +359,7 @@ bool read_pack(const std::string& base, Tables* out) {
   // ring keeps the current mood and warns -- instead of being rejected.
   if ((moods_present && !have_moods) || (emos_present && !have_emos)) {
     ESP_LOGW(TAG, "%s has a malformed section — not using it", base.c_str());
-    return false;
+    return "pack.broken";
   }
 
   for (const Mood& m : moods_new)
@@ -372,8 +379,8 @@ bool read_pack(const std::string& base, Tables* out) {
   for (const Emotion& e : out->faces) names.push_back(e.name);
   out->lines = read_all_lines(base, json, map_json, names);
   for (const std::string& what : out->lines.problems) ESP_LOGW(TAG, "%s", what.c_str());
-  out->any = have_emos || have_moods || !out->prompt.empty() || !out->lines.banks.empty();
-  return true;
+  out->any |= !out->lines.banks.empty();
+  return nullptr;
 }
 
 void use_tables(Tables t) {
@@ -388,6 +395,15 @@ void use_tables(Tables t) {
 constexpr size_t kMaxPacks = 32;
 constexpr size_t kMaxPackBytes = 256 * 1024;
 constexpr size_t kMaxPackBytesNoPsram = 24 * 1024;
+
+// A full flash refuses every save, also of one sentence, and the next firmware
+// could not bring its zero.
+constexpr size_t kSpareFlash = 256 * 1024;
+
+bool room_for(size_t bytes) {
+  size_t total = 0, used = 0;
+  return esp_littlefs_info("storage", &total, &used) != ESP_OK || used + bytes + kSpareFlash <= total;
+}
 
 ReflexSwap s_swap_reflexes = nullptr;
 
@@ -427,10 +443,15 @@ void pack_start(const std::string& active, bool (*save_active)(const std::string
   });
   (void)once;
 
-  if (pack_load(pack_root().c_str()) || pack_active() == kFactoryPack) return;
-  ESP_LOGW(TAG, "%s does not load — using zero", pack_active().c_str());
-  use_pack(kFactoryPack);
-  pack_load(pack_root().c_str());
+  if (!pack_read_from(pack_root().c_str()) && pack_active() != kFactoryPack) {
+    ESP_LOGW(TAG, "%s does not load — using zero", pack_active().c_str());
+    use_pack(kFactoryPack);
+    pack_read_from(pack_root().c_str());
+  }
+  // Also saved: the id of one that is gone is free, and the next pack that got it
+  // would be in use, code and all, without anybody choosing it.
+  if (pack_active() == kFactoryPack && active != kFactoryPack && is_pack(kFactoryPack) && s_save_active)
+    s_save_active(kFactoryPack);
 }
 
 bool pack_make_own() { return pack_active() != kFactoryPack || own_copy(""); }
@@ -560,7 +581,7 @@ PackChange pack_change(const char* sent, size_t size) {
   }
   if (!new_moods.empty()) set_moods(std::move(new_moods));
   if (to_map) set_emotions(std::move(new_faces));
-  if (to_lines) set_lines(std::move(p.banks), p.pools, p.opts, esp_random());
+  if (to_lines && !set_lines(std::move(p.banks), p.pools, p.opts, esp_random())) clear_lines();
   return {Status::kSaved};
 }
 
@@ -618,20 +639,25 @@ std::string pack_export(const std::string& wanted) {
   const char* comma = "";
   std::vector<Emotion> faces;
   if (!packparse::parse_expressions(map.c_str(), faces)) faces = builtin_emotions();
+  // As many as the buddy itself would read. Names that differ in an accent share a
+  // file, and one of 64 KB sent for 64 faces does not fit in memory.
+  size_t left = packparse::kMaxLinesBytes;
   for (const Emotion& e : faces) {
     const std::string& name = e.name;
     std::string bank;
     const std::string file = packparse::bank_file(name);
-    if (!file.empty()) read_file(root + "/lines/" + file, bank);
+    if (!file.empty() && left > 0) read_file(root + "/lines/" + file, bank);
+    if (bank.size() > left) bank.clear();
+    left -= bank.size();
     out += comma + text(name) + ":" + text(bank);
     comma = ",";
   }
   return out + "}}";
 }
 
-bool pack_load(const char* root) {
+bool pack_read_from(const char* root) {
   Tables t;
-  if (!read_pack(root, &t) || !t.any) return false;
+  if (read_pack(root, &t) || !t.any) return false;
   use_tables(std::move(t));
   return true;
 }
@@ -650,7 +676,7 @@ PackChange pack_use(const std::string& id) {
   Tables next;
   {
     SpareInternalRam spare;
-    if (!read_pack(root_of(id), &next)) return {Status::kWrong, "pack.broken"};
+    if (const char* wrong = read_pack(root_of(id), &next)) return {Status::kWrong, wrong};
   }
   // Its reflexes run before anything of it is in use, and whatever is wrong
   // leaves the pack there was, whole. Saved before it is used, for the same
@@ -686,6 +712,7 @@ PackChange pack_order(const std::string& body) {
   SpareInternalRam spare;
   if (order.kind == Kind::kCopy) {
     if (all_packs().size() >= kMaxPacks) return {Status::kWrong, "pack.many"};
+    if (!room_for(packstore::flash_bytes(root_of(id)))) return {Status::kWrong, "pack.full"};
     const std::string copy = copy_pack(id, packparse::id_from(order.name), order.name);
     return copy.empty() ? PackChange{Status::kFailed} : PackChange{Status::kSaved, "", copy};
   }
@@ -732,13 +759,14 @@ PackChange pack_install(const char* image, size_t size) {
   if (manifest.empty() || manifest.size() > static_cast<size_t>(kMaxFileBytes)) return {Status::kWrong, "pack.broken"};
   it->data = manifest.data();
   it->size = manifest.size();
+  if (!room_for(packstore::flash_bytes(files))) return {Status::kWrong, "pack.full"};
   if (!packstore::install(root_of(id), files)) return {Status::kFailed};
   // Read as it will be, so that what is in the list is what can be chosen. Its
   // reflexes are code: they do not run until somebody chooses it.
   Tables t;
-  if (!read_pack(root_of(id), &t)) {
+  if (const char* wrong = read_pack(root_of(id), &t)) {
     packstore::remove_tree(root_of(id));
-    return {Status::kWrong, "pack.broken"};
+    return {Status::kWrong, wrong};
   }
   return {Status::kSaved, "", id};
 }

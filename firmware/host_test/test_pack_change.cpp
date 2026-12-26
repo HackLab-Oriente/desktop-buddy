@@ -2,6 +2,7 @@
 // what an edit may say (anyone on the network can send one), and that zero is
 // never the one written to. The image of zero is the one the firmware carries.
 #include "bus.h"
+#include "esp_littlefs.h"
 #include "face_model.h"
 #include "lines.h"
 #include "mood_model.h"
@@ -590,8 +591,8 @@ static int test_packs() {
         std::string(97, 'a'), std::string("pack.json/x"), std::string("a\tb")})
     CHECK(refused(install(image({manifest, {path, "x"}}))) == "file.names");
   std::vector<std::pair<std::string, std::string>> many = {manifest};
-  for (int i = 0; i < 128; i++) many.push_back({"f" + std::to_string(i), ""});
-  CHECK(refused(install(image(many))) == "file.names");
+  for (int i = 0; i < 80; i++) many.push_back({"f" + std::to_string(i), ""});
+  CHECK(refused(install(image(many))) == "file");
   CHECK(refused(install("PK\x03\x04")) == "file" && refused(install("")) == "file");
   CHECK(refused(install("pack.json\n4000000000\n{}")) == "file" && refused(install("pack.json\n-1\n{}")) == "file");
   for (const std::string& bad : {std::string(""), std::string("[]"), std::string("{"), std::string("{}\0{}", 5),
@@ -602,6 +603,47 @@ static int test_packs() {
   CHECK(refused(install(image({manifest, {"faces/expressions.json", "{\"happy\":{}}"}}))) == "pack.broken");
   CHECK(files() == before);
   CHECK(install(image({{"pack.json", R"({"name":"../../x\n"})"}})).detail == "pack-2");
+
+  // Three bytes for each entry here, thirty in memory: it restarted the board.
+  std::string empties;
+  while (empties.size() < 256 * 1024 - 3) empties += "\n0\n";
+  CHECK(refused(install(empties)) == "file");
+  CHECK(refused(install(image({{"pack.json", R"({"api_level":99})"}}))) == "pack.newer");
+  stub_flash_used = (4u << 20) - 300 * 1024;
+  CHECK(refused(install(out)) == "pack.full" && refused(order(R"({"copy":"zero","name":"p"})")) == "pack.full");
+  stub_flash_used = 0;
+  CHECK(files() == before + 2);   // pack-2 and its pack.json
+
+  // Names that differ in an accent share a file: 24 MB of answer out of 66 KB.
+  std::string faces = "{\"neutral\":{}";
+  for (int i = 0; i < 63; i++) faces += std::string(",\"a\xCC") + static_cast<char>(0x80 + i) + "\":{}";
+  r = install(image({{"pack.json", R"({"name":"Eco"})"}, {"faces/expressions.json", faces + "}"},
+                     {"lines/a.txt", std::string(64 * 1024, '\1')}}));
+  CHECK(r.detail == "eco" && pack_export("eco").size() < 1024 * 1024);
+  CHECK(order(R"({"remove":"eco"})").status == Status::kSaved);
+
+  // The same pack after a restart, whatever little it brings.
+  CHECK(install(image({{"pack.json", R"({"name":"Solo reflejos"})"}, {"reflexes/main.be", "x = 1"}})).detail == "solo-reflejos");
+  CHECK(order(R"({"use":"solo-reflejos"})").status == Status::kSaved);
+  boot();
+  CHECK(pack_active() == "solo-reflejos" && emotions()->size() == builtin_emotions().size());
+
+  // One that is gone does not leave its place, in use, to the next with that name.
+  put(flash + "/packs/solo-reflejos/pack.json", R"({"moods":7})");
+  boot();
+  CHECK(pack_active() == "zero" && saved == "zero");
+  CHECK(order(R"({"remove":"solo-reflejos"})").status == Status::kSaved);
+  saved = "solo-reflejos";
+  boot();
+  CHECK(pack_active() == "zero" && saved == "zero");
+
+  // The last sentence of a pack goes too.
+  CHECK(install(image({{"pack.json", R"({"name":"Una"})"}, {"faces/expressions.json", R"({"neutral":{},"happy":{}})"},
+                       {"lines/happy.txt", "Vieja."}})).detail == "una");
+  CHECK(order(R"({"use":"una"})").status == Status::kSaved && say("happy") == "Vieja.");
+  CHECK(change(R"({"expression":"happy","lines":""})").status == Status::kSaved && say("happy") == "<mute>");
+  CHECK(order(R"({"use":"zero"})").status == Status::kSaved && order(R"({"remove":"una"})").status == Status::kSaved);
+  bus().pump();
 
   // What a power cut left half written is not a pack, and goes at boot.
   put(flash + "/packs/a.new/pack.json", "{}");

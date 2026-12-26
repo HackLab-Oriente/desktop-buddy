@@ -146,7 +146,7 @@ reflejo diría las cosas dos veces.
 | `config.setup` | SSID del AP (`"buddy-a3f2"`) | net | se abrió el portal, al arrancar o después; la cara enseña el QR. Cuándo se abre: [config-api.md](config-api.md). **Nunca lleva la clave del AP**: los packs están suscritos al bus, así que la cara la lee con `esp_wifi_get_config` |
 | `config.closed` | — | net | el portal se cerró, con `touch.hold` o por tiempo, y el AP ya está apagado; la cara quita el QR. Al guardar una red desde el portal no suele salir, porque el buddy se reinicia; sí sale si alguien lo cierra antes |
 | `pack.changed` | id del pack nuevo | pack | el pack terminó de cargarse: cara, luces, frases, carácter y reflejos. Antes sale `face.emotion` con `neutral`. **Es un hecho, no una orden**: el cambio se pide con `buddy.pack_load()`, un método, para que ningún reflejo pueda escuchar la orden y republicarla en bucle. No sale al editar el pack activo |
-| `pack.failed` | id que se pidió | main | un `buddy.pack_load()` no se pudo cumplir: el pack no existe o está mal escrito. Sigue el que estaba, y el log dice por qué |
+| `pack.failed` | id que se pidió | main | un `buddy.pack_load()` no se pudo cumplir: el pack no existe, está mal escrito, sus reflejos no cargan o falló la memoria. Sigue el que estaba, y el log dice por qué. **No sale** si se pide en los 3 s que siguen a otro cambio, a propósito: un reflejo que lo escuchara y volviera a pedir no pararía nunca. Tampoco si el pack ya está en uso |
 
 ## Eventos propuestos
 
@@ -208,6 +208,9 @@ Inconsistencias reales, listadas para que nadie las redescubra.
 suelto: viven arriba, en [Eventos propuestos](#eventos-propuestos), con dueño
 y estado.*
 
+1. **Nadie escucha `pack.failed`.** Una tarjeta que pide un pack que no está
+   no hace nada visible: `packs/zero` podría decirlo con una frase, como hace
+   con `brain.error`. Qué diría lo decide el grupo.
 1. **`face.look` está muerto.** `round_face.cpp` se suscribe; nadie lo
    publica. Resto del experimento del logo flotante. O se conecta a la
    mirada o se borra el suscriptor.

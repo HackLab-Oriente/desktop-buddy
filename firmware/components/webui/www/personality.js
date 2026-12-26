@@ -46,9 +46,11 @@ const ownMood = (name) => 'face:' + name;
 
 function readPack(json) {
   const sent = JSON.parse(json);
-  const manifest = JSON.parse(sent.manifest);
-  let map = {};
-  try { map = JSON.parse(sent.expressions); } catch (err) { console.error(err); }   // it keeps its built-in faces
+  // Of a pack that somebody wrote badly the buddy uses what it can. So does this, or
+  // there would be no page to choose another one from.
+  const read = (text) => { try { return JSON.parse(text) || {}; } catch (err) { console.error(err); return {}; } };
+  const manifest = read(sent.manifest);
+  const map = read(sent.expressions);
   const moods = manifest.moods || BUILT_IN;
   const faces = new Map();
   for (const [name, text] of Object.entries(sent.lines)) {
@@ -60,7 +62,9 @@ function readPack(json) {
       mix: (map[name] || {}).use_markov === true,
     });
   }
-  return { id: sent.id, prompt: (manifest.brain || {}).system_prompt || '', moods, faces };
+  // The buddy passes over what is not text, and so does this.
+  const { system_prompt: said } = manifest.brain || {};
+  return { id: sent.id, prompt: typeof said === 'string' ? said : '', moods, faces };
 }
 
 const copyFace = (face) => structuredClone(face);
@@ -355,10 +359,12 @@ const WRONG = {
   'name': 'Ese nombre no sirve: que tenga entre 1 y 40 letras.',
   'pack': 'Ese pack ya no está. Vuelve a cargar la página.',
   'pack.many': 'Ya son 32 packs, y no caben más. Borra uno primero.',
+  'pack.full': 'No queda espacio en la memoria del buddy. Borra un pack que no uses.',
+  'pack.newer': 'Ese pack es para una versión más nueva del buddy. Actualízalo primero.',
   'pack.active': 'Ese pack está en uso. Usa otro antes de borrarlo.',
   'pack.zero': 'El pack original no se cambia ni se borra.',
   'pack.broken': 'Ese pack tiene un archivo mal escrito, y el buddy no lo puede usar.',
-  'file': 'El buddy no entendió ese archivo.',
+  'file': 'El buddy no entendió ese archivo, o trae más de 80 archivos.',
   'file.size': 'Ese pack es demasiado grande para el buddy.',
   'file.names': 'Ese pack trae archivos con nombres que el buddy no puede guardar: usa letras sin tildes, números y guiones.',
   'lights': 'Ya son 64 luces en este pack, y no caben más.',
@@ -653,7 +659,7 @@ async function uploadPack(file) {
   const res = await ask('Subiendo el pack…', async () => {
     if (file.size > 4 * 1024 * 1024) throw new NotAPack('Ese archivo es demasiado grande para ser un pack.');
     files = await fromZip(new Uint8Array(await file.arrayBuffer()));
-    return change('/packs/file', toImage(files));
+    return change('/packs/file', toImage(files), 60000);
   });
   if (!res) return;
   if (openName !== PACKS) open(PACKS);

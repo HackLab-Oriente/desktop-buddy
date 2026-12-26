@@ -14,7 +14,7 @@ bool berry_host_start(const std::string&, bool (*)(std::string*)) {
   ESP_LOGW(TAG, "Berry not compiled in (submodule missing) — using C reflexes");
   return false;
 }
-ReloadResult reflexes_replace() {
+ReloadResult reflexes_replace(const std::function<bool()>&) {
   unlink(kStagedScript);
   return {ReloadStatus::kNoBerry, ""};
 }
@@ -73,6 +73,9 @@ std::atomic<bool> s_restarting{false};   // decided: no trial and no upload undo
 // An upload is being tried. What it publishes is held back until it is
 // accepted, so that a refused one leaves no trace on the face.
 volatile bool s_candidate = false;
+// main.be asked for it, with buddy.pack_load(). If it takes the board down, the
+// next boot must not run main.be, or it would ask again, for ever.
+volatile bool s_asked_by_script = false;
 std::vector<Event> s_held;
 
 // Boot waits up to 15 s for the network.
@@ -87,8 +90,8 @@ void trial_expired(void*) {
     return;
   }
   // A candidate is not main.be yet, or has just become it and has not failed:
-  // either way the next boot must load main.be.
-  s_trial = s_candidate ? 0 : kHung;
+  // either way the next boot must load main.be, unless it was main.be's idea.
+  s_trial = s_candidate && !s_asked_by_script ? 0 : kHung;
   ESP_EARLY_LOGE(TAG, "reflexes hung the board — restarting without them");
   esp_restart();
 }
@@ -116,7 +119,7 @@ void trial_settle() {
 }
 
 // The candidate answers for itself: a crash while s_trial is 0 costs main.be
-// nothing.
+// nothing. One that main.be asked for is on its account.
 struct Trial {
   uint32_t marker;
   bool settling;
@@ -125,7 +128,7 @@ Trial trial_begin_candidate() {
   const Trial before = {s_trial, s_settling};
   trial_begin(kReloadTrialUs);
   s_candidate = true;
-  s_trial = 0;
+  if (!s_asked_by_script) s_trial = 0;
   return before;
 }
 
@@ -374,6 +377,8 @@ bool swap_vm(const std::string& script, const std::function<bool()>& accept, std
     return false;
   }
 
+  s_asked_by_script = false;   // the next boot has the new one, which did nothing yet
+  s_trial = 0;
   if (previous) be_vm_delete(previous);
   s_trial = kOnTrial;
   trial_settle();
@@ -408,6 +413,7 @@ enum class Job : uint8_t { kIdle, kPending, kRunning };
 std::mutex s_job_mu;
 Job s_job = Job::kIdle;
 ReloadResult s_job_result;
+const std::function<bool()>* s_job_still = nullptr;   // the caller's, who waits
 SemaphoreHandle_t s_job_done;
 constexpr int kJobWaitMs = 8 * 1000;
 
@@ -419,7 +425,8 @@ void run_pending_job() {
     if (s_job != Job::kPending) return;
     s_job = Job::kRunning;
   }
-  ReloadResult result = replace_main();
+  ReloadResult result = {ReloadStatus::kOtherPack, ""};
+  if (!*s_job_still || (*s_job_still)()) result = replace_main();
   unlink(kStagedScript);
   {
     std::lock_guard<std::mutex> lock(s_job_mu);
@@ -438,7 +445,9 @@ void switch_if_asked() {
     ESP_LOGW(TAG, "pack_load too soon after the last one — ignored");
     return;
   }
+  s_asked_by_script = true;
   s_use_pack(id);
+  s_asked_by_script = false;
   s_switched_us = esp_timer_get_time();   // also one that failed: it costs the same
 }
 
@@ -515,7 +524,7 @@ bool reflexes_switch(const std::string& main_script, const std::function<bool()>
 
 void reflexes_on_pack_load(void (*use)(const std::string&)) { s_use_pack = use; }
 
-ReloadResult reflexes_replace() {
+ReloadResult reflexes_replace(const std::function<bool()>& still) {
   if (!s_job_done) return {ReloadStatus::kBusy, ""};
   {
     std::lock_guard<std::mutex> lock(s_job_mu);
@@ -525,6 +534,7 @@ ReloadResult reflexes_replace() {
     }
     if (s_job != Job::kIdle) return {ReloadStatus::kBusy, ""};
     s_job = Job::kPending;
+    s_job_still = &still;
   }
   bus().publish("system.reload");
   if (xSemaphoreTake(s_job_done, pdMS_TO_TICKS(kJobWaitMs)) != pdTRUE) {

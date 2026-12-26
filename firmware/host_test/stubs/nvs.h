@@ -1,13 +1,12 @@
 #pragma once
+#include "esp_err.h"
 // NVS in memory, one namespace, with the rules that matter: keys of 15
 // characters at most, and lengths that count the final NUL.
 #include <cstdint>
 #include <cstring>
 #include <map>
 #include <string>
-typedef int esp_err_t;
 typedef int nvs_handle_t;
-enum { ESP_OK = 0, ESP_FAIL = -1, ESP_ERR_NVS_NOT_FOUND = 0x1102, ESP_ERR_NVS_KEY_TOO_LONG = 0x1109 };
 enum nvs_open_mode_t { NVS_READONLY, NVS_READWRITE };
 extern std::map<std::string, std::string> g_nvs;
 extern int g_nvs_writes_left;   // so that a test can make flash fail
