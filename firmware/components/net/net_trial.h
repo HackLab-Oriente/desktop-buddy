@@ -47,8 +47,7 @@ class JoinTrial {
     if (in.dropped) {
       attempting_ = false;
       next_ms_ = in.now_ms + kPauseMs;
-      // One that got as far as the password says more, so nothing replaces it.
-      if (in.why != JoinFailure::kUnknown && why_ != JoinFailure::kPassword) why_ = in.why;
+      if (in.why != JoinFailure::kUnknown && in.why != JoinFailure::kPassword) other_ = in.why;
       const int seen = ++count_[static_cast<int>(in.why)];
       if ((in.why == JoinFailure::kPassword && seen >= kPasswordTries) ||
           (in.why != JoinFailure::kPassword && in.why != JoinFailure::kUnknown && seen >= kOtherTries))
@@ -60,7 +59,11 @@ class JoinTrial {
     return Action::kConnect;
   }
 
-  JoinFailure why() const { return why_; }
+  // The password only if it failed more than once: a right one, on the network
+  // measured above, still timed out in the handshake 1 time in 23.
+  JoinFailure why() const {
+    return count_[static_cast<int>(JoinFailure::kPassword)] > 1 ? JoinFailure::kPassword : other_;
+  }
 
  private:
   Action fail() {
@@ -72,7 +75,7 @@ class JoinTrial {
   bool attempting_ = false;
   int64_t end_ms_ = 0;
   int64_t next_ms_ = 0;
-  JoinFailure why_ = JoinFailure::kUnknown;
+  JoinFailure other_ = JoinFailure::kUnknown;   // the last one that is not the password
   int count_[4] = {};   // by JoinFailure
 };
 

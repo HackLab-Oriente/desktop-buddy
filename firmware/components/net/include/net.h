@@ -81,9 +81,10 @@ struct WifiTrial {
   JoinFailure why = JoinFailure::kUnknown;   // with kFailed
 };
 
-// Starts trying a network that network_error() accepts. Returns at once: ask
-// wifi_trial() how it goes. Ignored without a portal, and while another one is
-// being tried or has just worked.
+// Starts trying a network that network_error() accepts, instead of any other
+// still being tried. Returns at once: ask wifi_trial() how it goes. Ignored
+// without a portal, and once one has worked. If the portal closes first, the
+// trial is over and the network from before comes back.
 void wifi_try(const NetworkChange& change);
 WifiTrial wifi_trial();
 

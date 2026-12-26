@@ -41,7 +41,7 @@ inline std::string join_failure_text(JoinFailure why, std::string_view ssid, boo
     case JoinFailure::kUnknown:
       break;
   }
-  return "No se pudo conectar a " + net + ". Revisa el nombre y la contraseña.";
+  return "No se pudo conectar a " + net + ". Revisa el nombre y la contraseña, y vuelve a intentarlo.";
 }
 
 // notice and ssid are plain text; an empty notice shows no box.

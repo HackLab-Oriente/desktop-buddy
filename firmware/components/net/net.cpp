@@ -48,6 +48,7 @@ std::atomic<bool> s_ready{false};
 bool s_has_creds = false;             // written once, before the net task exists
 char s_ssid[33] = {};                 // likewise: the network this boot tries to join
 bool s_has_pass = false;              // likewise
+bool s_factory_net = false;           // likewise: it came from menuconfig, and is never written to flash
 std::atomic<JoinFailure> s_join_failure{JoinFailure::kUnknown};
 
 // Held by whoever is changing what the radio does: opening the portal, closing
@@ -162,8 +163,7 @@ bool announce() {
 // the radio stays off until BOOT is held or the next boot. Returns false if the
 // portal is still open, in which case the QR must stay up too.
 bool close_portal() {
-  std::unique_lock<std::mutex> lock(s_portal_mu, std::try_to_lock);
-  if (!lock.owns_lock()) return false;   // credentials are being saved
+  std::lock_guard<std::mutex> lock(s_portal_mu);
 
   // Never ESP_ERROR_CHECK here: a gesture must not be able to reboot the buddy.
   esp_err_t err = esp_wifi_stop();
@@ -384,9 +384,8 @@ wifi_config_t station_config(const NetworkChange& change) {
 
 // Call it with s_portal_mu held and a mode that includes the station. Never
 // ESP_ERROR_CHECK: what it saves was typed by somebody, and NVS can be full.
-esp_err_t save_network(wifi_config_t* cfg, bool proven) {
-  wifi_config_t before = {};
-  const bool can_undo = esp_wifi_get_config(WIFI_IF_STA, &before) == ESP_OK;
+// `undo` is the network to leave in flash if it fails, or null.
+esp_err_t save_network(wifi_config_t* cfg, bool proven, wifi_config_t* undo) {
   esp_err_t err = esp_wifi_set_storage(WIFI_STORAGE_FLASH);
   if (err == ESP_OK) err = esp_wifi_set_config(WIFI_IF_STA, cfg);
   // After the credentials: the other way round, a rejected password would leave
@@ -397,7 +396,7 @@ esp_err_t save_network(wifi_config_t* cfg, bool proven) {
   if (err == ESP_OK && proven && load_unproven()) save_unproven(false);
   if (err != ESP_OK) {
     ESP_LOGE(TAG, "network not saved: %s", esp_err_to_name(err));
-    if (can_undo) esp_wifi_set_config(WIFI_IF_STA, &before);
+    if (undo) esp_wifi_set_config(WIFI_IF_STA, undo);
   }
   return err;
 }
@@ -416,7 +415,15 @@ bool begin_trial(const NetworkChange& change) {
   }
   wifi_config_t cfg = station_config(change);
   accept_wpa(&cfg);
-  if (err == ESP_OK) err = esp_wifi_set_config(WIFI_IF_STA, &cfg);
+  if (err == ESP_OK) {
+    esp_wifi_disconnect();   // from the one tried before
+    err = esp_wifi_set_config(WIFI_IF_STA, &cfg);
+    // The driver refuses it for as long as that attempt takes to stop.
+    for (int i = 0; i < 10 && err == ESP_ERR_WIFI_STATE; i++) {
+      vTaskDelay(pdMS_TO_TICKS(50));
+      err = esp_wifi_set_config(WIFI_IF_STA, &cfg);
+    }
+  }
   if (err != ESP_OK) ESP_LOGE(TAG, "network not tried: %s", esp_err_to_name(err));
   s_dropped = false;
   return err == ESP_OK;
@@ -429,15 +436,20 @@ bool keep_trial() {
   if (!s_ap_mode) return false;
   wifi_config_t cfg = {};
   esp_err_t err = esp_wifi_get_config(WIFI_IF_STA, &cfg);
-  if (err == ESP_OK) err = save_network(&cfg, true);
-  if (err == ESP_OK) s_before_trial.reset();   // closing the portal must not undo this
   esp_wifi_disconnect();
+  // The driver compares with its copy in RAM, not with flash: given the network
+  // it already has, it answers ESP_OK and writes nothing. So it forgets it first.
+  wifi_config_t none = {};
+  if (err == ESP_OK) err = esp_wifi_set_config(WIFI_IF_STA, &none);
+  if (err == ESP_OK)
+    err = save_network(&cfg, true, s_factory_net || !s_before_trial ? nullptr : &*s_before_trial);
+  if (err == ESP_OK) s_before_trial.reset();   // closing the portal must not undo this
   return err == ESP_OK;
 }
 
 // The part of net_task that tries the network typed into the portal.
 void tick_trial(int64_t now_ms) {
-  constexpr int64_t kToldMs = 4 * 1000;     // the page asks every 1.5 s
+  constexpr int64_t kToldMs = 7 * 1000;     // the page asks again within 5.5 s at worst
   constexpr int64_t kUntoldMs = 20 * 1000;  // for a phone that has to come back to the AP
   static JoinTrial trial;
   static int64_t restart_at = 0;
@@ -459,19 +471,23 @@ void tick_trial(int64_t now_ms) {
   }
   const auto finish = [](WifiTrial::State state, JoinFailure why) {
     std::lock_guard<std::mutex> lock(s_trial_mu);
+    if (state == WifiTrial::State::kJoined) s_trial_asked.reset();
+    if (s_trial_asked) return;   // about a network that somebody has just replaced
     s_trial.state = state;
     s_trial.why = why;
   };
   if (asked) {
     if (!begin_trial(*asked)) return finish(WifiTrial::State::kError, JoinFailure::kUnknown);
     trial.start(now_ms);
+    s_open_asked = true;   // restarts the portal's clocks: it must outlive the trial
   }
 
   const bool dropped = s_dropped.exchange(false);
   switch (trial.tick({now_ms, s_has_ip, dropped, s_drop_reason})) {
     case JoinTrial::Action::kConnect: {
       const esp_err_t err = esp_wifi_connect();
-      if (err != ESP_OK) {
+      // CONN means an attempt is already running and will report back.
+      if (err != ESP_OK && err != ESP_ERR_WIFI_CONN) {
         s_drop_reason = JoinFailure::kUnknown;
         s_dropped = true;
       }
@@ -590,6 +606,7 @@ bool wifi_start(const char* ssid, const char* pass) {
   esp_wifi_get_config(WIFI_IF_STA, &cfg);
   const bool from_nvs = cfg.sta.ssid[0];
   s_has_creds = from_nvs || (ssid && ssid[0]);
+  s_factory_net = !from_nvs && s_has_creds;
   if (from_nvs) memcpy(s_ssid, cfg.sta.ssid, sizeof cfg.sta.ssid);   // 32 bytes come without a NUL
   else if (ssid) strlcpy(s_ssid, ssid, sizeof s_ssid);
   s_has_pass = from_nvs ? cfg.sta.password[0] != 0 : pass && pass[0];
@@ -661,7 +678,7 @@ std::unique_lock<std::mutex> wifi_hold() { return std::unique_lock(s_portal_mu);
 void wifi_try(const NetworkChange& change) {
   if (network_error(change) || !s_ap_mode) return;
   std::lock_guard<std::mutex> lock(s_trial_mu);
-  if (s_trial.state == WifiTrial::State::kTrying || s_trial.state == WifiTrial::State::kJoined) return;
+  if (s_trial.state == WifiTrial::State::kJoined) return;
   s_trial = {WifiTrial::State::kTrying, change.ssid, !change.psk.empty(), JoinFailure::kUnknown};
   s_trial_asked = change;
 }
@@ -676,8 +693,10 @@ void wifi_trial_told() { s_trial_told = true; }
 bool wifi_save(const NetworkChange& change) {
   if (network_error(change) || s_ap_mode) return false;
   wifi_config_t cfg = station_config(change);
+  wifi_config_t before = {};
+  const bool can_undo = esp_wifi_get_config(WIFI_IF_STA, &before) == ESP_OK;
   esp_wifi_stop();
-  return save_network(&cfg, false) == ESP_OK;
+  return save_network(&cfg, false, can_undo && !s_factory_net ? &before : nullptr) == ESP_OK;
 }
 
 void wifi_announce() { s_announce = true; }

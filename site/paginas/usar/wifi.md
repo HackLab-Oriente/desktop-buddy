@@ -9,7 +9,7 @@ No necesitas computador ni instalar una app: basta un teléfono.
 3. **Espera a que se abra la página «Configuración Wi-Fi».** Si no aparece, abre `http://192.168.4.1/setup` en el navegador.
 4. **Escribe el nombre y la contraseña de tu red** y toca «Conectar». El buddy prueba la red ahí mismo, hasta un minuto. Cuando la página diga «¡Conectado!», se reinicia y ya está en tu red.
 
-Tu red tiene que ser de **2,4 GHz**. El buddy no ve las de 5 GHz.
+Tu red tiene que estar encendida y cerca, porque el buddy la prueba antes de guardarla. Y tiene que ser de **2,4 GHz**: el buddy no ve las de 5 GHz.
 
 ## Si te equivocas en la contraseña
 

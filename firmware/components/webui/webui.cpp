@@ -202,7 +202,8 @@ esp_err_t send_setup(httpd_req_t* req, std::string_view notice, std::string_view
 }
 
 esp_err_t get_setup(httpd_req_t* req) {
-  if (!wifi_portal_up()) {
+  // Not wifi_portal_up(): while a network is tried, its LAN reaches us too.
+  if (!surely_portal(req)) {
     return httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "Provisioning only allowed in AP mode");
   }
   // How the network somebody typed here is doing, or why it never connected.
@@ -224,7 +225,7 @@ esp_err_t get_setup(httpd_req_t* req) {
     case WifiTrial::State::kFailed:
       return send_setup(req, join_failure_text(trial.why, trial.ssid, trial.has_password), trial.ssid);
     case WifiTrial::State::kError:
-      return send_setup(req, "Buddy no pudo guardar la red. Inténtalo otra vez.", trial.ssid);
+      return send_setup(req, "Buddy no pudo probar o guardar la red. Inténtalo otra vez.", trial.ssid);
     case WifiTrial::State::kNone:
       break;
   }

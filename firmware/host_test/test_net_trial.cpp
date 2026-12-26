@@ -66,11 +66,18 @@ void it_always_ends() {
   assert(refused.how == A::kFailed && refused.attempts <= JoinTrial::kMaxMs / JoinTrial::kPauseMs);
 }
 
-void a_password_failure_is_not_forgotten() {
+// Out of 23 cuts with the right password, one was a handshake timeout.
+void one_password_failure_blames_nobody() {
   JoinTrial t;
   t.start(0);
   t.tick({0, false, true, JoinFailure::kPassword});
-  t.tick({200, false, true, JoinFailure::kNotFound});
+  assert(t.tick({JoinTrial::kMaxMs, false, true, JoinFailure::kUnknown}) == A::kFailed);
+  assert(t.why() == JoinFailure::kUnknown);
+
+  t.start(0);
+  t.tick({0, false, true, JoinFailure::kPassword});
+  t.tick({200, false, true, JoinFailure::kPassword});
+  t.tick({400, false, true, JoinFailure::kNotFound});
   assert(t.why() == JoinFailure::kPassword);
   t.start(1000);   // another network, or another password
   assert(t.why() == JoinFailure::kUnknown);
@@ -91,7 +98,7 @@ int main() {
   a_network_that_is_not_there_is_told_before_the_end();
   a_slow_network_gets_its_time();
   it_always_ends();
-  a_password_failure_is_not_forgotten();
+  one_password_failure_blames_nobody();
   stopped_means_stopped();
   std::cout << "All net_trial tests passed!" << std::endl;
 }
