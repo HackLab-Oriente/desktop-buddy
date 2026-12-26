@@ -1,4 +1,5 @@
 #include "webui.h"
+#include "access.h"
 #include "berry_host.h"
 #include "config.h"
 #include "host_header.h"
@@ -39,6 +40,7 @@ WWW(app_js_gz);
 WWW(settings_html_gz);
 WWW(settings_js_gz);
 WWW(buddy_js_gz);
+WWW(unlock_js_gz);
 WWW(board_js_gz);
 WWW(terminal_js_gz);
 WWW(berry_js_gz);
@@ -126,6 +128,22 @@ bool owner_only(httpd_req_t* req) {
   return true;
 }
 
+// For everything that changes something here: owner_only, and in the modes that
+// ask for a PIN or a password, a browser that already gave it. Reading asks for
+// nothing in any mode. The 401 says which mode, so that the page knows what to
+// ask for.
+bool may_change(httpd_req_t* req) {
+  if (!owner_only(req)) return false;
+  char token[40] = {0};
+  size_t len = sizeof token;
+  if (httpd_req_get_cookie_val(req, "buddy", token, &len) != ESP_OK) token[0] = '\0';
+  if (access_granted(token)) return true;
+  httpd_resp_set_status(req, "401 Unauthorized");
+  httpd_resp_set_type(req, "text/plain; charset=utf-8");
+  httpd_resp_sendstr(req, access_mode(config_get()) == AccessMode::kPassword ? "password" : "pin");
+  return false;
+}
+
 // This origin can rewrite the reflexes and the config: no scripts from anywhere
 // else, and no framing to trick a click out of the owner.
 constexpr char kPolicy[] = "default-src 'self'; frame-ancestors 'none'";
@@ -171,6 +189,7 @@ const Asset kAssets[] = {
     {"/app.js", kJs, app_js_gz_start, app_js_gz_end},
     {"/settings.js", kJs, settings_js_gz_start, settings_js_gz_end},
     {"/buddy.js", kJs, buddy_js_gz_start, buddy_js_gz_end},
+    {"/unlock.js", kJs, unlock_js_gz_start, unlock_js_gz_end},
     {"/board.js", kJs, board_js_gz_start, board_js_gz_end},
     {"/terminal.js", kJs, terminal_js_gz_start, terminal_js_gz_end},
     {"/berry.js", kJs, berry_js_gz_start, berry_js_gz_end},
@@ -331,8 +350,50 @@ bool content_type_ok(httpd_req_t* req) {
   return strncasecmp(ct, "application/json", 16) == 0;
 }
 
-esp_err_t post_reflex(httpd_req_t* req) {
+esp_err_t send_text(httpd_req_t* req, const char* status, const char* text) {
+  httpd_resp_set_status(req, status);
+  httpd_resp_set_type(req, "text/plain; charset=utf-8");
+  return httpd_resp_sendstr(req, text);
+}
+
+constexpr char kTooMany[] = "429 Too Many Requests";
+
+// The content type here is so that a page from elsewhere cannot keep a PIN
+// where the face should be.
+esp_err_t post_pin(httpd_req_t* req) {
   if (!owner_only(req)) return ESP_OK;
+  if (!content_type_ok(req))
+    return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "send content-type: application/json");
+  if (access_mode(config_get()) != AccessMode::kPin) return send_text(req, "409 Conflict", "no pin here");
+  return access_show_pin() ? send_text(req, "200 OK", "shown") : send_text(req, kTooMany, "locked");
+}
+
+// The body is the PIN or the password as it was typed, and nothing else.
+esp_err_t post_login(httpd_req_t* req) {
+  if (!owner_only(req)) return ESP_OK;
+  if (!content_type_ok(req))
+    return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "send content-type: application/json");
+  if (req->content_len == 0 || req->content_len > kMaxPassword)
+    return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "body must be 1..64 bytes");
+  std::string typed(req->content_len, '\0');
+  if (!read_body(req, typed.data())) return ESP_FAIL;
+
+  std::string token;
+  switch (access_login(typed, &token)) {
+    case LoginAnswer::kWrong: return send_text(req, "403 Forbidden", "wrong");
+    case LoginAnswer::kNoPin: return send_text(req, "403 Forbidden", "no pin");
+    case LoginAnswer::kLocked: return send_text(req, kTooMany, "locked");
+    case LoginAnswer::kIn: break;
+  }
+  // Strict: no other site can have the browser send it. No Secure, because
+  // there is no HTTPS here.
+  const std::string cookie = "buddy=" + token + "; Path=/; HttpOnly; SameSite=Strict";
+  httpd_resp_set_hdr(req, "Set-Cookie", cookie.c_str());
+  return send_text(req, "200 OK", "in");
+}
+
+esp_err_t post_reflex(httpd_req_t* req) {
+  if (!may_change(req)) return ESP_OK;
 
   if (!content_type_ok(req))
     return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "send content-type: application/json");
@@ -419,6 +480,12 @@ esp_err_t get_config(httpd_req_t* req) {
   cJSON_AddStringToObject(brain, "provider", "anthropic");
   cJSON_AddStringToObject(brain, "model", config.brain_model.c_str());
   cJSON_AddBoolToObject(brain, "api_key_set", !config.brain_api_key.empty());
+  cJSON* auth = cJSON_AddObjectToObject(root, "auth");
+  const AccessMode mode = access_mode(config);
+  cJSON_AddStringToObject(auth, "mode", mode == AccessMode::kNone       ? "none"
+                                        : mode == AccessMode::kPassword ? "password"
+                                                                        : "pin");
+  cJSON_AddBoolToObject(auth, "password_set", !config.auth_password.empty());
   char* text = cJSON_PrintUnformatted(root);
   cJSON_Delete(root);
   if (!text) return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "no memory");
@@ -431,7 +498,7 @@ esp_err_t get_config(httpd_req_t* req) {
 }
 
 esp_err_t post_config(httpd_req_t* req) {
-  if (!owner_only(req)) return ESP_OK;
+  if (!may_change(req)) return ESP_OK;
   if (!content_type_ok(req))
     return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "send content-type: application/json");
   constexpr size_t kMaxConfigBytes = 1024;
@@ -455,7 +522,10 @@ esp_err_t post_config(httpd_req_t* req) {
       return httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "Not in provisioning mode");
   }
 
-  if (!config_apply(change))
+  const bool saved = config_apply(change);
+  // Saved or not: half of it may have been.
+  if (change.auth_mode || change.auth_password) access_revoke();
+  if (!saved)
     return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "not saved");
   if (change.device_name) wifi_announce();
   if (!change.wifi) return httpd_resp_sendstr(req, "saved");
@@ -480,6 +550,8 @@ constexpr Route kRoutes[] = {
     {"/settings", HTTP_GET, get_settings},
     {"/config", HTTP_GET, get_config},
     {"/config", HTTP_POST, post_config},
+    {"/pin", HTTP_POST, post_pin},
+    {"/login", HTTP_POST, post_login},
     {"/setup", HTTP_GET, get_setup},
     {"/setup", HTTP_POST, post_setup},
     {"/reflex", HTTP_GET, get_reflex},

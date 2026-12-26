@@ -1,11 +1,8 @@
 # API de configuración
 
 > **Existen el [portal SoftAP](#portal-softap), `GET /config`, `POST /config` y
-> la página `/settings`**, con `device.name`, `wifi` y `brain`. Faltan `voice`,
-> `pack.active` y la autenticación, que está decidida (ver
-> [Autenticación](#autenticación-decidido-en-la-sesión-1)) y va en
-> [#54](https://github.com/HackLab-Oriente/desktop-buddy/issues/54). El firmware
-> rechaza los campos que todavía no conoce.
+> la página `/settings`**, con `device.name`, `wifi`, `brain` y `auth`. Faltan
+> `voice` y `pack.active`. El firmware rechaza los campos que todavía no conoce.
 >
 > Relacionado: [#5](https://github.com/HackLab-Oriente/desktop-buddy/issues/5)
 > (núcleo), [#11](https://github.com/HackLab-Oriente/desktop-buddy/issues/11)
@@ -20,17 +17,17 @@
    binario: mejor dejarla vacía y ponerla en la página.
 2. **La partición NVS tiene 24 KB**, en `0x9000`. La red la guarda el driver de
    WiFi en su propio namespace; lo demás va en el nuestro, `buddy`.
-3. **El web UI no tiene autenticación.** Cualquiera en tu WiFi puede cambiar los
-   reflejos y los ajustes, pasar el buddy a otra red o gastar tu clave.
-   `/config` nunca devuelve los secretos, pero quien sube un reflejo ejecuta
-   código en el buddy, y Berry no es una barrera de seguridad. Las páginas solo
-   se abren por la IP o por un nombre `.local`. Ver
+3. **Para cambiar algo desde la web hace falta un PIN**, el que sale en la
+   pantalla. El dueño puede pasar a una contraseña o quitar la protección. Leer
+   no pide nada: cualquiera en tu WiFi ve los reflejos y los ajustes, sin los
+   secretos. Las páginas solo se abren por la IP o por un nombre `.local`. Ver
    [Autenticación](#autenticación-decidido-en-la-sesión-1).
 4. **La página va por HTTP, sin cifrar.** Quien pueda escuchar tu red ve la clave
-   y la contraseña mientras las guardas. Hazlo en una red de confianza, no en la
-   de un taller.
+   de API y las contraseñas mientras las escribes, y puede copiar la sesión de tu
+   navegador. El PIN y la contraseña frenan a quien está en tu red, no a quien la
+   escucha. Hazlo en una red de confianza, no en la de un taller.
 
-### Los dos endpoints
+### Leer y cambiar los ajustes
 
 `GET /config` devuelve el esquema de abajo, sin secretos. `POST /config` recibe
 solo lo que cambia, con `content-type: application/json` y 1024 bytes como
@@ -41,10 +38,11 @@ máximo:
 | 200 `saved` | guardado y ya en uso |
 | 200 `restarting` | cambia la red: el buddy se reinicia para conectarse. Se responde antes de guardarla, porque la respuesta viaja por la red que se va a cortar; si no se pudo guardar, vuelve con la anterior |
 | 422 y un nombre de campo, como `wifi.psk` | ese campo está mal y no se guardó nada. Nunca repite el valor |
+| 401 `pin` o `password` | falta entrar, y con qué. Ver [cómo se entra](#cómo-se-entra) |
 | 500 `not saved` | falló la memoria. Puede haberse guardado una parte |
 
-Un campo vacío en `device.name`, `brain.model` o `brain.api_key` vuelve al valor
-de fábrica. En `wifi` van siempre `ssid` y `psk`; vacía significa red abierta.
+Un campo vacío en `device.name`, `brain.model`, `brain.api_key` o `auth` vuelve
+al valor de fábrica. En `wifi` van siempre `ssid` y `psk`; vacía significa red abierta.
 
 ## El límite: qué es config y qué es pack
 
@@ -82,7 +80,8 @@ imposible de retrofitear después.
     "stt": { "provider": "openai", "model": "whisper-1", "api_key": "(solo escritura)" },
     "tts": { "provider": "openai", "voice": "nova",      "api_key": "(solo escritura)" }
   },
-  "pack": { "active": "zero" }
+  "pack": { "active": "zero" },
+  "auth": { "mode": "pin", "password": "(solo escritura)" }
 }
 ```
 
@@ -113,6 +112,7 @@ plano, con una tabla de traducción:
 | `brain.provider` | (solo hay uno) | | `voice.tts.voice` | `tts.voice` |
 | `brain.model` | `brain.model` | | `voice.tts.api_key` | `tts.key` |
 | `brain.api_key` | `brain.key` | | `pack.active` | `pack.active` |
+| `auth.mode` | `auth.mode` | | `auth.password` | `auth.pass` |
 
 `wifi.unproven` ya existe y no es configuración: es estado interno, dice que la
 red nueva, puesta en el portal o en los ajustes, todavía no conectó nunca. `GET /config` no lo devuelve.
@@ -123,7 +123,7 @@ de API), y un blob corrupto se lleva por delante hasta el WiFi.
 
 ## Los secretos: una regla, no una lista
 
-> **Todo campo que se llame `api_key` o `psk` es de solo escritura.**
+> **Todo campo que se llame `api_key`, `psk` o `password` es de solo escritura.**
 
 `GET /config` nunca los devuelve. Devuelve el booleano correspondiente:
 
@@ -149,6 +149,7 @@ hacerlo — y dejar constancia de que fue una decisión, no un olvido.
 config.changed   payload: nombres de sección, separados por coma → "device,brain"
 config.setup     payload: el SSID del AP de aprovisionamiento    → "buddy-a3f2"
 config.closed    sin payload: el portal se cerró y el AP está apagado
+config.pin       sin payload: el PIN del web UI apareció o dejó de valer
 ```
 
 **El payload de `config.changed` son nombres de sección, nunca valores, y esto
@@ -164,6 +165,7 @@ Qué necesita reinicio y qué no, para que la UI pueda decirlo con honestidad:
 | `brain`, `voice` | en caliente: el cerebro lee la configuración en cada pregunta, sin depender del evento, que se puede perder con la cola llena |
 | `pack.active` | en caliente: carga el pack en una VM Berry nueva y cambia solo si carga. Así lo hace `POST /reflex` con `reflexes_replace()`, pero cambiar de pack necesita su propia llamada: `system.reload` no recarga nada |
 | `wifi` | reinicia. Es el mismo camino del portal: si la red nueva no conecta en 30 s, el portal se abre |
+| `auth` | en caliente. Todos los navegadores tienen que volver a entrar, también el que hizo el cambio |
 | `device.name` | en caliente: cambia `http://<nombre>.local/`. El SSID del portal no lo usa, porque un nombre largo agranda el QR |
 
 `wifi` nunca sale en `config.changed`, porque cambiar la red termina en un
@@ -345,6 +347,43 @@ Las lecturas no piden nada en ningún modo; el selector cubre las escrituras.
 valor de fábrica es el que le llega a quien nunca abre los ajustes. Durante el
 desarrollo nadie quiere teclear un PIN para probar un reflejo.
 
+De fábrica es `pin`. Se cambia al compilar con `BUDDY_WEB_AUTH`, que solo ofrece
+`pin` y `none`: una contraseña compilada se podría leer en el binario.
+`sdkconfig.defaults.dev` lo pone en `none`. Lo que el dueño elige en los ajustes
+manda sobre eso.
+
+### Cómo se entra
+
+`POST /reflex` y `POST /config` contestan 401 con `pin` o `password` a un
+navegador que no ha entrado. Las páginas lo preguntan ahí mismo y repiten el
+envío. Las dos rutas nuevas también piden `content-type: application/json`:
+
+| ruta | qué hace | respuestas |
+|---|---|---|
+| `POST /pin` | pone un PIN en la pantalla, y en el log serie para una placa sin pantalla | 200 `shown` · 409 si el modo no es `pin` · 429 `locked` |
+| `POST /login` | el cuerpo es el PIN o la contraseña, tal cual | 200 `in` y una cookie · 403 `wrong` o `no pin` · 429 `locked` |
+
+- **El PIN** dura 2 minutos y sirve para un solo navegador. No viaja en
+  `config.pin`, porque los packs oyen el bus: la cara lo pide con `access_pin()`.
+- **La sesión** dura hasta una hora sin cambios. Caben cuatro; la quinta saca a la
+  que lleva más tiempo quieta. Viven en la RAM: un reinicio las cierra.
+- **Cinco intentos malos** cierran la entrada un minuto, también para el PIN o la
+  contraseña buenos. Pedir otro PIN no devuelve intentos. El costo es que alguien
+  en tu red puede gastarlos a propósito para no dejarte entrar.
+- **La contraseña** tiene entre 8 y 64 bytes. Si la olvidas, BOOT 10 s borra todos
+  los ajustes, la red también.
+- **Ante la duda, `pin`**: un modo que no se entiende, o `password` sin ninguna
+  contraseña guardada, piden el PIN.
+
+Desde la terminal de tu computador, en modo `password`:
+
+```bash
+curl -c buddy.txt -H 'content-type: application/json' --data-binary @clave.txt http://<ip>/login
+curl -b buddy.txt -H 'content-type: application/json' --data-binary @main.be http://<ip>/reflex
+```
+
+`clave.txt` lleva la contraseña sin salto de línea al final.
+
 ### Por qué tres y no el PIN solo
 
 El PIN en la pantalla fue lo primero que gustó, y se le encontró el borde en
@@ -380,4 +419,3 @@ en el enlace, no en la aplicación, y protegiendo la sesión entera en lugar de
 un endpoint. El selector se ocupa entonces solo del web UI en funcionamiento
 normal, ya dentro de la red de casa, que es una pregunta mucho más pequeña.
 
-La implementación va en [#54](https://github.com/HackLab-Oriente/desktop-buddy/issues/54); el campo lo define el núcleo de configuración ([#5](https://github.com/HackLab-Oriente/desktop-buddy/issues/5)).

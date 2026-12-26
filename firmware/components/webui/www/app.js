@@ -1,4 +1,4 @@
-import { loadConfig, request } from './buddy.js';
+import { change, loadConfig, request } from './buddy.js';
 import { paint } from './berry.js';
 import { join, split } from './program.js';
 import './terminal.js';
@@ -160,12 +160,7 @@ async function upload() {
   render();
   show('', 'Probando el código…');
   try {
-    const res = await request('/reflex', {
-      method: 'POST',
-      // Not JSON: a type that forces a CORS preflight, see content_type_ok().
-      headers: { 'Content-Type': 'application/json' },
-      body,
-    });
+    const res = await change('/reflex', body);
     if (res.ok) {
       onBuddy = text;
       savedProgram = saving;
@@ -174,6 +169,8 @@ async function upload() {
       show('', 'Guardado. El buddy ya usa estos reflejos.' + (dirty() ? ' Lo que escribiste después está sin guardar.' : ''));
     } else if (res.status === 422) {
       showScriptError(res.text);
+    } else if (res.status === 401) {
+      show('error', 'No se guardó: el buddy no sabe si eres tú. Tu código sigue aquí.');
     } else if (res.status === 503 && res.text === 'restarting') {
       show('error', 'Los reflejos anteriores se trabaron. El buddy se está reiniciando sin ellos: espera un minuto y vuelve a guardar.');
     } else if (res.status === 503) {

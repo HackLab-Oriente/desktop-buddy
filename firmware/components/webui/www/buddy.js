@@ -1,5 +1,7 @@
 // What every page shares: talking to the buddy, and what it has saved.
 
+import { unlock } from './unlock.js';
+
 const TIMEOUT_MS = 20000;
 
 // AbortSignal.timeout() is missing on phones still in use (iOS 15). The timer
@@ -17,6 +19,23 @@ export async function request(path, options) {
     throw err;
   } finally {
     clearTimeout(timer);
+  }
+}
+
+const post = (path, body) => request(path, {
+  method: 'POST',
+  // Neither a form nor always JSON: a type that forces a CORS preflight, see
+  // content_type_ok().
+  headers: { 'Content-Type': 'application/json' },
+  body,
+});
+
+// Every change goes through here. When the buddy asks who it is, so does this
+// page, and then it sends the same again. Still 401 if the owner gave up.
+export async function change(path, body) {
+  for (;;) {
+    const res = await post(path, body);
+    if (res.status !== 401 || !await unlock(res.text, post)) return res;
   }
 }
 
@@ -62,6 +81,7 @@ const WRONG = {
   'brain.model': 'El nombre del modelo solo lleva letras, números, puntos y guiones.',
   'wifi.ssid': 'Escribe el nombre de la red, de 32 letras como máximo.',
   'wifi.psk': 'La contraseña debe tener entre 8 y 63 caracteres.',
+  'auth.password': 'La contraseña debe tener entre 8 y 64 caracteres. Las tildes y la ñ cuentan doble.',
   'device.name': 'El nombre solo lleva letras minúsculas sin tildes, números y guiones, y no empieza ni termina con guion.',
 };
 
@@ -84,8 +104,20 @@ export async function loadConfig() {
   setConfig(JSON.parse(res.text));
 }
 
+// What each mode asks for, as the settings and the terminal say it.
+export const PROTECTION = {
+  pin: 'Pide un PIN de su pantalla',
+  password: 'Pide una contraseña',
+  none: 'No pide nada',
+};
+
 function savedText(change) {
-  const { device, brain } = config;
+  const { device, brain, auth } = config;
+  if (change.auth) {
+    return auth.mode === 'none' ? 'Guardado. Cualquiera en tu red puede cambiar el buddy.'
+      : auth.mode === 'pin' ? 'Guardado. Para el próximo cambio pide el PIN que sale en su pantalla.'
+      : 'Guardado. Para el próximo cambio pide la contraseña.';
+  }
   if (change.device) {
     const now = address(device.name);
     return location.hostname.endsWith('.local') && now !== 'http://' + location.hostname + '/'
@@ -101,15 +133,11 @@ function savedText(change) {
 }
 
 // Never throws: `text` is always something to show the owner.
-export async function saveConfig(change) {
+export async function saveConfig(changes) {
   let sent = false;
   try {
-    const res = await request('/config', {
-      method: 'POST',
-      // Not a form: a type that forces a CORS preflight, see content_type_ok().
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(change),
-    });
+    const res = await change('/config', JSON.stringify(changes));
+    if (res.status === 401) return { ok: false, text: 'No se guardó nada: el buddy no sabe si eres tú.' };
     if (res.status === 422) {
       return { ok: false, text: WRONG[res.text] || 'El buddy no entendió el cambio (' + res.text + ').' };
     }
@@ -119,13 +147,13 @@ export async function saveConfig(change) {
       setConfig(config);
       return {
         ok: true,
-        text: 'El buddy se está reiniciando para conectarse a «' + change.wifi.ssid +
+        text: 'El buddy se está reiniciando para conectarse a «' + changes.wifi.ssid +
           '». Si no lo logra en medio minuto, muestra otra vez el código QR para configurar la red.',
       };
     }
     sent = true;
     await loadConfig();
-    return { ok: true, text: savedText(change) };
+    return { ok: true, text: savedText(changes) };
   } catch (err) {
     console.error(err);
     if (!sent) {
@@ -133,8 +161,8 @@ export async function saveConfig(change) {
     }
     return {
       ok: false,
-      text: 'Se guardó, pero el buddy dejó de responder. ' + (change.device && change.device.name
-        ? 'Ábrelo en ' + address(change.device.name)
+      text: 'Se guardó, pero el buddy dejó de responder. ' + (changes.device && changes.device.name
+        ? 'Ábrelo en ' + address(changes.device.name)
         : 'Vuelve a cargar la página.'),
     };
   }

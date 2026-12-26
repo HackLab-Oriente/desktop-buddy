@@ -8,7 +8,7 @@ idf_component_register(
 # The pages, compressed: see send_gzip(). Not setup.html, which some phones open
 # in a browser of their own.
 idf_build_get_property(python PYTHON)
-foreach(page index.html app.js settings.html settings.js buddy.js board.js terminal.js berry.js
+foreach(page index.html app.js settings.html settings.js buddy.js unlock.js board.js terminal.js berry.js
              program.js blocks.js blockdefs.js style.css blocks.css favicon.svg
              blockly/blockly_compressed.js blockly/blocks_compressed.js blockly/es.js)
   get_filename_component(name ${page} NAME)

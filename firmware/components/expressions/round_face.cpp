@@ -16,6 +16,7 @@
 #include "lgfx_buddy.h"
 #include "logo_hacklab.h"
 
+#include "access.h"
 #include "bus.h"
 #include "expressions.h"
 #include "font_latin.h"
@@ -345,6 +346,24 @@ void draw_text(const char* text) {
   });
 }
 
+// Whoever changes the buddy from a browser types this there.
+void draw_pin(const std::string& pin) {
+  const Emotion& em = emotions()[s_emotion];
+  render_frame([&] {
+    spr.fillScreen(TFT_BLACK);
+    spr.setTextColor(spr.color565(em.r, em.g, em.b));
+    spr.setFont(&FontLatin);
+    spr.setTextDatum(middle_center);
+    spr.drawString("PIN", CX, 66);
+    // Digits only, 32 px each: two groups of three fit the width of the panel.
+    spr.setFont(&fonts::Font7);
+    spr.setTextDatum(middle_right);
+    spr.drawString(pin.substr(0, 3).c_str(), CX - 8, H / 2);
+    spr.setTextDatum(middle_left);
+    spr.drawString(pin.substr(3).c_str(), CX + 8, H / 2);
+  });
+}
+
 // ===== boot splash =====
 // The buddy is not idle during boot: wifi_start can block for 15 s. Showing
 // the logo plus what it is actually doing turns that wait into a diagnosis.
@@ -508,6 +527,15 @@ volatile bool s_ap_mode = false;
 char s_ap_qr[128] = {0};
 std::mutex s_qr_mu;
 
+// ===== web pin =====
+std::mutex s_pin_mu;
+ScreenPin s_pin;
+int64_t s_pin_until = 0;
+
+std::string pin_to_show(int64_t now) {
+  std::lock_guard<std::mutex> lock(s_pin_mu);
+  return now < s_pin_until ? s_pin.digits : std::string();
+}
 
 // face.look sets a target; while active the eyes follow it instead of doing
 // idle saccades. Any Sense or reflex can drive it. The target expires so the
@@ -521,9 +549,23 @@ void face_task(void*) {
 
   int gaze_x = 0, gaze_y = 0;
   bool was_saying = false, drew_qr = false;
+  std::string drew_pin;
   int64_t next_blink = 2000, next_saccade = 1500;
   for (;;) {
     const int64_t now = esp_log_timestamp();
+
+    // Before speech: somebody is waiting to type it, and a pack that talks all
+    // the time would hide it. After the portal, where there is nothing to unlock.
+    const std::string pin = s_ap_mode ? std::string() : pin_to_show(now);
+    if (pin != drew_pin) {
+      drew_pin = pin;
+      if (pin.empty()) s_dirty = s_say_dirty = true;   // whatever it was covering
+      else draw_pin(pin);
+    }
+    if (!pin.empty()) {
+      vTaskDelay(pdMS_TO_TICKS(100));
+      continue;
+    }
 
     if (now < s_say_until) {
       if (s_say_dirty) {
@@ -694,6 +736,13 @@ void face_start() {
     s_say_until = 0;   // the QR is the cue to let go of BOOT; it cannot wait 8 s
     s_ap_mode = true;
     s_dirty = true;
+  });
+
+  bus().subscribe("config.pin", [](const Event&) {
+    ScreenPin pin = access_pin();
+    std::lock_guard<std::mutex> lock(s_pin_mu);
+    s_pin_until = esp_log_timestamp() + pin.ms_left;
+    s_pin = std::move(pin);
   });
 
   // The QR leaves when the AP is really down, not when someone asks for it:

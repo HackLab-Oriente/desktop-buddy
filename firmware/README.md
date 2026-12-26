@@ -153,7 +153,8 @@ Minas del S3: 33–37 PSRAM octal, 19/20 USB, 26–32 flash, 0/3/45/46 strapping
 4. **Cerebro** — con WiFi + API key: acaricia el cable, el buddy pregunta a
    Claude y la emoción de la respuesta mueve la cara.
 5. **Recarga en caliente** — abre `http://<ip-del-buddy>/`, edita reflejos en
-   el navegador, sube — el comportamiento cambia sin reflashear. La tesis
+   el navegador, sube — el comportamiento cambia sin reflashear. Si pide un PIN, sale en la
+   pantalla y en el log serie. La tesis
    entera del framework en un botón.
 
 ## Estructura
@@ -166,7 +167,7 @@ components/pack/         carga el pack: caras, moods, frases y carácter
 components/lines/        las frases del pack: escritas y recombinadas
 components/markov/       el generador que las recombina (librería C)
 components/brain/        contrato de cerebro: adaptador cloud (Claude)
-components/config/       ajustes del dueño: validación y NVS (contrato en docs/config-api.md)
+components/config/       ajustes del dueño (validación y NVS) y quién puede cambiarlos (contrato en docs/config-api.md)
 components/net/          WiFi, portal (AP y DNS) y hora por SNTP
 components/webui/        servidor web: editor de reflejos (código o bloques) y ajustes. Las páginas, en www/
 components/berry_host/   VM Berry, API buddy.*, despacho de eventos

@@ -13,10 +13,14 @@
 
 namespace buddy {
 
+constexpr size_t kMaxPassword = 64;   // auth_password, in bytes
+
 struct Config {
   std::string device_name;     // http://<name>.local/
   std::string brain_model;
   std::string brain_api_key;   // write-only: never in a reply, a log or an event
+  std::string auth_mode;       // none, pin or password; ask access_mode() instead
+  std::string auth_password;   // write-only too
 };
 
 struct NetworkChange {
@@ -30,6 +34,8 @@ struct ConfigChange {
   std::optional<std::string> device_name;
   std::optional<std::string> brain_model;
   std::optional<std::string> brain_api_key;
+  std::optional<std::string> auth_mode;
+  std::optional<std::string> auth_password;
   std::optional<NetworkChange> wifi;
 };
 
@@ -40,7 +46,8 @@ const char* network_error(const NetworkChange& net);
 
 // Checks the whole request before anything is applied. On failure returns
 // false and leaves in `field` the name of what is wrong. Never its value:
-// that text goes back to a browser, and the field may be the key.
+// that text goes back to a browser, and the field may be the key. After
+// config_start: "a password" is only a mode for a buddy that has one.
 bool config_parse(const char* json, size_t len, ConfigChange* out, std::string* field);
 
 // Once, after nvs_flash_init and before anyone asks. `factory` is what applies
