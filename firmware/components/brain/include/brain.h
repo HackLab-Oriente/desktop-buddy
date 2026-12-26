@@ -21,6 +21,7 @@
 // (see docs/pack-format.md), it is per-expression, and it needs PSRAM.
 
 #include <string>
+#include <vector>
 
 namespace buddy {
 
@@ -46,6 +47,7 @@ struct BrainConfig {
   // next one. Called from the bus task and from the brain's own.
   BrainAccess (*access)();
   std::string system_prompt;  // who the buddy is; the pack says
+  std::vector<std::string> faces;  // the emotions a reply may name
   // Asked on every question, so a network that arrives after boot is a brain
   // that arrives after boot. Null means "assume there is one".
   bool (*online)() = nullptr;

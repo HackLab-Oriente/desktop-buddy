@@ -28,6 +28,18 @@ std::vector<Emotion>& table() {
   return t;
 }
 
+std::string lower(const std::string& s) {
+  std::string out = s;
+  for (size_t i = 0; i < out.size(); i++) {
+    const unsigned char c = out[i];
+    const unsigned char before = i ? out[i - 1] : 0;
+    if (c >= 'A' && c <= 'Z') out[i] = c + 0x20;
+    // U+00C0..U+00DE, but not the multiplication sign.
+    else if (before == 0xC3 && c >= 0x80 && c <= 0x9E && c != 0x97) out[i] = c + 0x20;
+  }
+  return out;
+}
+
 // Set once the render task exists. From then on the table's storage is being
 // read every frame and must not move.
 bool s_frozen = false;
@@ -41,6 +53,16 @@ int emotion_index(const char* name) {
   const std::vector<Emotion>& t = table();
   for (size_t i = 0; i < t.size(); i++)
     if (t[i].name == name) return static_cast<int>(i);
+  return -1;
+}
+
+int emotion_index_any_case(const char* name) {
+  const int exact = emotion_index(name);
+  if (exact >= 0) return exact;
+  const std::string wanted = lower(name);
+  const std::vector<Emotion>& t = table();
+  for (size_t i = 0; i < t.size(); i++)
+    if (lower(t[i].name) == wanted) return static_cast<int>(i);
   return -1;
 }
 

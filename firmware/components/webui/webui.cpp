@@ -210,24 +210,47 @@ esp_err_t get_asset(httpd_req_t* req) {
   return send_gzip(req, a.type, a.start, a.end, a.cache);
 }
 
+esp_err_t send_html(httpd_req_t* req, const std::string& page) {
+  return send_asset(req, "text/html; charset=utf-8", page.data(), page.data() + page.size(), "no-store");
+}
+
 esp_err_t send_setup(httpd_req_t* req, std::string_view notice, std::string_view ssid) {
   const std::string page =
       setup_page({setup_html_start, static_cast<size_t>(setup_html_end - setup_html_start)}, notice, ssid);
-  return send_asset(req, "text/html; charset=utf-8", page.data(), page.data() + page.size());
+  return send_html(req, page);
 }
 
 esp_err_t get_setup(httpd_req_t* req) {
-  if (!wifi_portal_up()) {
+  // Not wifi_portal_up(): while a network is tried, its LAN reaches us too.
+  if (!surely_portal(req)) {
     return httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "Provisioning only allowed in AP mode");
   }
-  // Why the network somebody typed here never connected.
+  // How the network somebody typed here is doing, or why it never connected.
   // Only by our address, which is where the portal sends every phone: the captive
   // DNS lends us every other name, so a page left open could read the answer.
   char host[80] = {0};
-  if (httpd_req_get_hdr_value_str(req, "Host", host, sizeof host) == ESP_OK && host_ok(host))
-    if (const auto failed = wifi_failed_join())
-      return send_setup(req, join_failure_text(failed->why, failed->ssid, failed->has_password),
-                        failed->ssid);
+  if (httpd_req_get_hdr_value_str(req, "Host", host, sizeof host) != ESP_OK || !host_ok(host))
+    return send_setup(req, "", "");
+
+  const WifiTrial trial = wifi_trial();
+  switch (trial.state) {
+    case WifiTrial::State::kTrying:
+      return send_html(req, trying_page(trial.ssid));
+    case WifiTrial::State::kJoined: {
+      const esp_err_t err = send_html(req, joined_page(trial.ssid));
+      if (err == ESP_OK) wifi_trial_told();
+      return err;
+    }
+    case WifiTrial::State::kFailed:
+      return send_setup(req, join_failure_text(trial.why, trial.ssid, trial.has_password), trial.ssid);
+    case WifiTrial::State::kError:
+      return send_setup(req, "Buddy no pudo probar o guardar la red. Inténtalo otra vez.", trial.ssid);
+    case WifiTrial::State::kNone:
+      break;
+  }
+  if (const auto failed = wifi_failed_join())
+    return send_setup(req, join_failure_text(failed->why, failed->ssid, failed->has_password),
+                      failed->ssid);
   return send_setup(req, "", "");
 }
 
@@ -280,28 +303,11 @@ esp_err_t post_setup(httpd_req_t* req) {
   ESP_LOGI(TAG, "Captive portal received SSID: '%s' (len: %d)", payload.ssid, strlen(payload.ssid));
   ESP_LOGI(TAG, "Captive portal received Pass len: %d", strlen(payload.pass));
 
-  const auto hold = wifi_hold();   // once saved, held until the restart
-  if (!surely_portal(req)) {
-    return httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "Provisioning only allowed in AP mode");
-  }
-
-  // Saved before answering, so the page never promises what did not happen.
-  if (!wifi_save(network)) {
-    httpd_resp_set_status(req, "500 Internal Server Error");
-    return send_setup(req, "Buddy no pudo guardar la red. Inténtalo otra vez.", payload.ssid);
-  }
-
-  httpd_resp_set_type(req, "text/html; charset=utf-8");
-  httpd_resp_sendstr(req,
-                     "<!doctype html><meta charset='utf-8'><title>Probando la conexión</title>"
-                     "<meta name='viewport' content='width=device-width, initial-scale=1.0'>"
-                     "<body style='font-family:sans-serif;text-align:center;margin:2em 1em'>"
-                     "<h2>Probando la conexión…</h2>"
-                     "<p>Buddy se reinicia y prueba la red. Si no lo consigue, en medio minuto vuelve a "
-                     "mostrar el código QR, y esta página dirá qué falló.</p></body>");
-  vTaskDelay(pdMS_TO_TICKS(1000));   // the answer is still on its way
-  esp_restart();
-  return ESP_OK;
+  // Only starts it: this is httpd's one task, and the page asks how it goes.
+  wifi_try(network);
+  httpd_resp_set_status(req, "303 See Other");
+  httpd_resp_set_hdr(req, "Location", "http://192.168.4.1/setup");
+  return httpd_resp_send(req, nullptr, 0);
 }
 
 esp_err_t get_captive_portal(httpd_req_t* req) {
