@@ -40,6 +40,10 @@ int emotion_count();
 // Index into emotions() by name, or -1 if unknown.
 int emotion_index(const char* name);
 
+// The same, but falls back to ignoring case, that of accented Latin-1 letters
+// included. For a name a model wrote: it may change the case of one it was given.
+int emotion_index_any_case(const char* name);
+
 // Replace the table. Ignored (and reported false) if `v` is empty or has no
 // entry named "neutral" — the renderer starts there, and a pack that cannot
 // render a neutral face is worse than no pack at all. "neutral" is moved to

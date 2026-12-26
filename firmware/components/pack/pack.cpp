@@ -167,11 +167,12 @@ bool pack_load(const char* root) {
   }
 
   std::vector<Emotion> emos_new;
+  std::vector<std::string> problems;
   bool have_emos = false;
   bool emos_present = false;    // the expressions file exists on flash
   if (read_file(base + "/" + emo_rel, map_json)) {
     emos_present = true;
-    if (!packparse::parse_expressions(map_json.c_str(), emos_new)) {
+    if (!packparse::parse_expressions(map_json.c_str(), emos_new, &problems)) {
       ESP_LOGW(TAG, "%s did not parse", emo_rel.c_str());
     } else if (!has_neutral(emos_new)) {
       // The one refusal worth naming out loud: the renderer starts at neutral.
@@ -180,6 +181,8 @@ bool pack_load(const char* root) {
       have_emos = true;
     }
   }
+
+  for (const std::string& p : problems) ESP_LOGW(TAG, "%s", p.c_str());
 
   // A PRESENT section that did not yield a usable table is a broken pack, not a
   // partial one -- the author meant to ship it -- so reject the whole load and

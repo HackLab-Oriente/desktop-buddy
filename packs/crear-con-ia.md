@@ -127,8 +127,9 @@ temperatura o presencia. Un pack no puede hacer nada «cada cinco minutos» ni
   anterior.
 - `buddy.ask` acepta 1024 bytes y cada llamada cuesta dinero. No la pongas en
   `touch.down`. La respuesta tarda unos segundos.
-- El cerebro solo elige entre `neutral`, `happy`, `curious`, `sleepy`,
-  `surprised`, `angry`, `sad` y `suspicious`. No conoce las caras que inventes.
+- El cerebro elige entre todas las caras de `faces/expressions.json`, también las
+  que inventes. Solo ve el nombre: ponle uno que diga cuándo usarla. Entre todos
+  los nombres caben unos 250 bytes.
 - `brain.system_prompt` puede tener hasta 1024 bytes, en UTF-8. Va con cada
   pregunta: cuanto más largo, más cuesta cada respuesta.
 - `main.be` puede pesar hasta 32 KB, contando los bloques si se hizo con ellos,
@@ -226,8 +227,7 @@ end)
 ## Caras y luces propias
 
 Solo si la persona puede compilar y flashear. En `faces/expressions.json`, cada
-cara es una entrada. `neutral` es obligatoria, y conviene conservar las ocho que
-usa el cerebro.
+cara es una entrada. `neutral` es obligatoria. Los nombres van en UTF-8 y sin repetir.
 
 ```json
 "orgulloso": {

@@ -117,6 +117,12 @@ static int test_expressions() {
   // Accented and ñ names are the point of the format and must survive.
   CHECK(parse_expressions(R"({"neutral":{},"huraño":{"mood":"fuego"}})", v));
   CHECK(v.size() == 2 && v[1].name == "huraño");
+  // Every name goes to the API, and one it refuses would cost every answer.
+  std::vector<std::string> problems;
+  CHECK(parse_expressions("{\"neutral\":{},\"hura\xF1o\":{},\"neutral\":{}}", v, &problems));
+  CHECK(v.size() == 1 && problems.size() == 2);
+  CHECK(parse_expressions(R"({"a":{"blink_ms":900},"a":{"blink_ms":800}})", v));
+  CHECK(v.size() == 1 && v[0].blink_period_ms == 900);
 
   // register is postponed (#16): a pack may still declare it, and the loader
   // ignores it the way it ignores any key it does not know.
@@ -149,6 +155,16 @@ static int test_expressions() {
     CHECK(parse_expressions(R"({"happy":{}})", no_neutral));
     CHECK(!set_emotions(no_neutral));
     CHECK(emotions()[0].name == "neutral");
+
+    // A model may change the case of a name it was given.
+    std::vector<Emotion> cased;
+    CHECK(parse_expressions(R"({"neutral":{},"Feliz":{},"feliz":{},"ácido":{},"3×":{}})", cased));
+    CHECK(set_emotions(cased));
+    CHECK(emotion_index_any_case("feliz") == 2 && emotion_index_any_case("Feliz") == 1);
+    CHECK(emotion_index_any_case("Ácido") == 3 && emotion_index_any_case("ÁCIDO") == 3);
+    CHECK(emotion_index_any_case("3÷") == -1 && emotion_index_any_case("\xC3") == -1);
+    CHECK(emotion_index_any_case("") == -1 && emotion_index("Neutral") == -1);
+    CHECK(set_emotions(ordered));
 
     freeze_emotions();
     std::vector<Emotion> other;

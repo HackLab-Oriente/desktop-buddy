@@ -186,6 +186,11 @@ jobs:
             -I/usr/include/cjson \
             test_brain_reply.cpp ../components/brain/brain_reply.cpp -lcjson -o test_brain_reply
           ./test_brain_reply
+          c++ -std=c++17 -Wall -Wextra \
+            -fsanitize=address,undefined -fno-sanitize-recover=all \
+            -I/usr/include/cjson \
+            test_brain_request.cpp ../components/brain/brain_request.cpp -lcjson -o test_brain_request
+          ./test_brain_request
 
       - name: Berry script guard (with sanitizers)
         # A main.be with 40 nested ifs put an S3 in a boot loop: it overflowed
