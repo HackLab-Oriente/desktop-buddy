@@ -13,6 +13,30 @@
 
 namespace buddy {
 
+// How long the station waits between attempts to join. The first ones go one
+// after another, because one attempt can miss a network that is there. After
+// that a wrong password or a router that is down gets four a minute, and not
+// the radio busy for as long as the buddy is plugged in.
+class JoinBackoff {
+ public:
+  static constexpr int64_t kMinMs = 1000;
+  static constexpr int64_t kMaxMs = 15 * 1000;
+
+  bool ready(int64_t now_ms) const { return now_ms >= next_ms_; }
+
+  // Counted from the start of the attempt, which takes about 3 s to fail.
+  void tried(int64_t now_ms) {
+    next_ms_ = now_ms + wait_ms_;
+    wait_ms_ = wait_ms_ * 2 < kMaxMs ? wait_ms_ * 2 : kMaxMs;
+  }
+
+  void reset() { *this = JoinBackoff(); }
+
+ private:
+  int64_t next_ms_ = 0;
+  int64_t wait_ms_ = kMinMs;
+};
+
 class NetPolicy {
  public:
   enum class State { kIdle, kJoining, kOnline, kPortal };

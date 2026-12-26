@@ -346,6 +346,7 @@ void kick_station() {
 void net_task(void*) {
   auto now_ms = [] { return esp_timer_get_time() / 1000; };
   NetPolicy policy(s_has_creds, load_unproven(), now_ms());
+  JoinBackoff backoff;
   int64_t announce_at = 0;
   for (;;) {
     NetPolicy::Input in = {};
@@ -378,7 +379,10 @@ void net_task(void*) {
       announce_at = in.now_ms + 2000;
     }
 
-    if (policy.state() == NetPolicy::State::kJoining && s_need_connect.exchange(false)) {
+    if (policy.state() != NetPolicy::State::kJoining) {
+      backoff.reset();   // a network lost later is looked for at once
+    } else if (backoff.ready(in.now_ms) && s_need_connect.exchange(false)) {
+      backoff.tried(in.now_ms);
       const esp_err_t err = esp_wifi_connect();
       // CONN means an attempt is already running and will report back.
       if (err != ESP_OK && err != ESP_ERR_WIFI_CONN) s_need_connect = true;
