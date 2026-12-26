@@ -27,6 +27,17 @@
 
     <div class="faces" id="faces" role="group" aria-label="Partes de la personalidad"></div>
 
+    <form class="part-open" id="new" hidden>
+      <h2>Cara nueva</h2>
+      <label for="new-name">Nombre</label>
+      <input id="new-name" maxlength="40" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="new-help new-error">
+      <p class="hint" id="new-help">Usa una palabra que diga lo que siente, como «enamorada». Es lo único que Claude ve para saber cuándo ponerla. Los reflejos también la llaman por ese nombre.</p>
+      <p class="hint error" id="new-error" role="status"></p>
+      <div class="buttons">
+        <button type="submit">Crear a partir de la normal</button>
+      </div>
+    </form>
+
     <section class="part-open" id="character" aria-labelledby="character-title" hidden>
       <h2 id="character-title">Carácter</h2>
       <p id="character-help">Quién es y cómo habla cuando responde con IA. Dile también en qué idioma y qué tan largo. Cualquiera en tu red puede leerlo: no pongas datos privados.</p>
@@ -39,14 +50,30 @@
 
     <section class="part-open face" id="face" aria-labelledby="face-title" hidden>
       <div class="preview">
-        <svg id="screen" viewBox="0 0 280 280" role="img" aria-labelledby="face-title"></svg>
+        <canvas id="screen" width="560" height="560" role="img" aria-labelledby="face-title"></canvas>
         <div class="buttons">
           <button id="try" type="button" aria-describedby="try-hint">Probar en la pantalla</button>
         </div>
-        <p class="hint" id="try-hint">Es solo una prueba: el buddy pone esta cara y muestra la frase donde está el cursor. No guarda nada.</p>
+        <p class="hint" id="try-hint">Es solo una prueba: el buddy pone esta cara hasta que cambie a otra. No guarda nada.</p>
       </div>
-      <div class="lines">
+      <div class="controls">
         <h2><span id="face-title"></span> <code id="face-name"></code></h2>
+        <div class="tabs" id="tabs" role="group" aria-label="Qué cambiar de esta cara">
+          <button type="button" data-tab="lines">Frases</button>
+          <button type="button" data-tab="look">Cara</button>
+          <button type="button" data-tab="lights">Luces</button>
+        </div>
+        <div id="tab-look" hidden>
+          <div id="look"></div>
+          <div class="buttons">
+            <button id="look-original" type="button">Traer la original</button>
+            <button id="remove" type="button">Borrar esta cara</button>
+          </div>
+        </div>
+        <div id="tab-lights" hidden>
+          <div id="lights"></div>
+        </div>
+        <div id="tab-lines">
         <label for="lines">Lo que dice con esta cara, una frase por línea</label>
         <textarea id="lines" rows="11" aria-describedby="lines-count"></textarea>
         <p class="hint" id="lines-count" role="status"></p>
@@ -58,6 +85,7 @@
         <p class="hint only-mouse">También puedes arrastrar aquí un archivo .txt con una frase por línea.</p>
         <label class="check"><input id="mix" type="checkbox" aria-describedby="mix-hint"> Mezclarlas para inventar otras</label>
         <p class="hint" id="mix-hint">El buddy empieza una frase y la termina con otra que comparta un par de palabras seguidas. De «Creo que hoy llueve» y «Dicen que hoy es lunes» puede salir «Creo que hoy es lunes». No usa IA ni internet, y algunas salen raras. Con pocas frases casi nunca sale una nueva.</p>
+        </div>
       </div>
     </section>
 

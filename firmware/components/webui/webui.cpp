@@ -46,6 +46,7 @@ WWW(settings_js_gz);
 WWW(personality_html_gz);
 WWW(personality_js_gz);
 WWW(personality_css_gz);
+WWW(face_js_gz);
 WWW(buddy_js_gz);
 WWW(unlock_js_gz);
 WWW(board_js_gz);
@@ -201,6 +202,7 @@ const Asset kAssets[] = {
     {"/app.js", kJs, app_js_gz_start, app_js_gz_end},
     {"/settings.js", kJs, settings_js_gz_start, settings_js_gz_end},
     {"/personality.js", kJs, personality_js_gz_start, personality_js_gz_end},
+    {"/face.js", kJs, face_js_gz_start, face_js_gz_end},
     {"/personality.css", "text/css; charset=utf-8", personality_css_gz_start, personality_css_gz_end},
     {"/buddy.js", kJs, buddy_js_gz_start, buddy_js_gz_end},
     {"/unlock.js", kJs, unlock_js_gz_start, unlock_js_gz_end},

@@ -49,14 +49,14 @@ contraseña. En `wifi` van siempre `ssid` y `psk`; vacía significa red abierta.
 
 ### Leer y cambiar el pack
 
-La página `/personality` cambia el carácter y las frases. No pasan por `/config`
+La página `/personality` cambia el carácter, las frases, las caras y sus luces. No pasan por `/config`
 porque son del pack, no de este buddy: ver el límite, abajo.
 
 | petición | qué hace |
 |---|---|
 | `GET /pack` | el pack activo: `id`, `manifest` (`pack.json`) y `expressions` (el mapa de expresiones), los dos como texto, y `lines`, con las frases de cada expresión. `?id=zero` da el que vino con el firmware |
-| `POST /pack` | un cambio: `{"system_prompt": "…"}`, o `{"expression": "happy", "lines": "Una.\nDos.", "use_markov": true}`, donde `lines` y `use_markov` pueden ir por separado. Las frases reemplazan a las que había |
-| `POST /pack/try` | `{"expression": "happy", "text": "Hola."}` enseña esa cara con esa frase. No guarda nada |
+| `POST /pack` | un cambio: `{"system_prompt": "…"}`, o `{"expression": "happy", "lines": "Una.\nDos.", "use_markov": true}`, donde `lines` y `use_markov` pueden ir por separado. Las frases reemplazan a las que había. `face` y `lights` cambian la cara entera y le dan luces propias, con [los campos del pack](pack-format.md#los-campos-de-una-cara). Un nombre que no existe crea la cara. `{"expression": "x", "remove": true}` la borra |
+| `POST /pack/try` | `{"expression": "happy", "text": "Hola."}` enseña esa cara con esa frase. Con `face` y `lights` la enseña como quedaría, hasta que cambie de cara. `text` es opcional. No guarda nada |
 
 Los dos `POST` piden `content-type: application/json` y responden 401 como
 `/config`. Además:
@@ -64,7 +64,7 @@ Los dos `POST` piden `content-type: application/json` y responden 401 como
 | respuesta | qué significa |
 |---|---|
 | 200 `saved` o `shown` | guardado y ya en uso, o mostrado |
-| 422 y un nombre | qué está mal: `system_prompt`, `expression`, `lines` (no es texto), `lines.long` (una frase pasa de 120 bytes), `lines.size` (más de 64 KB en una expresión), `lines.total` (no caben todas en memoria), `lines.neutral` (no puede quedar vacía), `text` o `json`. No cambió nada |
+| 422 y un nombre | qué está mal: `system_prompt`, `expression` (no existe, o es `neutral` y no se puede borrar), `expression.name` (el nombre no sirve), `expression.many` (ya hay 64), `lights` (no caben más luces), `lines` (no es texto), `lines.long` (una frase pasa de 120 bytes), `lines.size` (más de 64 KB en una expresión), `lines.total` (no caben todas en memoria), `lines.neutral` (no puede quedar vacía), `text` o `json`. No cambió nada |
 | 503 `busy` | el buddy no llegó a atenderlo. No cambió nada |
 | 500 `not saved` | falló la memoria. Puede haber quedado creada la copia de `zero` |
 

@@ -49,12 +49,10 @@ Lee el código antes de subirlo, sobre todo si viene de alguien que no conoces.
 | Qué | Archivo | Cómo llega al buddy |
 |---|---|---|
 | Cómo reacciona | `reflexes/main.be` | desde el editor web, al instante |
-| Caras: ojos, parpadeo y color | `faces/expressions.json` | hay que compilar y flashear |
+| Caras: ojos, boca, parpadeo y color | `faces/expressions.json` | desde la página «Personalidad», al instante |
 | Frases propias, una por línea | `lines/<cara>.txt` | desde la página «Personalidad», al instante |
-| Animaciones del anillo de luz | `moods` en `pack.json` | hay que compilar y flashear |
+| Luces de cada cara | `moods` en `pack.json` | desde la página «Personalidad», al instante |
 | Carácter: quién es y cómo habla | `brain.system_prompt` en `pack.json` | desde la página «Personalidad», al instante |
-
-Para las caras y el anillo se edita `packs/zero/` en un clon del repositorio.
 
 El pack que trae el firmware, `zero`, no se modifica: el primer cambio que
 guardas desde la web crea tu propia copia, y el buddy usa esa. **Flashear no toca
@@ -78,7 +76,7 @@ tu copia**, así que tampoco le lleva los cambios de `packs/zero`. Para volver a
 La función recibe un mapa: `ev['name']` es el nombre del evento y
 `ev['payload']` es su dato, siempre un texto.
 
-**Caras** de `packs/zero`: `neutral`, `happy`, `curious`, `sleepy`, `surprised`,
+**Caras** de `packs/zero` (desde la página se crean y se borran: pregunta cuáles tiene tu buddy): `neutral`, `happy`, `curious`, `sleepy`, `surprised`,
 `angry`, `sad`, `suspicious`, `huraño`.
 
 **Animaciones** de `packs/zero`: `calm`, `excited`, `thinking`, `intense`, `off`.
