@@ -86,7 +86,9 @@ de modelo local.
 callado: no traza los eventos del bus, ni los cuerpos HTTP del cerebro, ni las
 lecturas del táctil. Está en `n` por una razón medida —el tracer bloquea el bus
 15-20 ms por gesto a 115200 baudios— que solo importa en un buddy terminado.
-Mientras desarrollas, pide `sdkconfig.defaults.dev`:
+Mientras desarrollas, pide `sdkconfig.defaults.dev`. También quita la protección
+de la página web, así que no es el que se le deja a un buddy que se va a casa de
+alguien:
 
 ```bash
 idf.py -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.esp32s3;sdkconfig.defaults.dev" set-target esp32s3
@@ -153,7 +155,8 @@ Minas del S3: 33–37 PSRAM octal, 19/20 USB, 26–32 flash, 0/3/45/46 strapping
 4. **Cerebro** — con WiFi + API key: acaricia el cable, el buddy pregunta a
    Claude y la emoción de la respuesta mueve la cara.
 5. **Recarga en caliente** — abre `http://<ip-del-buddy>/`, edita reflejos en
-   el navegador, sube — el comportamiento cambia sin reflashear. La tesis
+   el navegador, sube — el comportamiento cambia sin reflashear. Si pide un PIN, sale en la
+   pantalla y en el log serie. La tesis
    entera del framework en un botón.
 
 ## Estructura
@@ -166,7 +169,7 @@ components/pack/         carga el pack: caras, moods, frases y carácter
 components/lines/        las frases del pack: escritas y recombinadas
 components/markov/       el generador que las recombina (librería C)
 components/brain/        contrato de cerebro: adaptador cloud (Claude)
-components/config/       ajustes del dueño: validación y NVS (contrato en docs/config-api.md)
+components/config/       ajustes del dueño (validación y NVS) y quién puede cambiarlos (contrato en docs/config-api.md)
 components/net/          WiFi, portal (AP y DNS) y hora por SNTP
 components/webui/        servidor web: editor de reflejos (código o bloques) y ajustes. Las páginas, en www/
 components/berry_host/   VM Berry, API buddy.*, despacho de eventos

@@ -173,8 +173,22 @@ jobs:
             -fsanitize=address,undefined -fno-sanitize-recover=all \
             -Istubs -I../components/config/include -I../components/webui/include \
             -I../components/bus/include -I/usr/include/cjson \
-            test_config.cpp ../components/config/config.cpp ../components/bus/bus.cpp -lcjson -o test_config
+            test_config.cpp ../components/config/config.cpp ../components/config/access.cpp \
+            ../components/bus/bus.cpp -lcjson -o test_config
           ./test_config
+
+      - name: Access to the web UI (with sanitizers)
+        # Every way in without the PIN or the password: guessing it, using it
+        # twice, or an empty one matching a password that was never set.
+        working-directory: firmware/host_test
+        run: |
+          c++ -std=c++17 -Wall -Wextra \
+            -fsanitize=address,undefined -fno-sanitize-recover=all \
+            -Istubs -I../components/config/include -I../components/bus/include \
+            -I/usr/include/cjson \
+            test_access.cpp ../components/config/access.cpp ../components/config/config.cpp \
+            ../components/bus/bus.cpp -lcjson -o test_access
+          ./test_access
 
       - name: Brain reply (with sanitizers)
         # Claude thinks before some answers and sends that block first: reading

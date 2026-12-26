@@ -24,6 +24,12 @@ namespace buddy {
 //                  network changes; 422 with the name of the wrong field.
 //                  Same content-type as /reflex. See docs/config-api.md.
 //
+// Both POST answer 401 with "pin" or "password" to a browser that has not given
+// it, in the modes that ask for one:
+// POST /pin      → puts a PIN on the screen
+// POST /login    → the PIN or the password as the whole body: 200 and a cookie,
+//                  403 when wrong, 429 after too many. Same content-type.
+//
 // GET, POST /setup and the captive-portal probes answer only while the portal
 // is open.
 //

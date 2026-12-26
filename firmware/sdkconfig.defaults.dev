@@ -9,3 +9,6 @@
 # caricia bloquea el bus 15-20 ms, por delante de la cara y de los LEDs.
 # Depurando en la mesa eso da igual y el log vale más que los milisegundos.
 CONFIG_BUDDY_DEBUG=y
+# El panel web no pide nada para guardar. De fábrica pide el PIN que sale en la
+# pantalla. Si ya elegiste otro modo en los ajustes del buddy, gana ese.
+CONFIG_BUDDY_WEB_AUTH_NONE=y

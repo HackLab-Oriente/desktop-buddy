@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <string>
 
+#include "access.h"
 #include "bus.h"
 #include "config.h"
 #include "host_header.h"
@@ -10,6 +11,7 @@
 
 std::map<std::string, std::string> g_nvs;
 int g_nvs_writes_left = 1000;
+int64_t esp_timer_get_time() { return 0; }
 
 namespace {
 using namespace buddy;
@@ -20,7 +22,7 @@ void check(bool ok, const std::string& what) {
   if (!ok) failed++;
 }
 
-const Config kFactory = {"buddy-a3f2", "claude-haiku-5-5", ""};
+const Config kFactory = {"buddy-a3f2", "claude-haiku-5-5", "", "pin", ""};
 
 ConfigChange parsed(const std::string& json) {
   ConfigChange change;
@@ -34,7 +36,7 @@ void refused(const std::string& json, const std::string& expected) {
   std::string field;
   const bool ok = config_parse(json.data(), json.size(), &change, &field);
   check(!ok && field == expected, expected + " <- " + json.substr(0, 60));
-  check(!change.brain_api_key && !change.wifi, "and nothing of it is kept");
+  check(!change.brain_api_key && !change.wifi && !change.auth_mode && !change.auth_password, "and nothing of it is kept");
 }
 
 // What the bus says about it.
@@ -118,6 +120,27 @@ int main() {
   check(network_error({"casa", "12345"}) == std::string("wifi.psk") &&
             network_error({"", "12345678"}) == std::string("wifi.ssid"),
         "networks that cannot");
+
+  refused(R"({"auth":"none"})", "auth");
+  refused(R"({"auth":{"pin":"123456"}})", "auth");
+  refused(R"({"auth":{"mode":"None"}})", "auth.mode");
+  refused(R"({"auth":{"mode":null}})", "auth.mode");
+  refused(R"({"auth":{"password":"1234567"}})", "auth.password");
+  refused(R"({"auth":{"password":")" + std::string(65, 'p') + "\"}}", "auth.password");
+  refused(R"({"auth":{"mode":"password"}})", "auth.password");
+  refused(R"({"auth":{"mode":"password","password":""}})", "auth.password");
+  check(applied(R"({"auth":{"mode":"password","password":"contraseña"}})") == "auth", "a password, and one section");
+  check(parsed(R"({"auth":{"mode":"password"}})").auth_mode == "password", "the one that is already here will do");
+  refused(R"({"auth":{"password":""}})", "auth.password");
+  // The mode is saved first: without its password it must not mean "no password".
+  check(applied(R"({"auth":{"mode":"","password":""}})") == "auth" && config_get().auth_mode == "pin" &&
+            config_get().auth_password.empty(),
+        "back to the factory");
+  g_nvs_writes_left = 1;
+  check(applied(R"({"auth":{"mode":"password","password":"contraseña"}})", false) == "auth" &&
+            access_mode(config_get()) == AccessMode::kPin,
+        "flash fails between the two: a PIN");
+  g_nvs_writes_left = 1000;
 
   refused(R"({"device":{"name":"-a"}})", "device.name");
   refused(R"({"device":{"name":"mi buddy"}})", "device.name");

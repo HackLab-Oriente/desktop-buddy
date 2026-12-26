@@ -16,6 +16,7 @@
 #include "lgfx_buddy.h"
 #include "logo_hacklab.h"
 
+#include "access.h"
 #include "bus.h"
 #include "expressions.h"
 #include "font_latin.h"
@@ -345,6 +346,23 @@ void draw_text(const char* text) {
   });
 }
 
+// Whoever changes the buddy from a browser types this there.
+void draw_pin(const std::string& pin) {
+  render_frame([&] {
+    // Not the expression's colour: a pack can make that one black.
+    spr.setTextColor(TFT_WHITE);
+    spr.setFont(&FontLatin);
+    spr.setTextDatum(middle_center);
+    spr.drawString("PIN", CX, 66);
+    // Digits only, 32 px each: two groups of three fit the width of the panel.
+    spr.setFont(&fonts::Font7);
+    spr.setTextDatum(middle_right);
+    spr.drawString(pin.substr(0, 3).c_str(), CX - 8, H / 2);
+    spr.setTextDatum(middle_left);
+    spr.drawString(pin.substr(3).c_str(), CX + 8, H / 2);
+  });
+}
+
 // ===== boot splash =====
 // The buddy is not idle during boot: wifi_start can block for 15 s. Showing
 // the logo plus what it is actually doing turns that wait into a diagnosis.
@@ -508,7 +526,6 @@ volatile bool s_ap_mode = false;
 char s_ap_qr[128] = {0};
 std::mutex s_qr_mu;
 
-
 // face.look sets a target; while active the eyes follow it instead of doing
 // idle saccades. Any Sense or reflex can drive it. The target expires so the
 // buddy always drifts back to being itself.
@@ -521,9 +538,28 @@ void face_task(void*) {
 
   int gaze_x = 0, gaze_y = 0;
   bool was_saying = false, drew_qr = false;
+  std::string drew_pin;
   int64_t next_blink = 2000, next_saccade = 1500;
   for (;;) {
     const int64_t now = esp_log_timestamp();
+
+    // Before speech: somebody is waiting to type it, and a pack that talks all
+    // the time would hide it. After the portal, where there is nothing to unlock.
+    // Asked for here and not announced on the bus: see access.h.
+    const std::string pin = s_ap_mode ? std::string() : access_pin();
+    if (pin != drew_pin) {
+      drew_pin = pin;
+      if (pin.empty()) {   // whatever it was covering
+        s_dirty = true;
+        s_say_dirty = true;
+      } else {
+        draw_pin(pin);
+      }
+    }
+    if (!pin.empty()) {
+      vTaskDelay(pdMS_TO_TICKS(100));
+      continue;
+    }
 
     if (now < s_say_until) {
       if (s_say_dirty) {
