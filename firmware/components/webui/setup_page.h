@@ -2,13 +2,12 @@
 // What the portal's form says: the page of www/setup.html with a notice on top
 // and the network name filled in. Pure, so the escaping runs on the host.
 
+#include "net.h"
+
 #include <string>
 #include <string_view>
 
 namespace buddy {
-
-// Why the saved network never connected, as far as the driver can tell.
-enum class JoinFailure { kUnknown, kPassword, kNotFound, kSecurity };
 
 inline std::string html_escape(std::string_view text) {
   std::string out;

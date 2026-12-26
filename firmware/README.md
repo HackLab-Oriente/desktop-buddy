@@ -167,7 +167,8 @@ components/lines/        las frases del pack: escritas y recombinadas
 components/markov/       el generador que las recombina (librería C)
 components/brain/        contrato de cerebro: adaptador cloud (Claude)
 components/config/       ajustes del dueño: validación y NVS (contrato en docs/config-api.md)
-components/webui/        WiFi STA + editor de reflejos (código o bloques) y ajustes. Las páginas, en www/
+components/net/          WiFi, portal (AP y DNS) y hora por SNTP
+components/webui/        servidor web: editor de reflejos (código o bloques) y ajustes. Las páginas, en www/
 components/berry_host/   VM Berry, API buddy.*, despacho de eventos
 main/                    arranque + el único reflejo del framework (brain.reply)
 ../packs/zero/           los reflejos Berry del pack semilla

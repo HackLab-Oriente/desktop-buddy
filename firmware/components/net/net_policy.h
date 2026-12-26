@@ -13,6 +13,36 @@
 
 namespace buddy {
 
+// How long the station waits between attempts to join. For the first two
+// minutes, nothing: a network that is slow to appear has to be caught before the
+// portal opens (kUnprovenMs), and a real one was measured taking 5 to 9 attempts,
+// up to 45 s and more. After that a wrong password or a router that is
+// down gets four attempts a minute, and not the radio busy for as long as the
+// buddy is plugged in.
+class JoinBackoff {
+ public:
+  static constexpr int64_t kEagerMs = 2 * 60 * 1000;
+  static constexpr int64_t kMinMs = 4 * 1000;   // an attempt takes about 3 s to fail
+  static constexpr int64_t kMaxMs = 15 * 1000;
+
+  bool ready(int64_t now_ms) const { return now_ms >= next_ms_; }
+
+  // Call it as the attempt starts.
+  void tried(int64_t now_ms) {
+    if (first_ms_ < 0) first_ms_ = now_ms;
+    if (now_ms - first_ms_ < kEagerMs) return;
+    next_ms_ = now_ms + wait_ms_;
+    wait_ms_ = wait_ms_ * 2 < kMaxMs ? wait_ms_ * 2 : kMaxMs;
+  }
+
+  void reset() { *this = JoinBackoff(); }
+
+ private:
+  int64_t first_ms_ = -1;
+  int64_t next_ms_ = 0;
+  int64_t wait_ms_ = kMinMs;
+};
+
 class NetPolicy {
  public:
   enum class State { kIdle, kJoining, kOnline, kPortal };

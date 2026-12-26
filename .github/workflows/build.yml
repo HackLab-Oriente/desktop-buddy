@@ -277,7 +277,8 @@ jobs:
         run: |
           c++ -std=c++17 -Wall -Wextra \
             -fsanitize=address,undefined -fno-sanitize-recover=all \
-            -I../components/webui/include test_setup_page.cpp -o test_setup_page
+            -I../components/webui -I../components/net/include \
+            -I../components/config/include test_setup_page.cpp -o test_setup_page
           ./test_setup_page
 
       - name: Captive DNS Parser (with sanitizers)
@@ -287,7 +288,7 @@ jobs:
         run: |
           c++ -std=c++17 -Wall -Wextra \
             -fsanitize=address,undefined -fno-sanitize-recover=all \
-            -I../components/webui/include test_dns.cpp -o test_dns
+            -I../components/net test_dns.cpp -o test_dns
           ./test_dns
 
       - name: Touch Gestures FSM (with sanitizers)
@@ -306,7 +307,7 @@ jobs:
         run: |
           c++ -std=c++17 -Wall -Wextra \
             -fsanitize=address,undefined -fno-sanitize-recover=all \
-            -I../components/webui/include test_net_policy.cpp -o test_net_policy
+            -I../components/net test_net_policy.cpp -o test_net_policy
           ./test_net_policy
 
       - name: BOOT button (with sanitizers)

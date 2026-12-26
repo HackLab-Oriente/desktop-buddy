@@ -31,6 +31,7 @@
 #include "face_model.h"
 #include "lines.h"
 #include "mood_model.h"
+#include "net.h"
 #include "pack.h"
 #include "senses.h"
 #include "webui.h"

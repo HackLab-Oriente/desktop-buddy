@@ -27,7 +27,7 @@ publican y escuchan cada evento: [event-registry.html](event-registry.html).
   comportamiento es datos». Y por eso las columnas de suscriptores de abajo
   están incompletas por diseño: cuentan el firmware, no los packs.
 - Lo que un reflejo **no** puede publicar: `system.*`, `config.*`, `boot.*`,
-  `pack.*` y `touch.hold`. Son de firmware y de la web, salvo `touch.hold`, que
+  `pack.*` y `touch.hold`. Son de firmware, salvo `touch.hold`, que
   cierra el portal. La regla la aplica el código.
 - `bus().subscribe(pattern, fn)` donde `pattern` es un nombre exacto, un
   comodín de prefijo (`touch.*`) o `*` para todo.
@@ -66,7 +66,7 @@ publican y escuchan cada evento: [event-registry.html](event-registry.html).
 | `nfc.tag` | UID hex, 8 o 14 dígitos | rc522 | tarjeta presentada. **Distingue tarjetas, no autentica a nadie**: un UID se clona con cualquier móvil |
 | `nfc.text` | texto NDEF decodificado (máx. 128) | rc522 | **solo si** la tarjeta lleva contenido legible y en UTF-8; una etiqueta en UTF-16 cuenta como sin contenido |
 | `nfc.gone` | — | rc522 | la tarjeta salió del campo |
-| `time.synced` | — | wifi/SNTP | reloj puesto en hora por primera vez. Una vez por arranque, y puede llegar mucho después de `boot.ready` si el WiFi tarda |
+| `time.synced` | — | net | reloj puesto en hora por primera vez. Una vez por arranque, y puede llegar mucho después de `boot.ready` si el WiFi tarda |
 
 Tres garantías de los eventos `nfc.*` que conviene tener por escrito, porque no
 se pueden adivinar leyendo el código:
@@ -135,12 +135,12 @@ reflejo diría las cosas dos veces.
 
 | evento | payload | lo emite | cuándo |
 |---|---|---|---|
-| `boot.status` | texto corto de estado | main | cada paso del arranque; mueve la línea del splash |
+| `boot.status` | texto corto de estado | main, net | cada paso del arranque; mueve la línea del splash |
 | `boot.ready` | — | main | arranque terminado; la cara sale del splash con glitch |
 | `system.reload` | — | berry_host | hay un script subido por probar. Solo despierta a la tarea del bus: para reemplazar los reflejos se llama a `reflexes_replace()`, que contesta si cargaron |
 | `config.changed` | secciones, separadas por coma (`"device,brain"`) | config | se guardaron ajustes y esas secciones cambiaron de verdad. **Nunca lleva valores**: los packs están suscritos al bus. `wifi` nunca aparece, porque cambiar la red reinicia |
-| `config.setup` | SSID del AP (`"buddy-a3f2"`) | web UI | se abrió el portal, al arrancar o después; la cara enseña el QR. Cuándo se abre: [config-api.md](config-api.md). **Nunca lleva la clave del AP**: los packs están suscritos al bus, así que la cara la lee con `esp_wifi_get_config` |
-| `config.closed` | — | web UI | el portal se cerró, con `touch.hold` o por tiempo, y el AP ya está apagado; la cara quita el QR. No sale al guardar credenciales, porque eso reinicia |
+| `config.setup` | SSID del AP (`"buddy-a3f2"`) | net | se abrió el portal, al arrancar o después; la cara enseña el QR. Cuándo se abre: [config-api.md](config-api.md). **Nunca lleva la clave del AP**: los packs están suscritos al bus, así que la cara la lee con `esp_wifi_get_config` |
+| `config.closed` | — | net | el portal se cerró, con `touch.hold` o por tiempo, y el AP ya está apagado; la cara quita el QR. No sale al guardar credenciales, porque eso reinicia |
 
 ## Eventos propuestos
 
@@ -186,7 +186,7 @@ responsable de ese equipo.
 | `face.*`, `led.*` | Personalidad + Firmware | vivos |
 | `speech.*` | Firmware | `speech.say` y `speech.line` vivos |
 | `config.*` | Web UI | vivos: `config.changed`, `config.setup` y `config.closed`. Contrato en [config-api.md](config-api.md) |
-| `time.*` | Firmware | `time.synced` vivo. Hoy lo publica `webui.cpp`, que es donde vive el SNTP; se muda con el componente `net` |
+| `time.*` | Firmware | `time.synced` vivo. Lo publica `net`, que es donde vive el SNTP |
 | `brain.*`, `boot.*`, `system.*`, `timer.*`, `storage.*` | Firmware y arquitectura | `brain.*`, `boot.*`, `system.*` vivos; `timer.*` y `storage.*` solo propuestos |
 
 Por qué esta división: si firmware tiene que nombrar cada evento, los demás
