@@ -69,8 +69,10 @@ void drop_client() {
 // Non-streaming for the PoC; v1 streams so the face reacts as tokens arrive.
 // Returns the response body, or empty with `reason` set.
 std::string call_claude(const std::string& user_text, const char** reason) {
-  const std::string body =
-      build_request(s_access.model, s_cfg.character(), s_cfg.faces, user_text);
+  std::vector<std::string> faces = s_cfg.faces();
+  if (const size_t dropped = fit_faces(faces))
+    ESP_LOGW(TAG, "too many face names: Claude cannot pick the last %d", (int)dropped);
+  const std::string body = build_request(s_access.model, s_cfg.character(), faces, user_text);
   if (body.empty()) { *reason = brain_error::kTimeout; return ""; }
 
 #if CONFIG_BUDDY_DEBUG
@@ -184,8 +186,6 @@ void brain_task(void*) {
 
 bool brain_start(const BrainConfig& cfg) {
   s_cfg = cfg;
-  if (const size_t dropped = fit_faces(s_cfg.faces))
-    ESP_LOGW(TAG, "too many face names: Claude cannot pick the last %d", (int)dropped);
   if (s_cfg.access().api_key.empty()) ESP_LOGW(TAG, "no API key configured");
   s_asks = xQueueCreate(4, sizeof(char*));
   if (!s_asks ||

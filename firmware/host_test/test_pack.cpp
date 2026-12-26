@@ -129,15 +129,12 @@ static int test_expressions() {
   CHECK(parse_expressions(R"({"neutral":{"register":"seco","blink_ms":900}})", v));
   CHECK(v.size() == 1 && v[0].blink_period_ms == 900);
 
-  // set_emotions()/freeze validate and install the table. These cases run while
-  // the table still accepts swaps -- the "no neutral" case in particular MUST
-  // come before freeze_emotions(), or it passes on the frozen guard instead of
-  // the neutral rule it is meant to prove.
+  // set_emotions() validates the table and installs it.
   {
     std::vector<Emotion> good;
     CHECK(parse_expressions(R"({"neutral":{"blink_ms":1234}})", good));
     CHECK(set_emotions(good));
-    CHECK(emotion_count() == 1);
+    CHECK(emotions()->size() == 1);
 
     // "neutral" is canonised to slot 0 whatever order the pack lists it in: the
     // render task starts at slot 0 and holds there until the first face.emotion
@@ -147,36 +144,41 @@ static int test_expressions() {
         R"({"happy":{"blink_ms":900},"neutral":{"blink_ms":1234}})", ordered));
     CHECK(ordered.size() == 2 && ordered[0].name == "happy");  // parse order
     CHECK(set_emotions(ordered));
-    CHECK(emotions()[0].name == "neutral");                    // install order
+    CHECK((*emotions())[0].name == "neutral");                    // install order
 
-    // No "neutral" is refused by the VALIDATION, checked here while unfrozen so
-    // the case cannot pass on the freeze guard below. The good table stands.
+    // No "neutral" is refused, and the good table stands.
     std::vector<Emotion> no_neutral;
     CHECK(parse_expressions(R"({"happy":{}})", no_neutral));
     CHECK(!set_emotions(no_neutral));
-    CHECK(emotions()[0].name == "neutral");
+    CHECK((*emotions())[0].name == "neutral");
 
     // A model may change the case of a name it was given.
     std::vector<Emotion> cased;
     CHECK(parse_expressions(R"({"neutral":{},"Feliz":{},"feliz":{},"ácido":{},"3×":{}})", cased));
     CHECK(set_emotions(cased));
-    CHECK(emotion_index_any_case("feliz") == 2 && emotion_index_any_case("Feliz") == 1);
-    CHECK(emotion_index_any_case("Ácido") == 3 && emotion_index_any_case("ÁCIDO") == 3);
-    CHECK(emotion_index_any_case("3÷") == -1 && emotion_index_any_case("\xC3") == -1);
-    CHECK(emotion_index_any_case("") == -1 && emotion_index("Neutral") == -1);
+    CHECK(emotion_index_any_case(emotions(), "feliz") == 2 && emotion_index_any_case(emotions(), "Feliz") == 1);
+    CHECK(emotion_index_any_case(emotions(), "Ácido") == 3 && emotion_index_any_case(emotions(), "ÁCIDO") == 3);
+    CHECK(emotion_index_any_case(emotions(), "3÷") == -1 && emotion_index_any_case(emotions(), "\xC3") == -1);
+    CHECK(emotion_index_any_case(emotions(), "") == -1 && emotion_index("Neutral") == -1);
     CHECK(set_emotions(ordered));
 
-    freeze_emotions();
+    // Whoever was drawing keeps the table they had, and the index of a name is not
+    // the same in the next one.
+    const Emotions before = emotions();
+    CHECK(emotion_index(before, "happy") == 1);
     std::vector<Emotion> other;
     CHECK(parse_expressions(R"({"neutral":{"blink_ms":4321}})", other));
-    CHECK(!set_emotions(other));
-    CHECK(emotions()[0].blink_period_ms == 1234);
+    CHECK(set_emotions(other));
+    CHECK((*before)[1].name == "happy" && (*before)[0].blink_period_ms == 1234);
+    CHECK((*emotions())[0].blink_period_ms == 4321 && emotion_index("happy") == -1);
+    set_emotions(before);
+    CHECK(emotions() == before);
 
     std::vector<Mood> m;
-    CHECK(parse_moods(R"({"solo":{"anim":"spin"}})", m, /*bare_map=*/true));
-    CHECK(set_moods(m));
-    freeze_moods();
     CHECK(!set_moods(m));
+    CHECK(parse_moods(R"({"solo":{"anim":"spin"}})", m, /*bare_map=*/true));
+    const Moods old = moods();
+    CHECK(set_moods(m) && moods()->size() == 1 && old->size() > 1);
   }
   return 0;
 }

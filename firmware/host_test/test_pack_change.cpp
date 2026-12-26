@@ -106,10 +106,11 @@ static int test_edit() {
   CHECK(parse(R"({"expression":"a","lines":"\u0007"})") == "lines");
   CHECK(parse("{\"expression\":\"a\",\"lines\":\"\xC3\"}") == "lines");
 
-  std::string expression, text;
+  packparse::PackEdit edit;
+  std::string text;
   const auto attempt = [&](const std::string& body) {
-    expression = text = "";
-    const char* wrong = packparse::parse_try(body, &expression, &text);
+    text = "";
+    const char* wrong = packparse::parse_try(body, &edit, &text);
     return std::string(wrong ? wrong : "");
   };
   CHECK(attempt(R"({"expression":"a","text":"Hola."})") == "" && text == "Hola.");
@@ -188,6 +189,102 @@ static int test_old_layout() {
   return 0;
 }
 
+static const Emotion& face(const char* name) {
+  static Emotions table;
+  table = emotions();
+  return (*table)[emotion_index(table, name)];
+}
+
+// Faces and lights, over the pack that test_change() leaves.
+static int test_faces() {
+  using Status = PackChange::Status;
+  fs::remove_all(flash);
+  fs::create_directories(flash);
+  saved = "zero";
+  boot();
+  const size_t before = emotions()->size(), moods_before = moods()->size();
+
+  // One that is there: what is sent replaces it whole, within the ranges, and the
+  // rest of its entry stays.
+  CHECK(change(R"({"expression":"happy","face":{"eye":{"shape":"heart","width":9000,"openness":0,"tilt":-1e999},)"
+               R"("color":"#ff4f7b","color2":"#010203","fill":"two","mouth":"smile","cheeks":true,)"
+               R"("pupil":"nope","mood":"calm","evil":[1]}})").status == Status::kSaved);
+  CHECK(pack_active() == "mi-buddy");
+  for (int again = 0; again < 2; again++) {
+    const Emotion& e = face("happy");
+    CHECK(e.eye.shape == EyeShape::Heart && e.eye.width == 120 && e.eye.openness == 1 && e.eye.tilt == -45);
+    CHECK(e.eye.lift == 0 && e.r == 0xff && e.g2 == 2 && e.fill == Fill::Two && e.mouth == Mouth::Smile);
+    CHECK(e.cheeks && e.pupil == Pupil::None && e.mood == "calm" && lines_has("happy"));
+    const std::string map = slurp(pack_root() + "/faces/expressions.json");
+    CHECK(map.find("evil") == std::string::npos && map.find("\"use_markov\"") != std::string::npos);
+    boot();
+  }
+
+  // Its own lights leave the shared ones alone.
+  CHECK(change(R"({"expression":"happy","lights":{"anim":"flow","period_ms":1,"floor":0.06,"dir":"ccw",)"
+               R"("colors":["#ff0000","rojo","#00ff00"]}})").status == Status::kSaved);
+  boot();
+  {
+    const Moods all = moods();
+    CHECK(face("happy").mood == "face:happy" && all->size() == moods_before + 1);
+    const Mood& m = (*all)[mood_index(all, "face:happy")];
+    CHECK(m.anim == Anim::Flow && m.period_ms == kMinPeriodMs && m.dir == -1 && m.colors.size() == 2);
+    CHECK(m.floor > 0.0599f && m.floor < 0.0601f && face("neutral").mood == "calm");
+  }
+
+  // A new one, and what it cannot be called.
+  const auto wrong = [&](const std::string& body, const char* field) {
+    const PackChange r = change(body);
+    return r.status == Status::kWrong && std::string(r.field) == field;
+  };
+  CHECK(wrong(R"({"expression":"gata","lines":"Miau."})", "expression"));
+  CHECK(wrong(R"({"expression":"gata","lights":{}})", "expression"));
+  for (const char* bad : {"../x", "hurano", "\\u0001", "日本", "..", "a/b"})
+    CHECK(wrong(std::string(R"({"expression":")") + bad + R"(","face":{}})", "expression.name"));
+  CHECK(wrong(R"({"expression":")" + std::string(44, 'x') + R"(","face":{},"lights":{}})", "expression.name"));
+  CHECK(change(R"({"expression":"gata","face":{"pupil":"slit"},"lights":{"anim":"solid"},"lines":"Miau."})").status == Status::kSaved);
+  boot();
+  CHECK(face("gata").pupil == Pupil::Slit && say("gata") == "Miau." && emotions()->size() == before + 1);
+
+  // Tried and not saved: until the next face.
+  const std::string map = slurp(pack_root() + "/faces/expressions.json");
+  CHECK(!pack_try(R"({"expression":"gata","face":{"mouth":"cat"},"lights":{"anim":"spin"}})"));
+  bus().pump();
+  CHECK(face("gata").mouth == Mouth::Cat && face("gata").pupil == Pupil::None);
+  CHECK((*moods())[mood_index("face:gata")].anim == Anim::Spin);
+  CHECK(!pack_try(R"({"expression":"nueva","face":{}})"));   // one that is not there yet, over the other
+  bus().pump();
+  CHECK(emotion_index("nueva") >= 0 && face("gata").mouth == Mouth::None);
+  bus().publish("face.emotion", "neutral");
+  bus().pump();
+  CHECK(emotion_index("nueva") < 0 && (*moods())[mood_index("face:gata")].anim == Anim::Solid);
+  CHECK(slurp(pack_root() + "/faces/expressions.json") == map);
+  // Nor does it get in with the next change.
+  CHECK(!pack_try(R"({"expression":"nueva","face":{}})"));
+  CHECK(change(R"({"expression":"gata","lines":"Prr."})").status == Status::kSaved && emotion_index("nueva") < 0);
+
+  // A flash that is full halfway through leaves all of it as it was.
+  fs::create_directory(pack_root() + "/faces/expressions.json.new");
+  CHECK(change(R"({"expression":"gata","face":{},"lights":{},"lines":"No."})").status == Status::kFailed);
+  CHECK(say("gata") == "Prr." && face("gata").pupil == Pupil::Slit);
+  CHECK(!fs::exists(pack_root() + "/pack.json.new") && !fs::exists(pack_root() + "/lines/gata.txt.new"));
+  fs::remove(pack_root() + "/faces/expressions.json.new");
+
+  // Gone, with its sentences and its lights. The normal one has to be there.
+  CHECK(wrong(R"({"expression":"neutral","remove":true})", "expression"));
+  CHECK(wrong(R"({"expression":"gata","remove":true,"lines":"x"})", "json"));
+  CHECK(change(R"({"expression":"gata","remove":true})").status == Status::kSaved);
+  boot();
+  CHECK(emotions()->size() == before && emotion_index("gata") < 0 && mood_index("face:gata") < 0);
+  CHECK(!fs::exists(pack_root() + "/lines/gata.txt") && mood_index("face:happy") >= 0);
+
+  // Up to 64.
+  for (size_t i = before; i < packparse::kMaxEntries; i++)
+    CHECK(change("{\"expression\":\"n" + std::to_string(i) + "\",\"face\":{}}").status == Status::kSaved);
+  CHECK(wrong(R"({"expression":"una-mas","face":{}})", "expression.many"));
+  return 0;
+}
+
 static int test_change() {
   blank_flash();
   boot();
@@ -248,8 +345,8 @@ static int test_change() {
   cJSON_InitHooks(nullptr);
 
   // What the web UI tries goes to the bus, and nowhere else.
-  std::string shown;
-  bus().subscribe("*", [&](const Event& ev) { shown += ev.name + "=" + ev.payload + " "; });
+  static std::string shown;
+  bus().subscribe("*", [](const Event& ev) { shown += ev.name + "=" + ev.payload + " "; });
   CHECK(!pack_try(R"({"expression":"happy","text":"Hola."})") && pack_try(R"({"expression":"nadie"})"));
   bus().pump();
   CHECK(shown == "face.emotion=happy speech.say=Hola. " && say("happy") == "Hum.");
@@ -273,14 +370,14 @@ static int test_change() {
     if (r.status == Status::kWrong) refused = std::string(r.field) == "lines.total";
   }
   CHECK(refused);
-  for (int i = 0; i < emotion_count(); i++)   // and nobody lost theirs over it
-    CHECK(emotions()[i].name == std::string("happy") || lines_has(emotions()[i].name.c_str()));
+  for (const Emotion& e : *emotions())   // and nobody lost theirs over it
+    CHECK(e.name == "happy" || lines_has(e.name.c_str()));
 
   const std::string json = pack_export();
   cJSON* root = cJSON_Parse(json.c_str());
   CHECK(cJSON_IsObject(root));
   CHECK(prompt_of(cJSON_GetObjectItem(root, "manifest")->valuestring) == "Eres un gato.");
-  CHECK(cJSON_GetArraySize(cJSON_GetObjectItem(root, "lines")) == emotion_count());
+  CHECK(cJSON_GetArraySize(cJSON_GetObjectItem(root, "lines")) == static_cast<int>(emotions()->size()));
   cJSON_Delete(root);
   root = cJSON_Parse(pack_export("zero").c_str());
   CHECK(std::string(cJSON_GetObjectItem(root, "id")->valuestring) == "zero");
@@ -300,9 +397,6 @@ static int test_change() {
   boot();
   CHECK(pack_active() == "zero" && lines_has("happy") && !pack_system_prompt().empty());
 
-  // The tables are the renderer's by now, and a change does not touch them.
-  freeze_emotions();
-  freeze_moods();
   CHECK(change(R"({"expression":"happy","lines":"Tarde."})").status == Status::kSaved);
   CHECK(say("happy") == "Tarde." && pack_active() == "mi-buddy-3");
 
@@ -314,7 +408,7 @@ static int test_change() {
 }
 
 int main() {
-  if (test_image() || test_edit() || test_first_boot() || test_old_layout() || test_change()) return 1;
+  if (test_image() || test_edit() || test_first_boot() || test_old_layout() || test_change() || test_faces()) return 1;
   std::printf("pack changes: %d checks OK\n", checks);
   return 0;
 }

@@ -1,9 +1,9 @@
 // GC9A01 240x240 round color face — the buddy's face.
 //
 // Two layers, which is the arrangement the LovyanGFX spike settled on:
-//   * the EYES are ours — a signed-distance-field renderer, because the brow
-//     slant and the happy squint are carved out of the shape as coverage, not
-//     drawn as shapes, and no library primitive can express that;
+//   * the EYES are ours (face_paint.h) — a signed-distance-field renderer,
+//     because the brow slant and the happy squint are carved out of the shape as
+//     coverage, not drawn as shapes, and no library primitive can express that;
 //   * everything ELSE is LovyanGFX — panel driver, sprites, fonts, blitting.
 //
 // The eyes are CACHED. The SDF costs 40-100 ms per frame, but the eye image
@@ -22,11 +22,14 @@
 #include "font_latin.h"
 #include "latin1.h"
 #include "face_model.h"
+#include "face_paint.h"
 
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <mutex>
+#include <string>
 
 #include "esp_memory_utils.h"
 #include "esp_log.h"
@@ -42,14 +45,7 @@ static const char* TAG = "face";
 namespace buddy {
 namespace {
 
-constexpr int W = 240, H = 240;
-constexpr float S = 2.6f;                    // model(128x64) -> panel scale
-constexpr int CX = 120, CY = 120, GAP = 42;  // eye centers at CX±GAP
-
-// How deep the angled upper lid cuts, as a fraction of eye height. This was
-// 0.5 for a long time, which removed half the eye and left wedges rather than
-// angry eyes — the reason angry/sad/suspicious looked broken since the PoC.
-constexpr float kBrowDepth = 0.24f;
+using namespace facepaint;
 
 // Openness levels a blink passes through. Cached, so a blink is three blits.
 constexpr int kLevels[] = {100, 45, 12};
@@ -63,62 +59,34 @@ LGFX_Buddy lcd;
 LGFX_Sprite spr(&lcd);                 // the working frame, full screen
 LGFX_Sprite cache[kLevelCount] = {LGFX_Sprite(&lcd), LGFX_Sprite(&lcd), LGFX_Sprite(&lcd)};
 uint16_t* fb = nullptr;                // spr's buffer: fb[y * W + x]
-int cached_emotion = -1;
 bool cached = true;                    // false once the PSRAM cache is gone
 
-// Slot 0 is neutral: set_emotions() canonises the pack's "neutral" to index 0,
-// so this static start shows the neutral face until the first face.emotion.
-volatile int s_emotion = 0;
+// What face.emotion asked for last, by name: the table can change under it.
+std::mutex s_wanted_mu;
+std::string s_wanted = "neutral";
 volatile bool s_dirty = true;
 
-inline float clampf(float v, float a, float b) { return v < a ? a : (v > b ? b : v); }
+// The expression on the screen, and what is in the cache. Both belong to the
+// render task. Holding it is what keeps its table alive.
+std::shared_ptr<const Emotion> s_face, s_cached_face;
 
-constexpr uint16_t rgb(int r, int g, int b) {
-  return static_cast<uint16_t>(((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3));
+// Once per loop. A new table is a new expression, even with the same name.
+void follow_face() {
+  static Emotions table;
+  static std::string name;
+  const Emotions now = emotions();
+  {
+    std::lock_guard<std::mutex> lock(s_wanted_mu);
+    if (now == table && name == s_wanted) return;
+    name = s_wanted;
+  }
+  table = now;
+  const int i = emotion_index(now, name.c_str());   // it may have been deleted
+  s_face = std::shared_ptr<const Emotion>(now, &(*now)[i < 0 ? 0 : i]);
+  s_dirty = true;
 }
 
-// LovyanGFX stores 16bpp sprites BIG-endian, because that is the order the SPI
-// bus consumes. Writing native little-endian into getBuffer() renders flat
-// colours as the wrong colour and gradients as horizontal rainbow stripes.
-// Verified on hardware with a three-way test card. Convert at the boundary.
-inline uint16_t to_store(uint16_t native) { return __builtin_bswap16(native); }
-inline uint16_t from_store(uint16_t stored) { return __builtin_bswap16(stored); }
-
-// Ordered dither. RGB565 throws away 3 bits of red/blue and 2 of green, which
-// bands a smooth ramp badly — that is why the gradient was removed the first
-// time. Nudging each pixel by a Bayer-patterned 1.5 quantisation steps before
-// truncation turns the bands into a stipple the eye reads as smooth.
-const uint8_t kBayer[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
-inline uint16_t rgb_dither(int x, int y, float rf, float gf, float bf) {
-  const float t = (kBayer[((y & 3) << 2) | (x & 3)] - 7.5f) / 15.0f;
-  const int r = static_cast<int>(clampf(rf + t * 12.0f, 0.f, 255.f));
-  const int g = static_cast<int>(clampf(gf + t * 6.0f, 0.f, 255.f));
-  const int b = static_cast<int>(clampf(bf + t * 12.0f, 0.f, 255.f));
-  return rgb(r, g, b);
-}
-
-inline uint16_t blend565(uint16_t bg, uint16_t fg, float a) {
-  const int br = (bg >> 11) & 0x1F, bgg = (bg >> 5) & 0x3F, bb = bg & 0x1F;
-  const int fr = (fg >> 11) & 0x1F, fgg = (fg >> 5) & 0x3F, fbb = fg & 0x1F;
-  const int r = br + static_cast<int>((fr - br) * a + 0.5f);
-  const int g = bgg + static_cast<int>((fgg - bgg) * a + 0.5f);
-  const int b = bb + static_cast<int>((fbb - bb) * a + 0.5f);
-  return static_cast<uint16_t>((r << 11) | (g << 5) | b);
-}
 inline uint16_t* row_ptr(int y) { return &fb[y * W]; }
-
-inline void blend_at(int x, int y, uint16_t c, float a) {
-  if (x < 0 || x >= W || y < 0 || y >= H || a <= 0.f) return;
-  uint16_t& p = row_ptr(y)[x];
-  p = to_store(blend565(from_store(p), c, a > 1.f ? 1.f : a));
-}
-// Same clip for opaque writes. Every path into the framebuffer goes through
-// one of these two, so a draw routine may use screen coordinates freely and
-// anything off-screen simply produces nothing.
-inline void put_at(int x, int y, uint16_t stored) {
-  if (x < 0 || x >= W || y < 0 || y >= H) return;
-  row_ptr(y)[x] = stored;
-}
 
 // Paint one whole screen and push it.
 template <typename F>
@@ -128,102 +96,22 @@ void render_frame(F&& paint) {
   spr.pushSprite(0, 0);
 }
 
-// ===== the eye =====
-void draw_eye(int cxi, int side, const Emotion& em, int open_pct, int gx, int gy) {
-  const EyeStyle& e = em.eye;
-  const float eyeW = e.width * S;
-  const float full = e.height * S * (e.openness / 100.f);  // fully-open height
-  float open = full * (open_pct / 100.f);
-  if (open < 6.f) open = 6.f;
-  // A blink closes DOWNWARD — the lower lid stays put and the upper lid comes
-  // down to meet it. Shrinking about the centre reads as a squash, not a blink.
-  const float cx = cxi + gx;
-  const float cy = (CY + gy + full / 2) - open / 2;
-  const float hw = eyeW / 2, hh = open / 2;
-  float r = eyeW * 0.42f;
-  if (r > hh) r = hh;
-  const float browAmt = e.brow != 0 ? open * kBrowDepth : 0.f;
-  const float top = cy - hh;
-  // The squint must shrink with the eye. As an absolute offset it sat above
-  // the shrunken eye mid-blink and removed all of it — happy did not blink,
-  // it vanished and reappeared.
-  // full can be zero only if a pack asked for a zero-height or zero-openness
-  // eye; the parser floors both at 1, and this is the second lock. Dividing
-  // here gave lift_px = inf, which pushed every pixel of BOTH eyes out of
-  // range and left the panel completely black.
-  const float lift_px = full > 0.f ? e.lift * S * (open / full) : 0.f;
-
-  const int gm = 10;  // glow margin
-  const int x0 = static_cast<int>(cx - hw) - gm, x1 = static_cast<int>(cx + hw) + gm;
-  // Clip the SCAN, not just the writes: letting the loop run off-screen and
-  // discarding the pixels in put_at/blend_at still pays for the per-pixel SDF.
-  int y0 = static_cast<int>(top) - gm, y1 = static_cast<int>(cy + hh) + gm;
-  if (y0 < 0) y0 = 0;
-  if (y1 > H - 1) y1 = H - 1;
-  const float span = open < 1.f ? 1.f : open;
-  const uint16_t glow_col = rgb(em.r / 4, em.g / 4, em.b / 4);
-  const float ihw = hw - r, ihh = hh - r;
-
-  for (int y = y0; y <= y1; y++) {
-    const float qy = fabsf(y + 0.5f - cy) - ihh;
-    const float ay = qy > 0.f ? qy : 0.f;
-    const float ay2 = ay * ay;
-    for (int x = x0; x <= x1; x++) {
-      // sqrt is only needed at the four rounded corners, where qx and qy are
-      // both positive; everywhere else it was computing sqrtf(0).
-      const float qx = fabsf(x + 0.5f - cx) - ihw;
-      float outside;
-      if (qx > 0.f) outside = (ay > 0.f) ? sqrtf(qx * qx + ay2) : qx;
-      else outside = ay;
-      const float d = outside + fminf(fmaxf(qx, qy), 0.f) - r;
-      if (d > 7.f) continue;
-
-      // The lid cut applies to the GLOW as well as the eye body — a lid that
-      // covers the eye covers its halo. Cutting only the body left happy with
-      // a dark block where the squint should have shown black.
-      float cut = 1.f;
-      if (browAmt > 0.f) {
-        const float t = clampf((x + 0.5f - (cx - hw)) / eyeW, 0.f, 1.f);
-        const bool deep_right = (e.brow > 0) == (side == 0);
-        const float frac = deep_right ? t : 1.f - t;
-        cut *= clampf((y + 0.5f) - (top + browAmt * frac) + 0.5f, 0.f, 1.f);
-      }
-      if (e.lift > 0)
-        cut *= clampf((cy + hh - lift_px) - (y + 0.5f) + 0.5f, 0.f, 1.f);
-      if (cut <= 0.f) continue;
-
-      const float ecov = clampf(0.5f - d, 0.f, 1.f) * cut;
-      const float gcov = clampf((7.f - d) / 7.f, 0.f, 1.f) * 0.5f * cut;
-
-      uint16_t col = 0;
-      if (ecov > 0.f) {
-        const float t = clampf(((y + 0.5f) - top) / span, 0.f, 1.f);
-        const float k = 1.0f - 0.55f * t;  // never above 1.0: it would clip
-        col = rgb_dither(x, y, em.r * k, em.g * k, em.b * k);
-      }
-      if (ecov >= 0.999f) {
-        put_at(x, y, to_store(col));
-      } else {
-        if (gcov > 0.f) blend_at(x, y, glow_col, gcov);
-        if (ecov > 0.f) blend_at(x, y, col, ecov);
-      }
-    }
-  }
-}
-
-void build_cache(int emo) {
-  if (!cached || cached_emotion == emo) return;
+// ===== the eyes =====
+void build_cache() {
+  if (!cached || s_cached_face == s_face) return;
   const int64_t t0 = esp_timer_get_time();
   for (int i = 0; i < kLevelCount; i++) {
     spr.fillScreen(TFT_BLACK);
-    draw_eye(CX - GAP, 0, emotions()[emo], kLevels[i], 0, 0);
-    draw_eye(CX + GAP, 1, emotions()[emo], kLevels[i], 0, 0);
+    paint_still(fb, *s_face, kLevels[i], 0, 0);
     memcpy(cache[i].getBuffer(), spr.getBuffer(), static_cast<size_t>(W) * H * 2);
   }
-  cached_emotion = emo;
-  ESP_LOGD(TAG, "cache rebuilt for %s in %.0f ms", emotions()[emo].name.c_str(),
+  s_cached_face = s_face;
+  ESP_LOGD(TAG, "cache rebuilt for %s in %.0f ms", s_face->name.c_str(),
            (esp_timer_get_time() - t0) / 1000.0);
 }
+
+// Where a moving rainbow is: once around in 14 s.
+float rainbow_turn() { return (esp_timer_get_time() / 1000 % 14400) / 14400.f; }
 
 // How long a full eye frame costs, averaged over a window. Cheap enough to
 // leave in (two timer reads per frame) and it is what catches a regression:
@@ -253,22 +141,22 @@ void draw_eyes_inner(int open_pct, int gx, int gy) {
     // final position rather than inside the cache, so an eye wide enough to
     // reach the edge stays whole under a gaze offset instead of losing the
     // column the cache had already cut.
-    const Emotion& em = emotions()[s_emotion];
     render_frame([&] {
-      draw_eye(CX - GAP, 0, em, open_pct, gx, gy);
-      draw_eye(CX + GAP, 1, em, open_pct, gx, gy);
+      paint_still(fb, *s_face, open_pct, gx, gy);
+      paint_live(fb, *s_face, open_pct, gx, gy, rainbow_turn());
     });
     return;
   }
   // build_cache uses spr as scratch, so it must run BEFORE the clear —
   // otherwise its last level survives under the transparent blit and shows
   // as a stray bar below the eyes.
-  build_cache(s_emotion);
+  build_cache();
   int li = 0;
   for (int i = 1; i < kLevelCount; i++)
     if (abs(kLevels[i] - open_pct) < abs(kLevels[li] - open_pct)) li = i;
   render_frame([&] {
     cache[li].pushSprite(&spr, gx, gy, TFT_BLACK);  // black = transparent
+    paint_live(fb, *s_face, kLevels[li], gx, gy, rainbow_turn());
   });
 }
 
@@ -290,7 +178,7 @@ void draw_text(const char* text) {
   // Wrapping is measured before any drawing — it only needs the font metrics,
   // not the pixels.
   spr.setFont(&FontLatin);
-  const Emotion& em = emotions()[s_emotion];
+  const Emotion& em = *s_face;
   spr.setTextColor(spr.color565(em.r, em.g, em.b));
   spr.setTextDatum(middle_center);
 
@@ -378,7 +266,7 @@ void draw_logo(int ox, int oy) {
   for (int y = y0; y <= y1; y++)
     for (int x = 0; x < kLogoW; x++) {
       const uint8_t a = kLogoA[y * kLogoW + x];
-      if (a) blend_at(ox + x, oy + y, kLogoRGB[y * kLogoW + x], a / 255.f);
+      if (a) blend_at(fb, ox + x, oy + y, kLogoRGB[y * kLogoW + x], a / 255.f);
     }
 }
 
@@ -465,7 +353,7 @@ void glitch_frame(float amt, int roll, uint32_t seed) {
   for (int i = 0; i < flecks; i++) {
     const uint32_t r = grnd();
     const uint8_t v = (r >> 20) & 0x1F;
-    put_at(r % W, (r >> 9) % H,
+    put_at(fb, r % W, (r >> 9) % H,
            to_store(v > 20 ? 0xFFFF : rgb(v * 6, v * 6, v * 6)));
   }
 }
@@ -508,8 +396,7 @@ void splash_boot() {
     const uint32_t seed = esp_random() | 1u;
     render_frame([&] {
       if (t < 0.5f) draw_logo((W - kLogoW) / 2, (H - kLogoH) / 2 - 12);
-      else draw_eye(CX - GAP, 0, emotions()[s_emotion], 100, 0, 0),
-           draw_eye(CX + GAP, 1, emotions()[s_emotion], 100, 0, 0);
+      else paint_still(fb, *s_face, 100, 0, 0), paint_live(fb, *s_face, 100, 0, 0, 0.f);
       glitch_frame(0.85f, static_cast<int>(t * H), seed);
     });
   }
@@ -533,6 +420,7 @@ volatile int s_look_tx = 0, s_look_ty = 0;
 volatile int64_t s_look_until = 0;
 
 void face_task(void*) {
+  follow_face();
   splash_boot();
   s_dirty = true;
 
@@ -542,6 +430,7 @@ void face_task(void*) {
   int64_t next_blink = 2000, next_saccade = 1500;
   for (;;) {
     const int64_t now = esp_log_timestamp();
+    follow_face();
 
     // Before speech: somebody is waiting to type it, and a pack that talks all
     // the time would hide it. After the portal, where there is nothing to unlock.
@@ -603,25 +492,25 @@ void face_task(void*) {
     if (looking) {
       const int nx = gaze_x + (s_look_tx - gaze_x) / 2;
       const int ny = gaze_y + (s_look_ty - gaze_y) / 2;
-      if (nx != gaze_x || ny != gaze_y || s_dirty) {
+      if (nx != gaze_x || ny != gaze_y || s_dirty || moves(*s_face)) {
         gaze_x = nx; gaze_y = ny; s_dirty = false;
         draw_eyes(100, gaze_x, gaze_y);
       }
       if (now >= next_blink) {
         for (int li : {1, 2, 1}) draw_eyes(kLevels[li], gaze_x, gaze_y);
         draw_eyes(100, gaze_x, gaze_y);
-        const int period = emotions()[s_emotion].blink_period_ms;
+        const int period = s_face->blink_period_ms;
         next_blink = now + period / 2 + esp_random() % period;
       }
       vTaskDelay(pdMS_TO_TICKS(30));
       continue;
     }
 
-    if (s_dirty) { s_dirty = false; draw_eyes(100, gaze_x, gaze_y); }
+    if (s_dirty || moves(*s_face)) { s_dirty = false; draw_eyes(100, gaze_x, gaze_y); }
     if (now >= next_blink) {
       for (int li : {1, 2, 1}) draw_eyes(kLevels[li], gaze_x, gaze_y);
       draw_eyes(100, gaze_x, gaze_y);
-      const int period = emotions()[s_emotion].blink_period_ms;
+      const int period = s_face->blink_period_ms;
       next_blink = now + period / 2 + esp_random() % period;
     }
     if (now >= next_saccade) {
@@ -637,14 +526,6 @@ void face_task(void*) {
 }  // namespace
 
 void face_start() {
-  // From here the render task indexes the expression table every frame and
-  // holds references to its entries across a whole draw, so the table stops
-  // accepting swaps. A pack_load() after this point is refused and logged
-  // rather than freeing the vector out from under the renderer. It lives here
-  // and not in main() so that the invariant belongs to whoever starts the
-  // task, not to whoever remembers the ordering.
-  freeze_emotions();
-
   lcd.claim_bus();  // before init(); see the comment on the method
   lcd.init();
   // Dark until there is something to show. This has to come AFTER init():
@@ -689,9 +570,12 @@ void face_start() {
   }
 
   bus().subscribe("face.emotion", [](const Event& ev) {
-    const int i = emotion_index(ev.payload.c_str());
-    if (i >= 0) { s_emotion = i; s_dirty = true; }
-    else ESP_LOGW(TAG, "unknown emotion '%s'", ev.payload.c_str());
+    if (emotion_index(ev.payload.c_str()) < 0) {
+      ESP_LOGW(TAG, "unknown emotion '%s'", ev.payload.c_str());
+      return;
+    }
+    std::lock_guard<std::mutex> lock(s_wanted_mu);
+    s_wanted = ev.payload;
   });
   bus().subscribe("face.say", [](const Event& ev) {
     std::lock_guard<std::mutex> lock(s_say_mu);

@@ -355,16 +355,6 @@ static int test_pack_load(const std::string& zero) {
   const LineStats s = lines_stats();
   std::printf("packs/zero: %zu sentences, %zu chains, %zu bytes\n", s.lines, s.chains, s.bytes);
 
-  // Too late for the face is too late for the sentences.
-  freeze_emotions();
-  freeze_moods();
-  put("faces/expressions.json", R"({"neutral":{}})");
-  put("lines/neutral.txt", "Tarde.\n");
-  CHECK(!pack_load(dir.c_str()));
-  CHECK(lines_has("angry") && say("neutral") != "Tarde.");
-  fs::remove(dir + "/faces/expressions.json");
-  fs::remove(dir + "/pack.json");
-  CHECK(!pack_load(dir.c_str()) && say("neutral") != "Tarde.");
   fs::remove_all(dir);
   return 0;
 }

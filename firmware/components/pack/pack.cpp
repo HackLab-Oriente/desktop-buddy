@@ -1,6 +1,7 @@
 #include "pack.h"
 
 #include <cstdio>
+#include <algorithm>
 #include <mutex>
 #include <string>
 #include <sys/stat.h>
@@ -174,8 +175,22 @@ bool load_lines(const std::string& base, const std::string& manifest,
 
 std::vector<std::string> face_names() {
   std::vector<std::string> names;
-  for (int i = 0; i < emotion_count(); i++) names.push_back(emotions()[i].name);
+  for (const Emotion& e : *emotions()) names.push_back(e.name);
   return names;
+}
+
+// While the web UI tries a face that is not saved, the saved tables. The bus
+// task's, like everything about a try.
+Emotions s_kept_faces;
+Moods s_kept_moods;
+std::string s_trying;      // the expression, until its own event goes by
+
+void stop_trying() {
+  if (s_kept_faces) set_emotions(s_kept_faces);
+  if (s_kept_moods) set_moods(s_kept_moods);
+  s_kept_faces.reset();
+  s_kept_moods.reset();
+  s_trying.clear();
 }
 
 bool save_file(const std::string& path, const std::string& text) {
@@ -286,6 +301,13 @@ void pack_start(const std::string& active, bool (*save_active)(const std::string
   else ESP_LOGW(TAG, "no pack \"%.48s\" — using zero", active.c_str());
   move_old_layout();
 
+  // A face that is being tried lasts until the next one.
+  static const HandlerId once = bus().subscribe("face.emotion", [](const Event& ev) {
+    if (s_trying.empty() || ev.payload != s_trying) stop_trying();
+    else s_trying.clear();
+  });
+  (void)once;
+
   if (pack_load(pack_root().c_str()) || pack_active() == kFactoryPack) return;
   ESP_LOGW(TAG, "%s does not load — using zero", pack_active().c_str());
   use_pack(kFactoryPack);
@@ -301,6 +323,23 @@ PackChange pack_change(const char* sent, size_t size) {
   packparse::PackEdit edit;
   if (const char* wrong = packparse::parse_edit(body, &edit)) return {Status::kWrong, wrong};
 
+  stop_trying();
+  const std::string& name = edit.expression;
+  const std::string bank_name = packparse::bank_file(name);
+  const std::string mood = packparse::own_mood(name);
+  const Emotions faces = emotions();
+  const bool known = emotion_index(faces, name.c_str()) >= 0;
+  if (!name.empty() && !known) {
+    if (!edit.face) return {Status::kWrong, "expression"};
+    if (!packparse::name_ok(name) || !packparse::utf8_ok(name) || bank_name.empty())
+      return {Status::kWrong, "expression.name"};
+    if (faces->size() >= packparse::kMaxEntries) return {Status::kWrong, "expression.many"};
+    for (const Emotion& e : *faces)   // "huraño" and "hurano" would share their sentences
+      if (packparse::bank_file(e.name) == bank_name) return {Status::kWrong, "expression.name"};
+  }
+  if (edit.lines && bank_name.empty()) return {Status::kWrong, "expression"};
+  if (edit.lights && mood.size() > packparse::kMaxName) return {Status::kWrong, "expression.name"};
+
   // Everything is worked out before anything is written.
   const std::string from = pack_root();
   std::string manifest, map;
@@ -308,62 +347,116 @@ PackChange pack_change(const char* sent, size_t size) {
   const std::string map_path = expressions_path(manifest);
   read_file(from + "/" + map_path, map);
 
+  const bool to_manifest = edit.system_prompt || edit.lights || edit.remove;
+  const auto edited = [&](const std::string& json) {
+    if (edit.system_prompt) return packparse::with_system_prompt(json, *edit.system_prompt);
+    return packparse::with_mood(json, mood, edit.lights ? &*edit.lights : nullptr);
+  };
+  std::string prompt;
+  if (to_manifest) {
+    manifest = edited(manifest);
+    if (edit.lights && manifest.empty()) return {Status::kWrong, "lights"};
+  }
   if (edit.system_prompt) {
-    manifest = packparse::with_system_prompt(manifest, *edit.system_prompt);
     const char* problem = nullptr;
-    const std::string prompt = packparse::parse_system_prompt(manifest, &problem);
+    prompt = packparse::parse_system_prompt(manifest, &problem);
     if (prompt.empty()) return {Status::kWrong, "system_prompt"};
-    if (!pack_make_own()) return {Status::kFailed};
-    // Again and not `manifest`: the copy has a name of its own. Empty is out of
-    // memory, and saving that would leave no pack.
-    std::string own;
-    if (!read_file(pack_root() + "/pack.json", own)) return {Status::kFailed};
-    own = packparse::with_system_prompt(own, prompt);
-    if (own.empty() || !save_file(pack_root() + "/pack.json", own)) return {Status::kFailed};
-    std::lock_guard<std::mutex> lock(s_mu);
-    s_system_prompt = prompt;
-  } else {
-    if (emotion_index(edit.expression.c_str()) < 0) return {Status::kWrong, "expression"};
-    std::string bank;
-    if (edit.lines) {
-      const std::string file = packparse::bank_file(edit.expression);
-      if (file.empty()) return {Status::kWrong, "expression"};
-      bank = "lines/" + file;
+  }
+
+  const bool to_map = edit.face || edit.lights || edit.use_markov || edit.remove;
+  if (to_map) {
+    if (edit.face || edit.lights) {
+      Emotion face = edit.face ? *edit.face : (*faces)[emotion_index(faces, name.c_str())];
+      if (edit.lights) face.mood = mood;
+      map = packparse::with_face(map, name, face);
     }
-    if (edit.use_markov) {
-      map = packparse::with_use_markov(map, edit.expression, *edit.use_markov);
-      if (map.empty()) return {Status::kWrong, "expression"};
-    }
-    packparse::PackLines p = read_all_lines(from, manifest, map, face_names(), bank,
-                                            edit.lines ? *edit.lines : "");
+    if (edit.use_markov) map = packparse::with_use_markov(map, name, *edit.use_markov);
+    if (edit.remove) map = packparse::without_member(map, name);
+    if (map.empty()) return {Status::kWrong, "expression"};   // it has no expressions of its own
+  }
+  std::vector<Emotion> new_faces;
+  std::vector<Mood> new_moods;
+  if (to_map && (!packparse::parse_expressions(map.c_str(), new_faces) || !has_neutral(new_faces)))
+    return {Status::kFailed};
+  if (edit.lights || edit.remove) packparse::parse_moods(manifest.c_str(), new_moods);
+  if (edit.lights && std::none_of(new_moods.begin(), new_moods.end(),
+                                  [&](const Mood& m) { return m.name == mood; }))
+    return {Status::kWrong, "lights"};   // there are too many
+
+  packparse::PackLines p;
+  if (!name.empty()) {
+    std::vector<std::string> names;
+    if (to_map) for (const Emotion& e : new_faces) names.push_back(e.name);
+    else names = face_names();
+    p = read_all_lines(from, manifest, map, names, edit.lines ? "lines/" + bank_name : "",
+                       edit.lines ? *edit.lines : "");
     // It leaves out whatever does not fit, and that may be another one.
     if (edit.lines && !edit.lines->empty() && p.left_out) return {Status::kWrong, "lines.total"};
-    if (!pack_make_own()) return {Status::kFailed};
-    // Both written before either is put in place, or a full flash would answer
-    // "not saved" and keep half of it for the next boot.
-    const std::string bank_path = pack_root() + "/" + bank, to_map = pack_root() + "/" + map_path;
-    const bool new_bank = edit.lines && !edit.lines->empty();
-    mkdir((pack_root() + "/lines").c_str(), 0755);
-    if (new_bank && !packstore::stage(bank_path, edit.lines->data(), edit.lines->size()))
-      return {Status::kFailed};
-    if (edit.use_markov && !packstore::stage(to_map, map.data(), map.size())) {
-      if (new_bank) packstore::unstage(bank_path);
-      return {Status::kFailed};
-    }
-    bool ok = !edit.use_markov || packstore::commit(to_map);
-    if (new_bank) ok = packstore::commit(bank_path) && ok;
-    else if (edit.lines) ok = packstore::remove_tree(bank_path) && ok;
-    if (!ok) return {Status::kFailed};
-    set_lines(std::move(p.banks), p.pools, p.opts, esp_random());
   }
+
+  if (!pack_make_own()) return {Status::kFailed};
+  const std::string to = pack_root();
+  // Again and not `manifest`: the copy has a name of its own. Empty is out of
+  // memory, and saving that would leave no pack.
+  if (to_manifest && (!read_file(to + "/pack.json", manifest) || (manifest = edited(manifest)).empty()))
+    return {Status::kFailed};
+  mkdir((to + "/lines").c_str(), 0755);
+
+  // All written before any is put in place, or a full flash would answer "not
+  // saved" and keep half of it for the next boot. The manifest first: a mood that
+  // no expression asks for yet does nothing.
+  std::vector<std::pair<std::string, const std::string*>> files;
+  if (to_manifest) files.push_back({to + "/pack.json", &manifest});
+  if (edit.lines && !edit.lines->empty()) files.push_back({to + "/lines/" + bank_name, &*edit.lines});
+  if (to_map) files.push_back({to + "/" + map_path, &map});
+  for (size_t i = 0; i < files.size(); i++) {
+    if (packstore::stage(files[i].first, files[i].second->data(), files[i].second->size())) continue;
+    while (i > 0) packstore::unstage(files[--i].first);
+    return {Status::kFailed};
+  }
+  bool ok = true;
+  for (const auto& f : files) ok = packstore::commit(f.first) && ok;
+  if ((edit.lines && edit.lines->empty()) || (edit.remove && !bank_name.empty()))
+    ok = packstore::remove_tree(to + "/lines/" + bank_name) && ok;
+  if (!ok) return {Status::kFailed};
+
+  if (edit.system_prompt) {
+    std::lock_guard<std::mutex> lock(s_mu);
+    s_system_prompt = prompt;
+  }
+  if (!new_moods.empty()) set_moods(std::move(new_moods));
+  if (to_map) set_emotions(std::move(new_faces));
+  if (!name.empty()) set_lines(std::move(p.banks), p.pools, p.opts, esp_random());
   return {Status::kSaved};
 }
 
 const char* pack_try(const std::string& body) {
-  std::string expression, text;
-  if (const char* wrong = packparse::parse_try(body, &expression, &text)) return wrong;
-  if (emotion_index(expression.c_str()) < 0) return "expression";
-  bus().publish("face.emotion", expression);
+  packparse::PackEdit edit;
+  std::string text;
+  if (const char* wrong = packparse::parse_try(body, &edit, &text)) return wrong;
+  stop_trying();
+  const Emotions saved = emotions();
+  const int at = emotion_index(saved, edit.expression.c_str());
+  if (at < 0 && !(edit.face && packparse::name_ok(edit.expression) && packparse::utf8_ok(edit.expression)))
+    return "expression";
+  if (edit.face || edit.lights) {
+    std::vector<Emotion> faces = *saved;
+    Emotion face = edit.face ? *edit.face : faces[at];
+    face.name = edit.expression;
+    if (edit.lights) {
+      std::vector<Mood> all = *moods();
+      edit.lights->name = face.mood = packparse::own_mood(edit.expression);
+      all.insert(all.begin(), std::move(*edit.lights));   // before the saved one
+      s_kept_moods = moods();
+      set_moods(std::move(all));
+    }
+    if (at < 0) faces.push_back(std::move(face));
+    else faces[at] = std::move(face);
+    s_kept_faces = saved;
+    set_emotions(std::move(faces));
+    s_trying = edit.expression;
+  }
+  bus().publish("face.emotion", edit.expression);
   if (!text.empty()) bus().publish("speech.say", text);
   return nullptr;
 }
@@ -375,6 +468,7 @@ size_t pack_change_limit() {
 }
 
 std::string pack_export(const std::string& wanted) {
+  stop_trying();
   SpareInternalRam spare;
   const std::string id = wanted.empty() ? pack_active() : wanted;
   if (!is_pack(id)) return "";
@@ -399,12 +493,6 @@ std::string pack_export(const std::string& wanted) {
 }
 
 bool pack_load(const char* root) {
-  // The tables refuse a late swap by themselves; the sentences do not, and by now
-  // the bus task may be reading them.
-  if (emotions_frozen()) {
-    ESP_LOGW(TAG, "pack_load() ran too late — nothing changed");
-    return false;
-  }
   const std::string base = root;
 
   // Parse BOTH files before applying EITHER. Applying as it went let a pack
@@ -464,7 +552,7 @@ bool pack_load(const char* root) {
   if (have_emos)
     for (const Emotion& e : emos_new) names.push_back(e.name);
   else
-    for (int i = 0; i < emotion_count(); i++) names.push_back(emotions()[i].name);
+    names = face_names();
 
   if (!have_moods && !have_emos) {
     const bool have_prompt = load_system_prompt(json);
@@ -480,17 +568,14 @@ bool pack_load(const char* root) {
 
   bool any = false;
   if (have_moods && set_moods(std::move(moods_new))) {
-    ESP_LOGI(TAG, "%d moods from pack.json", mood_count());
+    ESP_LOGI(TAG, "%d moods from pack.json", static_cast<int>(moods()->size()));
     any = true;
   }
   if (have_emos && set_emotions(std::move(emos_new))) {
-    ESP_LOGI(TAG, "%d expressions from %s", emotion_count(), emo_rel.c_str());
+    ESP_LOGI(TAG, "%d expressions from %s", static_cast<int>(emotions()->size()), emo_rel.c_str());
     any = true;
   }
-  if (!any) {
-    ESP_LOGW(TAG, "tables are frozen — pack_load() ran too late");
-    return false;
-  }
+  if (!any) return false;
   // Last, so that a refused face never ends up with another pack's words.
   load_system_prompt(json);
   load_lines(base, json, map_json, names);

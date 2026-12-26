@@ -13,9 +13,7 @@ namespace buddy {
 //                         curious, sleepy, surprised, angry, sad, suspicious)
 //           face.say     (short text shown on screen)
 // Asks:     access_pin(), the web UI's PIN, which covers the face while it lasts
-//
-// Freezes the expression table on the way up: from here the render task reads
-// it every frame, so pack_load() has to have run already.
+// Follows the expression table: when it changes, so does the face.
 void face_start();
 
 // Mood indicator — the backend (single PWM LED or WS2812 ring) is chosen in
@@ -24,8 +22,6 @@ void face_start();
 //                         built-ins are calm|excited|thinking|off)
 //           face.emotion (ring colour, and the expression's default mood;
 //                         a led.mood published afterwards still wins)
-//
-// Freezes the mood table on the way up, for the same reason as face_start().
 void led_start();
 
 }  // namespace buddy

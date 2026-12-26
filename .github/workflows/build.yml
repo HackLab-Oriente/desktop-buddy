@@ -146,6 +146,19 @@ jobs:
             -lcjson -o test_pack
           ./test_pack
 
+      - name: Face on the panel (with sanitizers)
+        # Every number of a face comes from a pack or from the web UI and ends up
+        # as a position in a buffer.
+        working-directory: firmware/host_test
+        run: |
+          c++ -std=c++17 -Wall -Wextra -O1 \
+            -fsanitize=address,undefined -fno-sanitize-recover=all \
+            -I../components/pack -I../components/expressions -I../components/expressions/include \
+            -I/usr/include/cjson \
+            test_face.cpp ../components/expressions/face_model.cpp \
+            ../components/expressions/mood_model.cpp -lcjson -o test_face
+          ./test_face
+
       - name: Sentences (with sanitizers)
         # Banks and Markov settings come from the pack too. It also loads the
         # real packs/zero, so an expression without its bank fails here and not

@@ -40,12 +40,14 @@ struct PackChange {
   const char* field = "";   // what is wrong, only with kWrong
 };
 // One change from the web UI, see pack_edit.h. Saved and in use when it returns:
-// the character from the next question and the sentences from the next one said.
-// On the bus task only, because that is where sentences are said.
+// the character from the next question, the sentences from the next one said and
+// the face and the lights right away. On the bus task only, because that is where
+// sentences are said.
 PackChange pack_change(const char* body, size_t size);
 
 // {"expression", "text"}: that face with that sentence on the screen, and nothing
-// saved. Null, or the name of what is wrong. On the bus task only.
+// saved. With "face" or "lights" it can be one that is not saved, until the buddy
+// changes face. Null, or the name of what is wrong. On the bus task only.
 const char* pack_try(const std::string& body);
 
 // The longest body of a change that this board has the memory to take.
@@ -56,7 +58,8 @@ size_t pack_change_limit();
 // in it.
 std::string pack_export(const std::string& id = "");
 
-// Reads the tables, the character and the sentences of the pack in `root`.
+// Reads the tables, the character and the sentences of the pack in `root`. Before
+// the bus task runs, or on it.
 // Returns true if any of them took effect. Here for the host tests: the firmware
 // calls pack_start(), which knows what to do when it returns false.
 bool pack_load(const char* root);

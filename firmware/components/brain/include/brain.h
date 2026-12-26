@@ -49,7 +49,9 @@ struct BrainConfig {
   // Who the buddy is; the pack says. Asked on every question too, because the
   // owner can change it from the web UI. Called from the brain's task.
   std::string (*character)();
-  std::vector<std::string> faces;  // the emotions a reply may name
+  // The emotions a reply may name. Also asked on every question, from the
+  // brain's task: the owner can add one.
+  std::vector<std::string> (*faces)();
   // Asked on every question, so a network that arrives after boot is a brain
   // that arrives after boot. Null means "assume there is one".
   bool (*online)() = nullptr;

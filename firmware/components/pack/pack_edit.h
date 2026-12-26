@@ -4,11 +4,19 @@
 //
 //   {"system_prompt": "..."}
 //   {"expression": "happy", "lines": "One.\nTwo.", "use_markov": true}
+//   {"expression": "happy", "face": {...}, "lights": {...}}
+//   {"expression": "happy", "remove": true}
+//
+// `face` is an expression as in the expressions file, whole: what it leaves out
+// goes back to its default. With a name that is not there it is a new one.
+// `lights` is a mood as in pack.json, for this expression alone. All those that
+// are about an expression can go in the same change, except `remove`.
 //
 // What the files say besides that is kept, also what this firmware does not
 // know: a pack may be for a newer one.
 #include "pack_lines.h"
 
+#include <cstdio>
 #include <optional>
 #include <string>
 
@@ -16,13 +24,21 @@ namespace buddy {
 namespace packparse {
 
 constexpr size_t kMaxBankBytes = 64 * 1024;
+// The root, the face, and its eye or the colours of its lights.
+constexpr int kEditDepth = 3;
 
 struct PackEdit {
   std::optional<std::string> system_prompt;
   std::string expression;
   std::optional<std::string> lines;   // normalized; empty is no sentences
   std::optional<bool> use_markov;
+  std::optional<Emotion> face;        // its values already within their ranges
+  std::optional<Mood> lights;
+  bool remove = false;
 };
+
+// The mood of an expression's own lights. Its own, because the others are shared.
+inline std::string own_mood(const std::string& expression) { return "face:" + expression; }
 
 // The text of a bank, or why not.
 inline const char* bank_error(const std::string& text) {
@@ -38,7 +54,7 @@ inline const char* bank_error(const std::string& text) {
 inline const char* parse_edit(const std::string& body, PackEdit* out) {
   // cJSON hands out C strings, so a NUL would cut a text short without a word.
   if (body.find('\0') != std::string::npos || body.find("\\u0000") != std::string::npos ||
-      !depth_ok(body.c_str(), 2))
+      !depth_ok(body.c_str(), kEditDepth))
     return "json";
   cJSON* root = cJSON_ParseWithOpts(body.c_str(), nullptr, true);
   const char* wrong = cJSON_IsObject(root) ? nullptr : "json";
@@ -48,13 +64,19 @@ inline const char* parse_edit(const std::string& body, PackEdit* out) {
     else if (key == "expression" && cJSON_IsString(it)) out->expression = it->valuestring;
     else if (key == "lines" && cJSON_IsString(it)) out->lines = it->valuestring;
     else if (key == "use_markov" && cJSON_IsBool(it)) out->use_markov = cJSON_IsTrue(it) != 0;
+    else if (key == "face" && cJSON_IsObject(it)) parse_face(it, out->face.emplace());
+    else if (key == "lights" && cJSON_IsObject(it)) parse_mood(it, out->lights.emplace());
+    else if (key == "remove" && cJSON_IsTrue(it)) out->remove = true;
     else wrong = "json";
   }
   cJSON_Delete(root);
   if (wrong) return wrong;
-  const bool about_face = out->lines || out->use_markov;
+  const bool changes = out->lines || out->use_markov || out->face || out->lights;
+  if (changes && out->remove) return "json";
+  const bool about_face = changes || out->remove;
   if (about_face == out->expression.empty()) return "expression";
   if (about_face == out->system_prompt.has_value()) return "json";   // one thing at a time
+  if (out->remove && out->expression == "neutral") return "expression";   // it has to be there
   if (out->lines) {
     if ((wrong = bank_error(*out->lines))) return wrong;
     normalize_bank(*out->lines);
@@ -64,18 +86,22 @@ inline const char* parse_edit(const std::string& body, PackEdit* out) {
   return nullptr;
 }
 
-// {"expression": "happy", "text": "Hi."}: the same answer as parse_edit().
-inline const char* parse_try(const std::string& body, std::string* expression,
-                             std::string* text) {
+// {"expression": "happy", "text": "Hi."}, and `face` and `lights` if they are not
+// the ones saved: the same answer as parse_edit().
+inline const char* parse_try(const std::string& body, PackEdit* out, std::string* text) {
   if (body.find('\0') != std::string::npos || body.find("\\u0000") != std::string::npos ||
-      !depth_ok(body.c_str(), 2))
+      !depth_ok(body.c_str(), kEditDepth))
     return "json";
   cJSON* root = cJSON_ParseWithOpts(body.c_str(), nullptr, true);
   const cJSON* e = cJSON_GetObjectItemCaseSensitive(root, "expression");
   const cJSON* t = cJSON_GetObjectItemCaseSensitive(root, "text");
   const char* wrong = !cJSON_IsObject(root) ? "json" : !cJSON_IsString(e) ? "expression" : nullptr;
   if (!wrong) {
-    *expression = e->valuestring;
+    out->expression = e->valuestring;
+    const cJSON* face = cJSON_GetObjectItemCaseSensitive(root, "face");
+    const cJSON* lights = cJSON_GetObjectItemCaseSensitive(root, "lights");
+    if (cJSON_IsObject(face)) parse_face(face, out->face.emplace());
+    if (cJSON_IsObject(lights)) parse_mood(lights, out->lights.emplace());
     if (cJSON_IsString(t)) *text = t->valuestring;
     bool plain = text->size() <= kMaxLineBytes && utf8_ok(*text);
     for (const char c : *text) plain &= static_cast<unsigned char>(c) >= 0x20;
@@ -121,6 +147,95 @@ inline std::string with_use_markov(const std::string& map, const std::string& ex
   return rewrite(map, [&](cJSON* root) {
     cJSON* e = cJSON_GetObjectItemCaseSensitive(root, expression.c_str());
     return cJSON_IsObject(e) && set_member(e, "use_markov", cJSON_CreateBool(on));
+  });
+}
+
+inline cJSON* color_json(uint8_t r, uint8_t g, uint8_t b) {
+  char text[8];
+  std::snprintf(text, sizeof text, "#%02x%02x%02x", r, g, b);
+  return cJSON_CreateString(text);
+}
+
+// A member that is written only when it is not the default.
+inline bool set_or_drop(cJSON* o, const char* key, bool wanted, cJSON* value) {
+  if (wanted) return set_member(o, key, value);
+  cJSON_Delete(value);
+  cJSON_DeleteItemFromObjectCaseSensitive(o, key);
+  return true;
+}
+
+inline bool write_face(cJSON* o, const Emotion& e) {
+  const Emotion base;
+  cJSON* eye = cJSON_GetObjectItemCaseSensitive(o, "eye");
+  if (!cJSON_IsObject(eye)) {
+    eye = cJSON_CreateObject();
+    if (!set_member(o, "eye", eye)) return false;
+  }
+  const auto number = [](cJSON* to, const char* key, int v, int usual) {
+    return set_or_drop(to, key, v != usual, cJSON_CreateNumber(v));
+  };
+  const auto word = [](cJSON* to, const char* key, const char* const* words, int v) {
+    return set_or_drop(to, key, v != 0, cJSON_CreateString(words[v]));
+  };
+  const EyeStyle &s = e.eye, &d = base.eye;
+  return set_member(eye, "width", cJSON_CreateNumber(s.width)) &&
+         set_member(eye, "height", cJSON_CreateNumber(s.height)) &&
+         set_member(eye, "openness", cJSON_CreateNumber(s.openness)) &&
+         number(eye, "lift", s.lift, d.lift) && number(eye, "brow", s.brow, d.brow) &&
+         word(eye, "shape", kShapes, static_cast<int>(s.shape)) &&
+         number(eye, "corner", s.corner, d.corner) && number(eye, "count", s.count, d.count) &&
+         number(eye, "gap", s.gap, d.gap) && number(eye, "y", s.y, d.y) &&
+         number(eye, "tilt", s.tilt, d.tilt) && number(eye, "second", s.second, d.second) &&
+         set_member(o, "blink_ms", cJSON_CreateNumber(e.blink_period_ms)) &&
+         set_member(o, "color", color_json(e.r, e.g, e.b)) &&
+         set_or_drop(o, "mood", !e.mood.empty(), cJSON_CreateString(e.mood.c_str())) &&
+         word(o, "fill", kFills, static_cast<int>(e.fill)) &&
+         set_or_drop(o, "color2", e.fill == Fill::Two, color_json(e.r2, e.g2, e.b2)) &&
+         set_or_drop(o, "flow", e.flow, cJSON_CreateTrue()) &&
+         word(o, "mouth", kMouths, static_cast<int>(e.mouth)) &&
+         set_or_drop(o, "cheeks", e.cheeks, cJSON_CreateTrue()) &&
+         word(o, "pupil", kPupils, static_cast<int>(e.pupil)) &&
+         number(o, "pupil_size", e.pupil_size, base.pupil_size);
+}
+
+inline std::string with_face(const std::string& map, const std::string& expression,
+                             const Emotion& face) {
+  return rewrite(map, [&](cJSON* root) {
+    cJSON* e = cJSON_GetObjectItemCaseSensitive(root, expression.c_str());
+    if (!cJSON_IsObject(e)) {
+      e = cJSON_CreateObject();
+      if (!set_member(root, expression.c_str(), e)) return false;
+    }
+    return write_face(e, face);
+  });
+}
+
+inline std::string without_member(const std::string& json, const std::string& key) {
+  return rewrite(json, [&](cJSON* root) {
+    cJSON_DeleteItemFromObjectCaseSensitive(root, key.c_str());
+    return true;
+  });
+}
+
+inline std::string with_mood(const std::string& manifest, const std::string& name, const Mood* m) {
+  return rewrite(manifest, [&](cJSON* root) {
+    cJSON* moods = cJSON_GetObjectItemCaseSensitive(root, "moods");
+    if (!m) {
+      cJSON_DeleteItemFromObjectCaseSensitive(moods, name.c_str());
+      return true;
+    }
+    if (!cJSON_IsObject(moods)) return false;   // the built-in ones, which are not in the file
+    cJSON* o = cJSON_CreateObject();
+    cJSON* colors = m->colors.empty() ? nullptr : cJSON_CreateArray();
+    for (const Rgb& c : m->colors) cJSON_AddItemToArray(colors, color_json(c.r, c.g, c.b));
+    return set_member(moods, name.c_str(), o) &&
+           set_member(o, "anim", cJSON_CreateString(kAnims[static_cast<int>(m->anim)])) &&
+           set_member(o, "period_ms", cJSON_CreateNumber(m->period_ms)) &&
+           // In thousandths, or 0.06 is written with all the digits of a float.
+           set_member(o, "floor", cJSON_CreateNumber(std::round(m->floor * 1000.0) / 1000.0)) &&
+           set_or_drop(o, "dir", m->dir < 0, cJSON_CreateString("ccw")) &&
+           set_or_drop(o, "spread", m->spread, cJSON_CreateTrue()) &&
+           (!colors || set_member(o, "colors", colors));
   });
 }
 

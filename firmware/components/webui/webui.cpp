@@ -615,8 +615,8 @@ esp_err_t post_try(httpd_req_t* req) {
   if (!may_change(req)) return ESP_OK;
   if (!content_type_ok(req))
     return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "send content-type: application/json");
-  if (req->content_len == 0 || req->content_len > 1024)
-    return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "body must be 1..1024 bytes");
+  if (req->content_len == 0 || req->content_len > 2048)
+    return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "body must be 1..2048 bytes");
   std::string body(req->content_len, '\0');
   if (!read_body(req, body.data())) return ESP_FAIL;
   const char* wrong = nullptr;
@@ -663,6 +663,8 @@ bool webui_start() {
   httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
   // Without this, idle sockets take every slot and never yield one.
   cfg.lru_purge_enable = true;
+  // The default 4096 left 924 bytes free on a board, after GET /reflex.
+  cfg.stack_size = 5120;
   // lwIP has ten sockets: three are httpd's own, the brain keeps one open and
   // the portal's DNS takes another. One more here and an accept() fails while
   // httpd still sees a free slot, so the LRU purge never runs.
