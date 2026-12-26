@@ -49,7 +49,7 @@ contraseña. En `wifi` van siempre `ssid` y `psk`; vacía significa red abierta.
 
 ### Leer y cambiar el pack
 
-La página `/creature` cambia el carácter y las frases. No pasan por `/config`
+La página `/personality` cambia el carácter y las frases. No pasan por `/config`
 porque son del pack, no de este buddy: ver el límite, abajo.
 
 | petición | qué hace |

@@ -57,7 +57,7 @@ const PARTS = [
         hint: ({ mode }) => ({
           pin: 'Sale en la pantalla del buddy: hay que estar delante.',
           password: 'Sirve también desde otra habitación.',
-          none: 'Cualquiera en tu red puede cambiar la criatura, los reflejos y los ajustes.',
+          none: 'Cualquiera en tu red puede cambiar la personalidad, los reflejos y los ajustes.',
         })[mode] },
       { id: 'password', label: 'Contraseña', max: 64, secret: true, when: ({ mode }) => mode === 'password',
         hint: () => (config.auth.password_set
@@ -67,7 +67,7 @@ const PARTS = [
     action: 'Guardar',
     change: ({ mode, password }) => ({ auth: mode === 'password' && password ? { mode, password } : { mode } }),
     confirm: ({ mode }) => (mode === 'none'
-      ? '¿Quitar la protección? Cualquiera en tu red podrá cambiar la criatura, los reflejos y los ajustes.' : ''),
+      ? '¿Quitar la protección? Cualquiera en tu red podrá cambiar la personalidad, los reflejos y los ajustes.' : ''),
   },
   {
     id: 'device', side: 'right', piece: 'Pantalla', title: 'Nombre',
@@ -79,7 +79,7 @@ const PARTS = [
     action: 'Guardar',
     change: ({ name }) => ({ device: { name: name.toLowerCase() } }),
   },
-  { id: 'leds', side: 'right', piece: 'Anillo', title: 'Criatura', href: '/creature', value: () => 'Su carácter y sus frases' },
+  { id: 'leds', side: 'right', piece: 'Anillo', title: 'Personalidad', href: '/personality', value: () => 'Su carácter y sus frases' },
   { id: 'reflexes', side: 'right', piece: 'Pad táctil', title: 'Reflejos', href: '/', value: () => 'Cómo reacciona' },
   { id: 'voice', side: 'right', piece: 'Parlante', title: 'Voz', missing: true, value: () => 'Todavía no habla' },
 ];

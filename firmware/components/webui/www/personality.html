@@ -3,29 +3,29 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Desktop Buddy: criatura</title>
+  <title>Desktop Buddy: personalidad</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="stylesheet" href="/style.css">
-  <link rel="stylesheet" href="/creature.css">
-  <script type="module" src="/creature.js" blocking="render"></script>
+  <link rel="stylesheet" href="/personality.css">
+  <script type="module" src="/personality.js" blocking="render"></script>
 </head>
-<body data-page="criatura">
+<body data-page="personalidad">
   <header>
     <h1 id="title">Desktop Buddy</h1>
     <nav aria-label="Páginas">
       <a href="/settings">Ajustes</a>
-      <a href="/creature" aria-current="page">Criatura</a>
+      <a href="/personality" aria-current="page">Personalidad</a>
       <a href="/">Reflejos</a>
     </nav>
   </header>
 
-  <main class="creature">
+  <main class="personality">
     <div id="problem" hidden>
       <p class="message error" id="problem-text"></p>
       <button id="retry" type="button">Reintentar</button>
     </div>
 
-    <div class="faces" id="faces" role="group" aria-label="Partes de la criatura"></div>
+    <div class="faces" id="faces" role="group" aria-label="Partes de la personalidad"></div>
 
     <section class="part-open" id="character" aria-labelledby="character-title" hidden>
       <h2 id="character-title">Carácter</h2>

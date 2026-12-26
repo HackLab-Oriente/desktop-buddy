@@ -1,5 +1,5 @@
-/* The creature: what there is of it on the left, one part open on the right */
-.creature {
+/* The personality page: the parts on the left, one part open on the right */
+.personality {
   flex: 1;
   display: grid;
   grid-template-columns: 210px minmax(0, 1fr);
@@ -7,17 +7,17 @@
   gap: 0 40px;
 }
 
-.creature #problem,
-.creature .bar {
+.personality #problem,
+.personality .bar {
   grid-column: 1 / -1;
 }
 
-.creature h2 {
+.personality h2 {
   font-size: 24px;
   line-height: 1.2;
 }
 
-.creature h2 code {
+.personality h2 code {
   margin-left: 6px;
   color: var(--muted);
   font: 400 15px var(--mono);
@@ -95,12 +95,12 @@
 }
 
 /* With nothing to say on its left it stays where it is. */
-.creature .bar .buttons {
+.personality .bar .buttons {
   margin-left: auto;
 }
 
 /* style.css has these for the code editor, over its coloured copy. */
-.creature textarea {
+.personality textarea {
   position: static;
   height: auto;
   padding: 10px 12px;
@@ -113,15 +113,15 @@
   resize: vertical;
 }
 
-.creature textarea:focus {
+.personality textarea:focus {
   border-color: var(--focus);
 }
 
-.creature .dropping textarea {
+.personality .dropping textarea {
   border: 1.5px dashed var(--focus);
 }
 
-.creature .check {
+.personality .check {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -150,7 +150,7 @@
 
 /* A phone: the parts in a row that scrolls sideways */
 @media (max-width: 640px) {
-  .creature {
+  .personality {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto auto 1fr auto;
     gap: 14px 0;

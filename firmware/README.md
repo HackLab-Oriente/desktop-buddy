@@ -171,7 +171,7 @@ components/markov/       el generador que las recombina (librería C)
 components/brain/        contrato de cerebro: adaptador cloud (Claude)
 components/config/       ajustes del dueño (validación y NVS) y quién puede cambiarlos (contrato en docs/config-api.md)
 components/net/          WiFi, portal (AP y DNS) y hora por SNTP
-components/webui/        servidor web: editor de reflejos (código o bloques), criatura y ajustes. Las páginas, en www/
+components/webui/        servidor web: editor de reflejos (código o bloques), personalidad y ajustes. Las páginas, en www/
 components/berry_host/   VM Berry, API buddy.*, despacho de eventos
 main/                    arranque + el único reflejo del framework (brain.reply)
 ../packs/zero/           los reflejos Berry del pack semilla

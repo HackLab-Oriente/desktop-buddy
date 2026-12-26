@@ -13,14 +13,14 @@ const COMMANDS = [
     run: (model) => (model.trim() ? save({ brain: { model: model.trim() } }) : print(config.brain.model)) },
   { name: 'proteccion', args: '<pin, contraseña o nada>', does: 'qué pide antes de cambiar algo', run: changeProtection },
   { name: 'fabrica', args: '<ajuste>', does: 'vuelve al valor de fábrica', run: reset },
-  { name: 'criatura', does: 'abre su carácter y sus frases', run: () => go('/creature') },
+  { name: 'personalidad', does: 'abre su carácter y sus frases', run: () => go('/personality') },
   { name: 'reflejos', does: 'abre el editor', run: () => go('/') },
   { name: 'ajustes', does: 'abre la placa', run: () => go('/settings') },
   { name: 'ayuda', does: 'esta lista', run: printHelp },
   { name: 'limpiar', does: 'borra la pantalla', run: clear },
   { name: 'salir', does: 'cierra la terminal', run: () => closeTerminal() },
 ];
-const OFFLINE = ['criatura', 'reflejos', 'ajustes', 'ayuda', 'limpiar', 'salir'];
+const OFFLINE = ['personalidad', 'reflejos', 'ajustes', 'ayuda', 'limpiar', 'salir'];
 
 const output = el('div', { className: 'output' });
 output.setAttribute('role', 'log');

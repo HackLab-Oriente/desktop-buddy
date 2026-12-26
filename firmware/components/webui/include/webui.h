@@ -1,5 +1,5 @@
 #pragma once
-// Web UI: serves the reflex editor (text or blocks), the creature page, the
+// Web UI: serves the reflex editor (text or blocks), the personality page, the
 // settings page and the form of the WiFi portal. The network itself is in net.h.
 //
 // v1 grows a pack manager here, and the terminal grows a chat and the events.
@@ -24,7 +24,7 @@ namespace buddy {
 //                  network changes; 422 with the name of the wrong field.
 //                  Same content-type as /reflex. See docs/config-api.md.
 //
-// GET  /creature → the page for what follows
+// GET  /personality → the page for what follows
 // GET  /pack     → {id, manifest, expressions, lines}: pack.json and the
 //                  expression map as text, and the sentences of each one.
 //                  /pack?id=zero is the pack that came with the firmware.

@@ -1,4 +1,4 @@
-// The creature: who it is, and what it says with each face. The buddy keeps the
+// The personality page: who the buddy is, and what it says with each face. The buddy keeps the
 // pack; this page changes a copy of it and sends only what is different.
 
 import { FACES } from './blockdefs.js';
@@ -168,8 +168,8 @@ function copyOf(pack) {
 }
 
 const PROBLEM = {
-  offline: 'No se pudo leer la criatura. Revisa que el buddy esté encendido y en tu misma red.',
-  flash: 'El buddy no pudo leer su criatura de la memoria. Está usando la cara que trae por dentro.',
+  offline: 'No se pudo leer la personalidad. Revisa que el buddy esté encendido y en tu misma red.',
+  flash: 'El buddy no pudo leer su personalidad de la memoria. Está usando la cara que trae por dentro.',
 };
 
 async function load() {
@@ -264,7 +264,7 @@ async function save() {
   busy = false;
   render();
   show(was === 'zero'
-    ? 'Guardado, y el buddy ya lo usa. Ahora tienes tu propia copia de la criatura: la original sigue intacta.'
+    ? 'Guardado, y el buddy ya lo usa. Ahora tienes tu propia copia de la personalidad: la original sigue intacta.'
     : 'Guardado, y el buddy ya lo usa.');
 }
 

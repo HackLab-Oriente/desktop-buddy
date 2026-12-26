@@ -43,9 +43,9 @@ WWW(index_html_gz);
 WWW(app_js_gz);
 WWW(settings_html_gz);
 WWW(settings_js_gz);
-WWW(creature_html_gz);
-WWW(creature_js_gz);
-WWW(creature_css_gz);
+WWW(personality_html_gz);
+WWW(personality_js_gz);
+WWW(personality_css_gz);
 WWW(buddy_js_gz);
 WWW(unlock_js_gz);
 WWW(board_js_gz);
@@ -179,9 +179,9 @@ esp_err_t get_settings(httpd_req_t* req) {
   return send_page(req, settings_html_gz_start, settings_html_gz_end);
 }
 
-esp_err_t get_creature(httpd_req_t* req) {
+esp_err_t get_personality(httpd_req_t* req) {
   if (!owner_only(req)) return ESP_OK;
-  return send_page(req, creature_html_gz_start, creature_html_gz_end);
+  return send_page(req, personality_html_gz_start, personality_html_gz_end);
 }
 
 // What a page loads. Static and the same for everyone: no guard.
@@ -200,8 +200,8 @@ constexpr char kForever[] = "max-age=31536000, immutable";
 const Asset kAssets[] = {
     {"/app.js", kJs, app_js_gz_start, app_js_gz_end},
     {"/settings.js", kJs, settings_js_gz_start, settings_js_gz_end},
-    {"/creature.js", kJs, creature_js_gz_start, creature_js_gz_end},
-    {"/creature.css", "text/css; charset=utf-8", creature_css_gz_start, creature_css_gz_end},
+    {"/personality.js", kJs, personality_js_gz_start, personality_js_gz_end},
+    {"/personality.css", "text/css; charset=utf-8", personality_css_gz_start, personality_css_gz_end},
     {"/buddy.js", kJs, buddy_js_gz_start, buddy_js_gz_end},
     {"/unlock.js", kJs, unlock_js_gz_start, unlock_js_gz_end},
     {"/board.js", kJs, board_js_gz_start, board_js_gz_end},
@@ -634,7 +634,7 @@ struct Route {
 constexpr Route kRoutes[] = {
     {"/", HTTP_GET, get_root},
     {"/settings", HTTP_GET, get_settings},
-    {"/creature", HTTP_GET, get_creature},
+    {"/personality", HTTP_GET, get_personality},
     {"/pack", HTTP_GET, get_pack},
     {"/pack", HTTP_POST, post_pack},
     {"/pack/try", HTTP_POST, post_try},
