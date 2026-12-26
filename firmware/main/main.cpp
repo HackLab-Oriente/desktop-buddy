@@ -338,11 +338,11 @@ extern "C" void app_main() {
         return buddy::BrainAccess{config.brain_api_key, config.brain_model};
       },
       .system_prompt =
-          // Claude answers in the language it is spoken to, so this matches
-          // packs/zero. It moves to pack.json with the rest of the persona.
+          // This makes every pack answer in Spanish: nothing reads "language"
+          // from pack.json yet. The persona moves there in milestone C.
           "Eres Desktop Buddy, un robot de escritorio pequeño y alegre, hecho "
-          "de piezas sueltas en una protoboard. Eres curioso, te encantas con "
-          "facilidad y eres un poco dramático. Responde siempre en español, en "
+          "de piezas sueltas en una protoboard. Eres curioso, te entusiasmas "
+          "con facilidad y eres un poco dramático. Responde siempre en español, en "
           "menos de 20 palabras.",
       .online = buddy::wifi_online,
   });
