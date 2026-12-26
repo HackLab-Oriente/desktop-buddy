@@ -162,6 +162,9 @@ Minas del S3: 33–37 PSRAM octal, 19/20 USB, 26–32 flash, 0/3/45/46 strapping
 components/bus/          bus de eventos (testeable en host — ver host_test/)
 components/senses/       tacto, RC522 → eventos
 components/expressions/  cara a color, anillo WS2812 ← acciones
+components/pack/         carga el pack: caras, moods y frases
+components/lines/        las frases del pack: escritas y recombinadas
+components/markov/       el generador que las recombina (librería C)
 components/brain/        contrato de cerebro: adaptador cloud (Claude)
 components/config/       ajustes del dueño: validación y NVS (contrato en docs/config-api.md)
 components/webui/        WiFi STA + editor de reflejos (código o bloques) y ajustes. Las páginas, en www/

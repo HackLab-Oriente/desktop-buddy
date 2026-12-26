@@ -645,10 +645,10 @@ void face_start() {
   // the first frame.
   if (!cached) {
     for (int i = 0; i < kLevelCount; i++) cache[i].deleteSprite();
-    // Says PSRAM and not "cache" on purpose. face_start() is the first thing
-    // in the boot to ask for PSRAM, so getting here means there is none at
-    // all -- and markov's mv_alloc falls back to internal RAM without saying
-    // so. The face will be slow; markov will be the one that runs out.
+    // Says PSRAM and not "cache" on purpose. only the pack's sentences ask
+    // for PSRAM earlier, and they take 1.3 MB at most, so getting here means
+    // there is none at all. The face will be slow, and pack.cpp has already left
+    // Markov out so that there is room for it.
     ESP_LOGW(TAG, "no PSRAM: eye cache dropped, drawing every frame");
   }
 

@@ -108,10 +108,12 @@ constexpr char kStuckInCall[] =
     "for i: 1..6 var x = [], y = [] for j: 1..64 x.push(a) y.push(b) end a = x b = y end\n"
     "buddy.on('boot.ready', def (ev) buddy.emit('x.go', '') end)\n"
     "buddy.on('x.go', def (ev) var c = a == b end)\n";
-// Here the host's own be_pushstring runs the collector, outside vm_guard.
+// Here the host's own be_pushstring runs the collector, outside vm_guard. When it
+// runs depends on the size of the heap: if this test fails after the prelude grew,
+// change the size of `pad`.
 constexpr char kStuckInDeinit[] =
     "class A def deinit() while true end end end\n"
-    "var pad = 'x' for i: 1..9 pad += pad end\n"
+    "var pad = 'x' for i: 1..10 pad += pad end\n"
     "buddy.on('boot.ready', def (ev) A() buddy.emit('x.go', '') end)\n"
     "buddy.on('x.go', def (ev) buddy.emit('x.go', pad) end)\n";
 
@@ -247,6 +249,26 @@ int main() {
   g_wait_divisor = 1;
   r = upload("nope(");
   check(r.error.rfind("string:1: ", 0) == 0, "and the next answer is its own");
+
+  // The reflexes every board ships with, when the brain does not answer.
+  std::string line;
+  bus().subscribe("speech.line", [&line](const Event& ev) { line = "<" + ev.payload + ">"; });
+  check(upload("buddy.line('sad')\nbuddy.line()\n" + says("H")).status == ReloadStatus::kLoaded, "buddy.line");
+  touched();
+  check(line == "<>", "with no name it is for the face it is wearing");
+  r = upload(slurp("../../packs/zero/reflexes/main.be"));
+  check(r.status == ReloadStatus::kLoaded, "packs/zero loads " + r.error);
+  auto after = [&](std::vector<Event> events) {
+    s_said.clear(); s_face.clear(); line.clear();
+    for (Event& ev : events) bus().publish(std::move(ev));
+    for (int i = 0; i < 5; i++) bus().pump();
+    return s_face + line + s_said;
+  };
+  check(after({{"touch.pet", ""}, {"brain.error", "offline"}}) == "happy<happy>", "a caress is answered in character");
+  check(after({{"touch.pet", ""}, {"brain.error", "no_key"}}) == "sleepyTodavía no tengo cerebro.", "without a key it says so");
+  check(after({{"touch.pet", ""}, {"brain.error", "auth"}}) == "sadMi clave no sirve.", "nor hides a bad key");
+  check(after({{"nfc.text", "hola"}, {"brain.error", "offline"}}) == "sadholaNo pude pensar eso.", "a card gets an explanation");
+  check(after({{"touch.poke", ""}, {"touch.poke", ""}, {"touch.poke", ""}}) == "angry<angry>", "three pokes");
 
   // A hang while a candidate runs is not main.be's fault; after that, it is.
   trial_begin_candidate();

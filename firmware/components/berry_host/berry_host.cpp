@@ -201,6 +201,9 @@ int native_log(bvm* vm) {
 // not the same thing as text on its screen, and they stop being the same event
 // the moment voice lands. hint is the screen-only one.
 //
+// line is a sentence the pack wrote (or Markov made out of them) for an
+// expression, or for the face it is wearing when called with none.
+//
 // Naming rule, learned the hard way: a verb means the same thing in Berry as
 // it does on the bus. `say` used to publish brain.ask while `show` published
 // face.say -- so "say" meant utter-these-words at one layer and ask-the-model
@@ -218,6 +221,7 @@ buddy.led.mood = def (m) bz_emit('led.mood', m) end
 buddy.face = module('face')
 buddy.face.emotion = def (e) bz_emit('face.emotion', e) end
 buddy.say = def (text) bz_emit('speech.say', str(text)) end
+buddy.line = def (expression) bz_emit('speech.line', expression == nil ? '' : str(expression)) end
 buddy.hint = def (text) bz_emit('face.say', str(text)) end
 buddy.ask = def (prompt) bz_emit('brain.ask', prompt) end
 buddy.log = def (msg) bz_log(str(msg)) end

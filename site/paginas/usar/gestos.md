@@ -7,8 +7,8 @@ Así reacciona el pack que trae de fábrica. Otro pack puede reaccionar distinto
 | Qué haces | Qué pasa |
 |---|---|
 | Un toque corto | Se sorprende |
-| Tres toques cortos seguidos | Se enoja y dice «HMPH.» |
-| Una caricia: el dedo casi medio segundo o más | Se pone feliz, te perdona los toques y dice algo, si tiene internet |
+| Tres toques cortos seguidos | Se enoja y suelta una de sus frases, como «HMPH.» |
+| Una caricia: el dedo casi medio segundo o más | Se pone feliz, te perdona los toques y dice algo. Con internet lo piensa; sin internet usa una de sus frases |
 | El dedo 10 segundos, con el QR en pantalla | Cierra el QR y vuelve a su cara |
 
 ## En el botón BOOT de la placa

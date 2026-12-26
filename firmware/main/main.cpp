@@ -4,9 +4,12 @@
 //
 // Consumes: brain.reply  (the {emotion, utterance} contract, fanned out)
 //           speech.say   (routed to face.say until voice subscribes too)
+//           speech.line  (a sentence of the pack's, out through speech.say)
+//           face.emotion (which face a speech.line with no name is for)
 //           brain.thinking · brain.idle  (only on a board with NO reflexes, to
 //                          map the brain's mood intent to the built-in moods)
 // Emits:    boot.status · boot.ready · face.emotion · face.say · led.mood ·
+//           speech.say ·
 //           brain.idle   (when a reply sets no mood-bearing expression) ·
 //           brain.error  (when a reply says nothing we can express)
 //
@@ -26,6 +29,7 @@
 #include "config.h"
 #include "expressions.h"
 #include "face_model.h"
+#include "lines.h"
 #include "mood_model.h"
 #include "pack.h"
 #include "senses.h"
@@ -122,6 +126,19 @@ void boot_button_task(void *) {
   }
 }
 #endif
+
+// Only the bus task touches it.
+std::string s_face = "neutral";
+
+// Never mute, not even with a pack that has no sentences at all.
+void say_line(const buddy::Event &ev) {
+  const std::string &wanted = ev.payload.empty() ? s_face : ev.payload;
+  std::string line;
+  if (!buddy::lines_has(wanted.c_str()))
+    ESP_LOGW(TAG, "no sentences for \"%.48s\"", wanted.c_str());
+  if (!buddy::lines_say(wanted.c_str(), line)) line = "...";
+  buddy::bus().publish("speech.say", line);
+}
 
 // The one place that says what a buddy is before its owner changes anything.
 void load_config() {
@@ -280,6 +297,11 @@ extern "C" void app_main() {
   buddy::bus().subscribe("speech.say", [](const buddy::Event &ev) {
     buddy::bus().publish("face.say", ev.payload);
   });
+
+  buddy::bus().subscribe("face.emotion", [](const buddy::Event &ev) {
+    if (buddy::emotion_index(ev.payload.c_str()) >= 0) s_face = ev.payload;
+  });
+  buddy::bus().subscribe("speech.line", say_line);
 
   // Senses.
   buddy::bus().publish("boot.status", "waking senses");

@@ -4,7 +4,10 @@
 #include <string>
 #include <vector>
 
+#include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_random.h"
+#include "pack_lines.h"
 #include "pack_parse.h"
 
 static const char* TAG = "pack";
@@ -17,13 +20,15 @@ namespace {
 // JSON and small enough to fail fast.
 constexpr long kMaxFileBytes = 64 * 1024;
 
-bool read_file(const std::string& path, std::string& out) {
+// `out` is empty whenever this returns false: callers go on with it.
+bool read_file(const std::string& path, std::string& out, long max_bytes = kMaxFileBytes) {
+  out.clear();
   FILE* f = fopen(path.c_str(), "rb");
   if (!f) return false;
   if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return false; }
   const long len = ftell(f);
-  if (len <= 0 || len > kMaxFileBytes) {
-    if (len > kMaxFileBytes) ESP_LOGW(TAG, "%s is %ld bytes — ignored", path.c_str(), len);
+  if (len <= 0 || len > max_bytes) {
+    if (len > max_bytes) ESP_LOGW(TAG, "%s is %ld bytes — ignored", path.c_str(), len);
     fclose(f);
     return false;
   }
@@ -37,6 +42,7 @@ bool read_file(const std::string& path, std::string& out) {
   // can still parse as valid JSON, which is the worst version of that.
   if (out.find('\0') != std::string::npos) {
     ESP_LOGW(TAG, "%s has an embedded NUL — ignored", path.c_str());
+    out.clear();
     return false;
   }
   return got > 0;
@@ -58,7 +64,7 @@ bool rel_path_ok(const std::string& p) {
 // the loader ignores teaches pack authors something false.
 std::string expressions_path(const std::string& json) {
   const std::string fallback = "faces/expressions.json";
-  cJSON* root = cJSON_Parse(json.c_str());
+  cJSON* root = packparse::parse_object(json);   // counts the nesting first
   if (!root) return fallback;
   std::string out = fallback;
   const cJSON* ex = cJSON_GetObjectItemCaseSensitive(root, "expressions");
@@ -80,9 +86,46 @@ bool has_neutral(const std::vector<Emotion>& v) {
   return false;
 }
 
+// A board whose PSRAM failed still boots and draws, but only if this leaves the
+// internal RAM to the face: 115 KB in one block, asked for after the pack loads.
+constexpr size_t kLinesBytesNoPsram = 16 * 1024;
+
+// Whatever is wrong here costs sentences, never the face: it is logged and the
+// rest of the pack stands.
+bool load_lines(const std::string& base, const std::string& manifest,
+                const std::string& map, const std::vector<std::string>& names) {
+  const bool psram = heap_caps_get_total_size(MALLOC_CAP_SPIRAM) > 0;
+  const size_t budget = psram ? packparse::kMaxLinesBytes : kLinesBytesNoPsram;
+  const long max_file = psram ? kMaxFileBytes : static_cast<long>(kLinesBytesNoPsram);
+  packparse::PackLines p = packparse::read_lines(
+      manifest, map, names,
+      [&](const std::string& path, std::string& out) {
+        return read_file(base + "/" + path, out, max_file);
+      },
+      budget);
+  if (!psram)
+    for (auto& o : p.opts) o.second.use_markov = false;
+  for (const std::string& what : p.problems) ESP_LOGW(TAG, "%s", what.c_str());
+  if (!set_lines(std::move(p.banks), p.pools, p.opts, esp_random())) {
+    ESP_LOGW(TAG, "no sentences in this pack");
+    return false;
+  }
+  const LineStats s = lines_stats();
+  ESP_LOGI(TAG, "%u sentences for %u expressions, %u chains, %u bytes",
+           static_cast<unsigned>(s.lines), static_cast<unsigned>(s.banks),
+           static_cast<unsigned>(s.chains), static_cast<unsigned>(s.bytes));
+  return true;
+}
+
 }  // namespace
 
 bool pack_load(const char* root) {
+  // The tables refuse a late swap by themselves; the sentences do not, and by now
+  // the bus task may be reading them.
+  if (emotions_frozen()) {
+    ESP_LOGW(TAG, "pack_load() ran too late — nothing changed");
+    return false;
+  }
   const std::string base = root;
 
   // Parse BOTH files before applying EITHER. Applying as it went let a pack
@@ -91,7 +134,7 @@ bool pack_load(const char* root) {
   // for "calm", which that pack need not define. The ring then sat on one
   // mood forever, logging a warning per face change. Half a pack is worse
   // than none, and "fallo = no pasa nada" has to mean the whole pack.
-  std::string json;
+  std::string json, map_json;
   std::string emo_rel = "faces/expressions.json";
   std::vector<Mood> moods_new;
   bool have_moods = false;
@@ -108,9 +151,9 @@ bool pack_load(const char* root) {
   std::vector<Emotion> emos_new;
   bool have_emos = false;
   bool emos_present = false;    // the expressions file exists on flash
-  if (read_file(base + "/" + emo_rel, json)) {
+  if (read_file(base + "/" + emo_rel, map_json)) {
     emos_present = true;
-    if (!packparse::parse_expressions(json.c_str(), emos_new)) {
+    if (!packparse::parse_expressions(map_json.c_str(), emos_new)) {
       ESP_LOGW(TAG, "%s did not parse", emo_rel.c_str());
     } else if (!has_neutral(emos_new)) {
       // The one refusal worth naming out loud: the renderer starts at neutral.
@@ -133,9 +176,18 @@ bool pack_load(const char* root) {
     return false;
   }
 
+  // The sentences go with the expressions the buddy ends up with, which are the
+  // built-in ones when the pack brings none.
+  std::vector<std::string> names;
+  if (have_emos)
+    for (const Emotion& e : emos_new) names.push_back(e.name);
+  else
+    for (int i = 0; i < emotion_count(); i++) names.push_back(emotions()[i].name);
+
   if (!have_moods && !have_emos) {
-    ESP_LOGI(TAG, "no pack data on %s — built-in face and moods", root);
-    return false;
+    const bool have_lines = load_lines(base, json, map_json, names);
+    ESP_LOGI(TAG, "built-in face and moods: %s brings none", root);
+    return have_lines;
   }
 
   for (const Mood& m : moods_new)
@@ -152,8 +204,13 @@ bool pack_load(const char* root) {
     ESP_LOGI(TAG, "%d expressions from %s", emotion_count(), emo_rel.c_str());
     any = true;
   }
-  if (!any) ESP_LOGW(TAG, "tables are frozen — pack_load() ran too late");
-  return any;
+  if (!any) {
+    ESP_LOGW(TAG, "tables are frozen — pack_load() ran too late");
+    return false;
+  }
+  // Last, so that a refused face never ends up with another pack's sentences.
+  load_lines(base, json, map_json, names);
+  return true;
 }
 
 }  // namespace buddy

@@ -254,7 +254,7 @@
               <tr><td class="name">brain/brain_cloud</td><td>Brain</td><td class="m">brain.thinking · brain.reasoned · brain.reply · brain.error · brain.idle</td><td class="m">brain.ask</td></tr>
               <tr><td class="name">berry_host</td><td>Reflexes</td><td class="m">system.reload · (lo que emitan los scripts)</td><td class="m">*</td></tr>
               <tr><td class="name">webui</td><td>núcleo</td><td class="m">time.synced · config.* · boot.status</td><td class="m">touch.hold</td></tr>
-              <tr><td class="name">main</td><td>cableado</td><td class="m">face.emotion · face.say · brain.idle · brain.error · boot.*</td><td class="m">brain.reply · speech.say · *(traza)</td></tr>
+              <tr><td class="name">main</td><td>cableado</td><td class="m">face.emotion · face.say · speech.say · brain.idle · brain.error · boot.*</td><td class="m">brain.reply · face.emotion · speech.say · speech.line · *(traza)</td></tr>
             </tbody>
           </table>
         </div>
@@ -518,11 +518,13 @@ end)</pre>
       [0,   "berry", "system.reload", "", ["bus","berry"]],
       [500, "berry", "(vm reemplazada)",  "reflexes replaced", ["berry"], 1]
     ]},
-    offline: {hint:"La misma caricia sin red: la pregunta vuelve como brain.error y el reflejo local sigue corriendo. Nunca roto.", steps:[
+    offline: {hint:"La misma caricia sin red: la pregunta vuelve como brain.error y el reflejo pide una frase del pack. Nunca roto.", steps:[
       [0,   "touch", "touch.pet",  "pad0",   ["bus","berry","main"]],
       [420, "berry", "face.emotion","happy", ["bus","face","ring"]],
       [260, "berry", "brain.ask",  "user petted you gently", ["bus","brain"], 1],
-      [120, "brain", "brain.error","offline", ["bus","berry"], 1]
+      [120, "brain", "brain.error","offline", ["bus","berry"], 1],
+      [200, "berry", "speech.line","happy",   ["bus","main"]],
+      [120, "main",  "face.say",   "Qué bueno que volviste.", ["bus","face"]]
     ]}
   };
 

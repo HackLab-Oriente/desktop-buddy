@@ -6,6 +6,8 @@
   "author": "HackLab Oriente",
   "language": "es",
 
+  "markov": { "order": 2, "mix": 0.5, "no_repeat_last": 12 },
+
   "expressions": { "map": "faces/expressions.json" },
 
   "moods": {

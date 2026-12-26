@@ -186,7 +186,7 @@ garantiza.
 ### Nombres de archivo con acentos
 
 El nombre del archivo sigue a **la expresión**, que la inventa quien escribe el
-pack. `huraño` → `lines/huraño.txt`. Con #16 pospuesta y #19 resuelta, **el
+pack. `huraño` → `lines/hurano.txt`. Con #16 pospuesta y #19 resuelta, **el
 nombre del banco no depende de ninguna decisión pendiente**: se escribe ya.
 
 **Pero el nombre del ARCHIVO no puede llevarlos, y eso está medido.** El
@@ -203,28 +203,19 @@ No es el locale — es el encoding por defecto de Cython en esa librería, así 
 firmware**; un pack instalado en caliente por la web escribe con `fopen` y no
 pasa por esa herramienta.
 
-Consecuencia para el formato: **el nombre de la expresión puede llevar acentos
-y ñ —es una clave JSON y viaja bien—, pero el banco que le corresponde tiene
-que resolverse a un nombre de archivo ASCII.** Cómo se hace esa correspondencia
-está por decidir y es trabajo de [#58]: transliterar, declararlo explícitamente
-en la expresión, o nombrar los bancos por índice. `packs/zero` trae la
-expresión `huraño` justamente para que el caso esté a la vista.
-
-[#58]: https://github.com/HackLab-Oriente/desktop-buddy/issues/58
+Por eso **el nombre de la expresión puede llevar acentos y ñ, y el de su archivo
+va sin ellos**: `huraño` → `lines/hurano.txt`, `tímida` → `lines/timida.txt`. Lo
+resuelve el firmware al cargar el pack. Una expresión con un carácter que no
+tiene letra simple equivalente (`ß`, un emoji, otro alfabeto) no puede tener
+archivo propio. Si dos expresiones acaban en el mismo archivo, las dos lo usan.
+En los dos casos sale un aviso en el arranque.
 
 Lo demás que hay que saber:
 
-- **La longitud no es problema.** `CONFIG_LITTLEFS_OBJ_NAME_LEN=64` incluyendo
-  el terminador, y `huraño.txt` son 11 bytes en UTF-8. Harían falta ~30
-  caracteres acentuados para acercarse.
-- **`fopen` pasa los bytes tal cual**, así que UTF-8 funciona sin tocar nada.
-- **La trampa es la normalización Unicode, y es silenciosa.** `ñ` se puede
-  codificar como `U+00F1` (precompuesta, NFC) o como `n` + `U+0303`
-  (descompuesta, NFD). macOS tiende a NFD; LittleFS no normaliza nada y compara
-  bytes. Un pack escrito en un Mac puede acabar con el archivo en NFD y el JSON
-  en NFC: **son dos nombres distintos para LittleFS**, el archivo «no existe» y
-  no hay ningún error que lo explique. **El validador tiene que normalizar a NFC
-  y rechazar lo que no lo esté.**
+- **La ñ de un Mac no es problema.** macOS puede guardar `ñ` como dos caracteres
+  (NFD) y LittleFS compara bytes, así que `huraño.txt` podía «no existir» sin
+  ningún error. Al ir el archivo sin acentos, se encuentra igual. Dentro del JSON
+  y en los reflejos el nombre sí tiene que estar escrito siempre de la misma forma.
 - **Para mostrarlo en pantalla, Latin-1 y ya**: la fuente cubre `U+0000`–`U+00FF`
   (acentos, ñ, ¿, ¡). Un nombre de expresión en japonés o con emoji se
   imprimiría vacío.
@@ -296,7 +287,7 @@ se rompe, has escrito expresiones.
 
 ### Para qué sirven exactamente estos ejemplos
 
-**No son bancos de frases.** Los bancos van por expresión (`lines/huraño.txt`) y
+**No son bancos de frases.** Los bancos van por expresión (`lines/hurano.txt`) y
 pueden ser todo lo específicos que quieran. Estos ejemplos definen **a qué suena
 cada registro**, y sirven para dos cosas: escribir el prompt que condiciona al
 modelo, y tener contra qué juzgar lo que el modelo devuelve.
@@ -400,7 +391,11 @@ anotarlo y usarlo después:
       if reasoned buddy.say("Lo pensé mucho y no me salió.") end
     end)
 
-## Markov como tercera fuente de frases (propuesta)
+## Markov como segunda fuente de frases
+
+**Implementado** (`components/lines` y `pack_lines.h`). Un reflejo pide una frase
+con `buddy.line("happy")`: sale una del banco o una recombinada, según `mix`.
+`buddy.say()` sigue diciendo el texto exacto que recibe.
 
 El banco ya estaba decidido (#17), y con el modelo pospuesto **Markov es la
 única fuente generativa de la v1**. Encaja como iba a encajar el modelo, no
@@ -430,10 +425,10 @@ sin banco no hay nada.
 |---|---|---|
 | `order` | `2` | palabras de contexto. **El mando de riesgo**: 2 conserva la concordancia casi siempre; 1 inventa mucho más y la rompe |
 | `mix` | `0.5` | probabilidad de usar una frase generada en vez de una escrita. `0.0` = nunca generar |
-| `max_words` | `20` | corta el fallo típico de Markov: la frase que se enrolla y no termina |
-| `no_repeat_last` | `0` | no repetir las últimas N frases dichas. Mucha variedad percibida por muy poca memoria |
+| `max_words` | `20` | de 1 a 40. Una frase generada más larga se descarta entera, no se corta |
+| `no_repeat_last` | `0` | de 0 a 32. No repetir las últimas N frases dichas. Mucha variedad percibida por muy poca memoria |
 | `pool` | *(ninguno)* | nombre de un grupo declarado en `pools`. Sin él, recombina solo el banco de su propia expresión |
-| `speak` | hereda de `voice.mode` | si la frase generada va también al TTS; se puede apagar por expresión |
+| `speak` | hereda de `voice.mode` | *(propuesto, llega con la voz)* si la frase generada va también al TTS; se puede apagar por expresión |
 
 Cualquiera de ellos puede sobrescribirse por expresión, como el `order: 1` del
 ejemplo.
@@ -473,14 +468,23 @@ curva.
   frases nuevas, se escriben a mano; es la única fuente de material nuevo.
 - **No elige expresión.** Eso lo decide el reflejo o el cerebro, no la cadena.
 
-### Reglas que el validador impone
+### Qué pasa cuando algo está mal
 
-- `order` fuera de 1–3 o `mix` fuera de 0–1: pack rechazado al cargar, con el
-  error en el log y en la web UI.
-- **Nunca mudo.** Si la generación sale vacía o pasa de `max_words`, se cae al
-  banco — la misma caída que ya protege a `use_model`.
-- `use_markov` sin `lines/<expresión>.txt` es un pack roto, y el validador ya
-  exige ese fichero para toda expresión.
+**Una frase mal puesta nunca tumba el pack**: se corrige o se salta, y sale un
+aviso en el registro de arranque. Las pruebas automáticas exigen que `packs/zero`
+no tenga ninguno.
+
+- Un número fuera de rango (`order` 1–3, `mix` 0–1) se lleva al límite más
+  cercano.
+- **Nunca mudo.** Si la generación no da nada, repite o pasa de `max_words`, sale
+  una frase escrita.
+- Una expresión sin `lines/<expresión>.txt` usa las frases de `neutral`; si tampoco
+  las hay, las de cualquier otra.
+- Un `pool` que no existe equivale a no poner ninguno.
+- Una frase de más de 120 bytes no cabe en la pantalla y se salta. Cada banco
+  puede tener hasta 64 KB, y entre todos caben 128 KB contando 4 bytes más por
+  frase.
+
 ## Los sentidos: umbrales en el pack, decisiones en los reflejos
 
 **Propuesta.** El bus lleva eventos discretos; los sensores dan valores
@@ -712,6 +716,8 @@ buddy.sound.play(rel, done_cb)    # streamed by C++; callback on sound.done
 buddy.led.mood(name)              # ✅ el mood que declare el pack
 buddy.say(text)                   # ✅ publica speech.say: estas palabras exactas
                                   #    salen por todos los canales que haya
+buddy.line(name)                  # ✅ una frase del pack para esa expresión
+                                  #    (sin nombre: la de la cara que tenga puesta)
 buddy.ask(prompt)                 # ✅ le preguntas al Brain; ÉL decide qué dice el buddy
 buddy.hint(text)                  # ✅ publica face.say: solo pantalla, nunca se pronuncia
 
@@ -877,14 +883,11 @@ terminal.
 
 
 
-### Dos reglas que el validador tiene que aplicar
+### La regla del banco
 
-1. **Toda expresión necesita su `lines/<expresión>.txt`**, use modelo o no. Un
-   pack sin banco no falla al validarlo ni al arrancar: falla el día que falla
-   el modelo.
-2. **Los nombres de archivo, normalizados a NFC**, y rechazar lo que no lo
-   esté. Es la única forma de que un pack escrito en un Mac funcione en el
-   chip — ver «Nombres de archivo con acentos».
+**Toda expresión necesita su `lines/<expresión>.txt`**, use modelo o no. El
+firmware avisa en el arranque de cada una que falte. El nombre del archivo va sin
+acentos: ver «Nombres de archivo con acentos».
 
 ## Preguntas abiertas para la spec
 

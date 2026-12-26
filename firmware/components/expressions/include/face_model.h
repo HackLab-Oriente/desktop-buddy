@@ -54,5 +54,6 @@ int emotion_index(const char* name);
 // guard is here so that until then a mistake is a log line, not a corruption.
 bool set_emotions(std::vector<Emotion> v);
 void freeze_emotions();
+bool emotions_frozen();
 
 }  // namespace buddy
