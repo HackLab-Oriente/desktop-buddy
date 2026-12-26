@@ -355,7 +355,7 @@
 
 <span class="c">// brain → device (se parsea a la defensiva: al modelo le encantan las vallas</span>
 <span class="c">// ```json, así que el framework extrae el {…} más exterior en vez de fiarse)</span>
-{ <span class="w">"utterance"</span>: "All forgiven!", <span class="w">"emotion"</span>: "happy" }</pre>
+{ <span class="w">"utterance"</span>: "¡Todo perdonado!", <span class="w">"emotion"</span>: "happy" }</pre>
         <p>En esta ruta viven dos detalles ganados a pulso: el parser de respuestas tolera vallas de
           markdown, y la conexión TLS se mantiene viva porque un handshake nuevo cuesta ~1,9 s medidos
           de matemática de curva elíptica por software — suficiente para hambrear a IDLE0, que es
@@ -391,7 +391,7 @@
 buddy.on(<span class="k">"touch.pet"</span>, def (ev)
   buddy.face.emotion(<span class="k">"happy"</span>)
   buddy.led.mood(<span class="k">"excited"</span>)
-  buddy.ask(<span class="k">"The user just petted you gently."</span>)   <span class="c"># → brain.ask</span>
+  buddy.ask(<span class="k">"Te acaban de acariciar con cuidado."</span>)   <span class="c"># → brain.ask</span>
 end)</pre>
         <p>La VM vive entera en la tarea de despacho del bus, así que los scripts no necesitan locks —
           y, en igual medida, un script lento retrasa a todos los demás. Por eso cada handler tiene
@@ -497,12 +497,12 @@ end)</pre>
   var CHAINS = {
     pet: {hint:"Una caricia con la red levantada: el reflejo pregunta al Brain, y la respuesta mueve la cara y el anillo.", steps:[
       [0,   "touch",  "touch.pet",   "pad0",        ["bus","berry","main"]],
-      [420, "berry",  "brain.ask",   "user petted you gently", ["bus","brain"], 1],
+      [420, "berry",  "brain.ask",   "Te acaban de acariciar", ["bus","brain"], 1],
       [260, "brain",  "brain.thinking", "",         ["bus","berry"]],
       [120, "berry",  "led.mood",    "thinking",    ["bus","ring"]],
-      [1500,"brain",  "brain.reply", '{"utterance":"All forgiven!","emotion":"happy"}', ["bus","main"], 1],
+      [1500,"brain",  "brain.reply", '{"utterance":"¡Todo perdonado!","emotion":"happy"}', ["bus","main"], 1],
       [320, "main",   "face.emotion","happy",       ["bus","face","ring"]],
-      [160, "main",   "face.say",    "ALL FORGIVEN!", ["bus","face"]]
+      [160, "main",   "face.say",    "¡TODO PERDONADO!", ["bus","face"]]
     ]},
     poke: {hint:"Reflejo local, sin nube: del dedo al ojo en unos 40 ms. El reflejo lleva la cuenta — al tercer toque se enfada.", steps:[
       [0,   "touch", "touch.poke",   "pad0",      ["bus","berry","main"]],
@@ -512,7 +512,7 @@ end)</pre>
       [0,   "rc522", "nfc.tag",     "04a1b2c9", ["bus","berry","main"]],
       [200, "berry", "face.emotion","curious",  ["bus","face","ring"]],
       [180, "rc522", "nfc.text",    "game:catan", ["bus","berry","main"]],
-      [260, "berry", "brain.ask",   "user showed you a card", ["bus","brain"], 1]
+      [260, "berry", "brain.ask",   "Te mostraron una tarjeta", ["bus","brain"], 1]
     ]},
     reload: {hint:"Subir un script desde la web lo prueba en una VM nueva, que reemplaza a la anterior solo si carga. Sin reflashear, sin reiniciar.", steps:[
       [0,   "berry", "system.reload", "", ["bus","berry"]],
@@ -521,7 +521,7 @@ end)</pre>
     offline: {hint:"La misma caricia sin red: la pregunta vuelve como brain.error y el reflejo pide una frase del pack. Nunca roto.", steps:[
       [0,   "touch", "touch.pet",  "pad0",   ["bus","berry","main"]],
       [420, "berry", "face.emotion","happy", ["bus","face","ring"]],
-      [260, "berry", "brain.ask",  "user petted you gently", ["bus","brain"], 1],
+      [260, "berry", "brain.ask",  "Te acaban de acariciar", ["bus","brain"], 1],
       [120, "brain", "brain.error","offline", ["bus","berry"], 1],
       [200, "berry", "speech.line","happy",   ["bus","main"]],
       [120, "main",  "face.say",   "Qué bueno que volviste.", ["bus","face"]]

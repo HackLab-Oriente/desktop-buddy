@@ -338,9 +338,12 @@ extern "C" void app_main() {
         return buddy::BrainAccess{config.brain_api_key, config.brain_model};
       },
       .system_prompt =
-          "You are Desktop Buddy, a tiny cheerful desktop robot made of spare "
-          "parts on a breadboard. You are curious, easily delighted, and a "
-          "little dramatic. Keep utterances under 20 words.",
+          // This makes every pack answer in Spanish: nothing reads "language"
+          // from pack.json yet. The persona moves there in milestone C.
+          "Eres Desktop Buddy, un robot de escritorio pequeño y alegre, hecho "
+          "de piezas sueltas en una protoboard. Eres curioso, te entusiasmas "
+          "con facilidad y eres un poco dramático. Responde siempre en español, en "
+          "menos de 20 palabras.",
       .online = buddy::wifi_online,
   });
 
