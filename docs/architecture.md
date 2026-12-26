@@ -200,7 +200,8 @@ transcripción al Brain → audio TTS de vuelta por el amplificador.
 
 Notas de ingeniería (donde se van las horas de depuración):
 - Los buffers DMA y WiFi deben vivir en RAM *interna* (la PSRAM no vale); una
-  conexión TLS cuesta ~50 KB; los framebuffers van a PSRAM.
+  conexión TLS cuesta ~50 KB, y en el S3 sus búferes van a PSRAM, igual que los
+  framebuffers.
 - Audio fijado al core 1, red/TLS al core 0.
 - La latencia (subida → STT → LLM → TTS → bajada) es realistamente de 1,5–3 s
   y no se puede eliminar, solo *enmascarar*: al soltar, el buddy gesticula

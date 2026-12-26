@@ -39,12 +39,14 @@
 #include "cJSON.h"
 #include "driver/gpio.h"
 #include "esp_err.h"
+#include "esp_heap_caps.h"
 #include "esp_littlefs.h"
 #include "esp_log.h"
 #include "esp_mac.h"
 #include "esp_system.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "mbedtls/platform.h"
 #include "nvs_flash.h"
 #include "sdkconfig.h"
 
@@ -147,6 +149,15 @@ void say_line(const buddy::Event &ev) {
   buddy::bus().publish("speech.say", line);
 }
 
+#if CONFIG_MBEDTLS_CUSTOM_MEM_ALLOC
+// TLS needs tens of KB, and WiFi and DMA cannot leave the internal RAM: with
+// both in it, a question left 8-12 KB free. A board without PSRAM still works.
+void *tls_calloc(size_t n, size_t size) {
+  return heap_caps_calloc_prefer(n, size, 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT,
+                                 MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+}
+#endif
+
 // The one place that says what a buddy is before its owner changes anything.
 void load_config() {
   uint8_t mac[6] = {};
@@ -176,6 +187,12 @@ std::vector<std::string> face_names() {
 } // namespace
 
 extern "C" void app_main() {
+#if CONFIG_MBEDTLS_CUSTOM_MEM_ALLOC
+  // Before the WiFi, which uses it too. What mbedTLS took before app_main came
+  // from the same heap, so it can be freed here.
+  mbedtls_platform_set_calloc_free(tls_calloc, heap_caps_free);
+#endif
+
   // Not ESP_ERROR_CHECK. NO_FREE_PAGES and NEW_VERSION_FOUND are ordinary
   // outcomes after an OTA or a partition-table change, and aborting here is a
   // dark screen and a reboot loop with the reason only on a serial console

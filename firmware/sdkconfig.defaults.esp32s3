@@ -10,6 +10,10 @@ CONFIG_SPIRAM_SPEED_80M=y
 # fallback. With it on, the firmware boots and draws at 12-25 fps without the
 # eye cache; the local model still does not fit. No effect on a healthy N16R8.
 CONFIG_SPIRAM_IGNORE_NOTFOUND=y
+# mbedTLS takes its memory where main.cpp says: PSRAM first. Not
+# CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC, which has no fallback: without PSRAM it
+# fails before app_main, and the board restarts for ever.
+CONFIG_MBEDTLS_CUSTOM_MEM_ALLOC=y
 # The S3 has ECC acceleration, so the TLS handshake is fast — but keep the
 # generous watchdog window; it costs nothing.
 CONFIG_ESP_TASK_WDT_TIMEOUT_S=15

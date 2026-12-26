@@ -62,11 +62,8 @@ transcripciones: $0,20 con Groq contra $0,27 con OpenAI. Siete centavos.**
 **Lo que sí decide: un host TLS menos.** Cada turno de voz habla con STT →
 Claude → TTS. Con Groq son **tres hosts distintos**; con OpenAI haciendo STT y
 TTS son **dos**, y esa conexión se puede mantener viva a través de la llamada
-al cerebro. Importa porque una conexión TLS cuesta **~50 KB de RAM interna**
-(ver [architecture.md](architecture.md)), justo la memoria escasa —los búferes
-DMA y el WiFi no pueden vivir en PSRAM—, y porque un handshake mbedTLS en el
-ESP32 se mide en cientos de milisegundos contra un presupuesto total de
-1,5–3 s. Groq gana en inferencia (decenas de ms contra unos cientos), pero ese
+al cerebro. Importa porque un handshake mbedTLS en el ESP32 se mide en cientos
+de milisegundos contra un presupuesto total de 1,5–3 s. Groq gana en inferencia (decenas de ms contra unos cientos), pero ese
 ahorro es más pequeño que un handshake entero.
 
 > **Esto último está sin medir.** Es la única cifra que podría darle la vuelta
