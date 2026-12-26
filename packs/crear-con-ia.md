@@ -52,8 +52,9 @@ Lee el código antes de subirlo, sobre todo si viene de alguien que no conoces.
 | Caras: ojos, parpadeo y color | `faces/expressions.json` | hay que compilar y flashear |
 | Frases propias, una por línea | `lines/<cara>.txt` | hay que compilar y flashear |
 | Animaciones del anillo de luz | `moods` en `pack.json` | hay que compilar y flashear |
+| Carácter: quién es y cómo habla | `brain.system_prompt` en `pack.json` | hay que compilar y flashear |
 
-Para los tres últimos se edita `packs/zero/` en un clon del repositorio.
+Para los cuatro últimos se edita `packs/zero/` en un clon del repositorio.
 **Flashear también reemplaza el `main.be`** por el de `packs/zero`, así que
 guarda antes el que hayas editado en la web.
 
@@ -113,8 +114,8 @@ temperatura o presencia. Un pack no puede hacer nada «cada cinco minutos» ni
 - Repartirse en varios archivos `.be`. Solo se carga `main.be`.
 - Cambiar los bancos de frases de `lines/` desde la web. Con `buddy.line` usa los
   que ya están grabados; las frases nuevas van dentro de `main.be`, con `buddy.say`.
-- Cambiar el carácter base del cerebro, que está en el firmware. Sí puede
-  describir el personaje dentro de cada `buddy.ask`.
+- Cambiar el carácter (`brain.system_prompt`) desde la web. Sí puede describir
+  otro personaje dentro de cada `buddy.ask`.
 
 ## Límites
 
@@ -128,6 +129,8 @@ temperatura o presencia. Un pack no puede hacer nada «cada cinco minutos» ni
   `touch.down`. La respuesta tarda unos segundos.
 - El cerebro solo elige entre `neutral`, `happy`, `curious`, `sleepy`,
   `surprised`, `angry`, `sad` y `suspicious`. No conoce las caras que inventes.
+- `brain.system_prompt` puede tener hasta 1024 bytes, en UTF-8. Va con cada
+  pregunta: cuanto más largo, más cuesta cada respuesta.
 - `main.be` puede pesar hasta 32 KB, contando los bloques si se hizo con ellos,
   con menos de 10 bloques uno dentro de otro.
 - Un pack no puede publicar `system.*`, `config.*`, `boot.*`, `pack.*` ni
@@ -271,8 +274,9 @@ decenas que compartan palabras. Todos los ajustes están en el
 
 ### Si algo está mal escrito
 
-Si el archivo tiene un error de JSON, el buddy no se rompe: usa las caras o las
-animaciones de fábrica en lugar de las tuyas.
+Si el archivo tiene un error de JSON, el buddy no se rompe: usa las caras,
+las animaciones o el carácter de fábrica en lugar de los tuyos. Un error en el
+archivo de caras descarta el pack entero, también el carácter y las frases.
 
 ## Antes de entregar el código
 

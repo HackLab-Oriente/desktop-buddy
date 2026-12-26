@@ -288,9 +288,61 @@ static int test_moods() {
   return 0;
 }
 
+static int test_system_prompt() {
+  const char* problem;
+  auto parse = [&](const std::string& json) { return parse_system_prompt(json, &problem); };
+  auto prompt = [&](const std::string& text) {
+    return parse("{\"brain\":{\"system_prompt\":\"" + text + "\"}}");
+  };
+
+  CHECK(prompt("Eres un ni\xC3\xB1o.\\nHablas poco.") == "Eres un ni\xC3\xB1o.\nHablas poco.");
+  CHECK(!problem);
+
+  // Not saying who the buddy is is allowed, and is not a problem.
+  for (const char* none : {"", "{}", R"({"brain":{}})", R"({"system_prompt":"x"})"})
+    CHECK(parse(none).empty() && !problem);
+  CHECK(prompt(" \\n\\t ").empty() && !problem);
+
+  // Something there that cannot be used is.
+  for (const char* bad : {"{", "[]", "null", R"({"brain":"x"})", R"({"brain":["x"]})",
+                          R"({"brain":null})", R"({"brain":{"system_prompt":7}})",
+                          R"({"brain":{"system_prompt":null}})",
+                          R"({"brain":{"system_prompt":["x"]}})"})
+    CHECK(parse(bad).empty() && problem);
+  CHECK(parse(R"({"brain":)" + std::string(5000, '[')).empty() && problem);
+
+  // Too long is refused, not cut: half a character may say the opposite.
+  CHECK(prompt(std::string(kMaxSystemPrompt, 'a')).size() == kMaxSystemPrompt && !problem);
+  CHECK(prompt(std::string(kMaxSystemPrompt + 1, 'a')).empty() && problem);
+
+  // \u0000 cut the text there: "never" stayed and what it forbade was gone.
+  CHECK(prompt("Nunca\\u0000 hables de medicinas.").empty() && problem);
+  CHECK(prompt("\\u0000Eres un gato.").empty() && problem);
+  // Each one of these is six bytes in the request.
+  CHECK(prompt("Eres\\u0001 un gato.").empty() && problem);
+
+  // Not read yet, so it is said. The rest of the character stands.
+  CHECK(parse(R"({"brain":{"system_prompt":"Eres un gato.","guardrails":"x"}})") ==
+        "Eres un gato.");
+  CHECK(problem);
+  CHECK(parse(R"({"brain":{"guardrails":"x"}})").empty() && problem);
+
+  // A pack.json saved as Latin-1 parses, and then the API refuses every
+  // question: a buddy whose brain never answers, from one ñ.
+  CHECK(prompt("Eres un ni\xF1o.").empty() && problem);
+  CHECK(utf8_ok("a\xC3\xB1\xE2\x82\xAC\xF0\x9F\xA4\x96"));
+  CHECK(utf8_ok("\xED\x9F\xBF\xEE\x80\x80\xF4\x8F\xBF\xBF"));
+  for (const char* bad : {"\x80", "\xC3", "\xC3(", "\xC0\xAF", "\xE0\x80\xAF", "\xE2\x82",
+                          "\xED\xA0\x80", "\xF0\x80\x80\x80", "\xF0\x9F\xA4",
+                          "\xF4\x90\x80\x80", "\xF5\x80\x80\x80", "\xFF"})
+    CHECK(!utf8_ok(bad));
+  return 0;
+}
+
 int main() {
   if (test_expressions()) return 1;
   if (test_moods()) return 1;
+  if (test_system_prompt()) return 1;
   std::printf("pack parser: %d checks passed\n", checks);
   return 0;
 }

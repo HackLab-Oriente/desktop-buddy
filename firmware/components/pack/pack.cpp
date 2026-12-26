@@ -86,6 +86,22 @@ bool has_neutral(const std::vector<Emotion>& v) {
   return false;
 }
 
+std::string s_system_prompt;
+
+// Like the sentences: a bad one costs the character, never the face.
+bool load_system_prompt(const std::string& manifest) {
+  const char* problem = nullptr;
+  s_system_prompt = packparse::parse_system_prompt(manifest, &problem);
+  if (problem) ESP_LOGW(TAG, "pack.json: %s", problem);
+  if (s_system_prompt.empty()) {
+    ESP_LOGW(TAG, "no character in this pack — using the built-in one");
+    return false;
+  }
+  ESP_LOGI(TAG, "character from pack.json, %u bytes",
+           static_cast<unsigned>(s_system_prompt.size()));
+  return true;
+}
+
 // A board whose PSRAM failed still boots and draws, but only if this leaves the
 // internal RAM to the face: 115 KB in one block, asked for after the pack loads.
 constexpr size_t kLinesBytesNoPsram = 16 * 1024;
@@ -118,6 +134,8 @@ bool load_lines(const std::string& base, const std::string& manifest,
 }
 
 }  // namespace
+
+const std::string& pack_system_prompt() { return s_system_prompt; }
 
 bool pack_load(const char* root) {
   // The tables refuse a late swap by themselves; the sentences do not, and by now
@@ -172,7 +190,7 @@ bool pack_load(const char* root) {
   // degrades the documented way -- the ring keeps the current mood and warns --
   // instead of being rejected.
   if ((moods_present && !have_moods) || (emos_present && !have_emos)) {
-    ESP_LOGW(TAG, "%s has a malformed section — keeping all built-ins", root);
+    ESP_LOGW(TAG, "%s has a malformed section — built-in face, moods and character", root);
     return false;
   }
 
@@ -185,9 +203,10 @@ bool pack_load(const char* root) {
     for (int i = 0; i < emotion_count(); i++) names.push_back(emotions()[i].name);
 
   if (!have_moods && !have_emos) {
+    const bool have_prompt = load_system_prompt(json);
     const bool have_lines = load_lines(base, json, map_json, names);
     ESP_LOGI(TAG, "built-in face and moods: %s brings none", root);
-    return have_lines;
+    return have_prompt || have_lines;
   }
 
   for (const Mood& m : moods_new)
@@ -208,7 +227,8 @@ bool pack_load(const char* root) {
     ESP_LOGW(TAG, "tables are frozen — pack_load() ran too late");
     return false;
   }
-  // Last, so that a refused face never ends up with another pack's sentences.
+  // Last, so that a refused face never ends up with another pack's words.
+  load_system_prompt(json);
   load_lines(base, json, map_json, names);
   return true;
 }
