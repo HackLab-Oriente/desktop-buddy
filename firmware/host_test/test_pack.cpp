@@ -117,6 +117,11 @@ static int test_expressions() {
   // Accented and ñ names are the point of the format and must survive.
   CHECK(parse_expressions(R"({"neutral":{},"huraño":{"mood":"fuego"}})", v));
   CHECK(v.size() == 2 && v[1].name == "huraño");
+  // Every name goes to the API, and one it refuses would cost every answer.
+  CHECK(parse_expressions("{\"neutral\":{},\"hura\xF1o\":{}}", v));
+  CHECK(v.size() == 1);
+  CHECK(parse_expressions(R"({"a":{"blink_ms":900},"a":{"blink_ms":800}})", v));
+  CHECK(v.size() == 1 && v[0].blink_period_ms == 900);
 
   // register is postponed (#16): a pack may still declare it, and the loader
   // ignores it the way it ignores any key it does not know.

@@ -13,6 +13,7 @@
 //   - the document's nesting depth is checked BEFORE it is parsed
 #include "cJSON.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <string>
@@ -245,7 +246,11 @@ inline bool parse_expressions(const char* json, std::vector<Emotion>& out) {
 
     Emotion e;
     e.name = it->string;
-    if (!name_ok(e.name)) continue;
+    // The brain sends every name to the API, and one it refuses would cost every
+    // answer, not one face.
+    if (!name_ok(e.name) || !utf8_ok(e.name)) continue;
+    if (std::any_of(out.begin(), out.end(),
+                    [&](const Emotion& o) { return o.name == e.name; })) continue;
 
     const cJSON* eye = cJSON_GetObjectItemCaseSensitive(it, "eye");
     if (cJSON_IsObject(eye)) {
