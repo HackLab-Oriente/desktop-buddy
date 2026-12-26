@@ -391,7 +391,7 @@
 buddy.on(<span class="k">"touch.pet"</span>, def (ev)
   buddy.face.emotion(<span class="k">"happy"</span>)
   buddy.led.mood(<span class="k">"excited"</span>)
-  buddy.ask(<span class="k">"The user just petted you gently."</span>)   <span class="c"># → brain.ask</span>
+  buddy.ask(<span class="k">"Te acaban de acariciar con cuidado."</span>)   <span class="c"># → brain.ask</span>
 end)</pre>
         <p>La VM vive entera en la tarea de despacho del bus, así que los scripts no necesitan locks —
           y, en igual medida, un script lento retrasa a todos los demás. Por eso cada handler tiene
@@ -497,7 +497,7 @@ end)</pre>
   var CHAINS = {
     pet: {hint:"Una caricia con la red levantada: el reflejo pregunta al Brain, y la respuesta mueve la cara y el anillo.", steps:[
       [0,   "touch",  "touch.pet",   "pad0",        ["bus","berry","main"]],
-      [420, "berry",  "brain.ask",   "user petted you gently", ["bus","brain"], 1],
+      [420, "berry",  "brain.ask",   "Te acaban de acariciar", ["bus","brain"], 1],
       [260, "brain",  "brain.thinking", "",         ["bus","berry"]],
       [120, "berry",  "led.mood",    "thinking",    ["bus","ring"]],
       [1500,"brain",  "brain.reply", '{"utterance":"All forgiven!","emotion":"happy"}', ["bus","main"], 1],
@@ -521,7 +521,7 @@ end)</pre>
     offline: {hint:"La misma caricia sin red: la pregunta vuelve como brain.error y el reflejo pide una frase del pack. Nunca roto.", steps:[
       [0,   "touch", "touch.pet",  "pad0",   ["bus","berry","main"]],
       [420, "berry", "face.emotion","happy", ["bus","face","ring"]],
-      [260, "berry", "brain.ask",  "user petted you gently", ["bus","brain"], 1],
+      [260, "berry", "brain.ask",  "Te acaban de acariciar", ["bus","brain"], 1],
       [120, "brain", "brain.error","offline", ["bus","berry"], 1],
       [200, "berry", "speech.line","happy",   ["bus","main"]],
       [120, "main",  "face.say",   "Qué bueno que volviste.", ["bus","face"]]
