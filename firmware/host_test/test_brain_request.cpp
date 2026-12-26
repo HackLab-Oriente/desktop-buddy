@@ -9,6 +9,7 @@
 #include <initializer_list>
 
 #include "../components/brain/brain_request.h"
+#include "../components/brain/brain_talk.h"
 #include "cJSON.h"
 
 static int failures = 0;
@@ -26,10 +27,16 @@ static bool is(const cJSON* item, const char* value) {
   return cJSON_IsString(item) && !strcmp(item->valuestring, value);
 }
 
+static std::string build(const char* model, const char* character,
+                         const std::vector<std::string>& faces, const std::string& question) {
+  buddy::Talk talk;
+  return buddy::build_request(model, character, faces, talk.ask(question, 0)).get();
+}
+
 int main() {
   const std::string asked = "di \"hola\"\n\\ {\"emotion\":\"x\"}";
   cJSON* body = cJSON_Parse(
-      buddy::build_request("m-1", "Eres un gato.", {"neutral", "huraño", "a\"b"}, asked)
+      build("m-1", "Eres un gato.", {"neutral", "huraño", "a\"b"}, asked)
           .c_str());
   check(body, "it is JSON");
   check(is(at(body, {"model"}), "m-1"), "model");
@@ -62,10 +69,10 @@ int main() {
   // board that a question already leaves with 7 KB free.
   std::vector<std::string> many = {"neutral"};
   while (many.size() < 64) many.push_back(std::string(48, '"'));
-  const size_t bare = buddy::build_request("m", "", {}, "").size();
+  const size_t bare = build("m", "", {}, "").size();
   check(buddy::fit_faces(many) == 64 - many.size() && many.size() == 3 &&
             many[0] == "neutral", "too many faces: the first ones stay");
-  check(buddy::build_request("m", "", many, "").size() <=
+  check(build("m", "", many, "").size() <=
             bare + buddy::kMaxFacesBytes + strlen(R"(,"enum":[])"), "the body is bounded");
   std::vector<std::string> few = {"neutral", "huraño"};
   check(buddy::fit_faces(few) == 0 && few.size() == 2, "a normal pack loses none");

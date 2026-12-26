@@ -1,15 +1,19 @@
 #include "brain.h"
 #include "brain_reply.h"
 #include "brain_request.h"
+#include "brain_talk.h"
 #include "bus.h"
 
+#include <atomic>
 #include <cstring>
+#include <functional>
 #include <string>
 
 #include "cJSON.h"
 #include "esp_crt_bundle.h"
 #include "esp_http_client.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "sdkconfig.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
@@ -22,6 +26,8 @@ namespace {
 
 BrainConfig s_cfg;
 BrainAccess s_access;  // brain_task only
+Talk s_talk;           // brain_task only
+std::atomic<uint32_t> s_packs{0};   // how many times the pack changed
 QueueHandle_t s_asks;  // queue of char* (heap-owned), so the bus task never blocks on TLS
 
 // Kept across requests because the TLS handshake is ~1.9 s on the S3 and 3-6 s
@@ -68,16 +74,18 @@ void drop_client() {
 
 // Non-streaming for the PoC; v1 streams so the face reacts as tokens arrive.
 // Returns the response body, or empty with `reason` set.
-std::string call_claude(const std::string& user_text, const char** reason) {
+std::string call_claude(const std::string& character, const cJSON* messages,
+                        const char** reason) {
   std::vector<std::string> faces = s_cfg.faces();
   if (const size_t dropped = fit_faces(faces))
     ESP_LOGW(TAG, "too many face names: Claude cannot pick the last %d", (int)dropped);
-  const std::string body = build_request(s_access.model, s_cfg.character(), faces, user_text);
-  if (body.empty()) { *reason = brain_error::kTimeout; return ""; }
+  const JsonText body = build_request(s_access.model, character, faces, messages);
+  const int body_len = body ? strlen(body.get()) : 0;
+  if (!body_len) { *reason = brain_error::kTimeout; return ""; }
 
 #if CONFIG_BUDDY_DEBUG
   ESP_LOGI(TAG, "POST /v1/messages model=%s body=%d bytes", s_access.model.c_str(),
-           (int)body.size());
+           body_len);
 #endif
 
   *reason = brain_error::kTimeout;
@@ -88,14 +96,14 @@ std::string call_claude(const std::string& user_text, const char** reason) {
   for (int attempt = 0; attempt < 2 && !got_answer; attempt++) {
     esp_http_client_handle_t client = ensure_client();
     if (!client) break;
-    esp_err_t err = esp_http_client_open(client, body.size());
+    esp_err_t err = esp_http_client_open(client, body_len);
     if (err != ESP_OK) {
       ESP_LOGW(TAG, "open failed (%s), %s", esp_err_to_name(err),
                attempt == 0 ? "reconnecting" : "giving up");
       drop_client();
       continue;
     }
-    if (esp_http_client_write(client, body.data(), body.size()) < 0 ||
+    if (esp_http_client_write(client, body.get(), body_len) < 0 ||
         esp_http_client_fetch_headers(client) < 0) {
       ESP_LOGW(TAG, "write/headers failed on kept-alive connection, %s",
                attempt == 0 ? "reconnecting" : "giving up");
@@ -148,8 +156,12 @@ void finish(const char* reason) {
   if (reason) bus().publish("brain.error", reason);
 }
 
+int64_t now_ms() { return esp_timer_get_time() / 1000; }
+
 void brain_task(void*) {
   char* ask;
+  uint32_t packs = 0;
+  size_t who = 0;
   for (;;) {
     if (xQueueReceive(s_asks, &ask, portMAX_DELAY) != pdTRUE) continue;
     bus().publish("brain.thinking");
@@ -157,8 +169,16 @@ void brain_task(void*) {
     // The key is a header of the client that is kept between questions.
     if (now.api_key != s_access.api_key) drop_client();
     s_access = std::move(now);
+    const std::string character = s_cfg.character();
+    // Its old answers would teach a new character to go on as the one before.
+    // Looked at here, so an answer that arrives after the change is forgotten too.
+    const uint32_t packs_now = s_packs;
+    const size_t who_now = std::hash<std::string>{}(character);
+    if (packs_now != packs || who_now != who) s_talk.forget();
+    packs = packs_now;
+    who = who_now;
     const char* reason = nullptr;
-    std::string raw = call_claude(ask, &reason);
+    std::string raw = call_claude(character, s_talk.ask(ask, now_ms()), &reason);
     free(ask);
     if (raw.empty()) { finish(reason ? reason : brain_error::kTimeout); continue; }
 
@@ -167,6 +187,8 @@ void brain_task(void*) {
     // Before the reply or the error, so a pack knows it when either arrives.
     if (reply.reasoned) bus().publish("brain.reasoned");
     if (reply.text) {
+      // The API refuses a message with no words in it.
+      if (reply.finished && *reply.text) s_talk.answered(reply.text, now_ms());
       // No brain.idle here: brain.reply carries an expression, and its own mood
       // ends the thinking spin. main.cpp signals rest only if the reply names no
       // usable expression. Publishing idle here too would override the reply's
@@ -196,6 +218,7 @@ bool brain_start(const BrainConfig& cfg) {
     });
     return false;
   }
+  bus().subscribe("pack.changed", [](const Event&) { s_packs++; });
   // An ask that cannot be answered gets a reason instead of vanishing. A
   // workshop board with no key is the common case, and silence there is the
   // most common way a buddy looks broken.

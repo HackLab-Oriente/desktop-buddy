@@ -3,8 +3,11 @@
 // host_test/test_brain_request.cpp can read it back.
 
 #include <cstddef>
+#include <memory>
 #include <string>
 #include <vector>
+
+#include "cJSON.h"
 
 namespace buddy {
 
@@ -16,9 +19,15 @@ constexpr size_t kMaxFacesBytes = 256;
 // how many it took out.
 size_t fit_faces(std::vector<std::string>& faces);
 
-// `faces` are the emotions the API is told to choose from.
-std::string build_request(const std::string& model, const std::string& character,
-                          const std::vector<std::string>& faces,
-                          const std::string& user_text);
+struct CJsonFree {
+  void operator()(char* text) const { cJSON_free(text); }
+};
+// Not a std::string, which would copy the whole conversation to internal RAM.
+using JsonText = std::unique_ptr<char, CJsonFree>;
+
+// `faces` are the emotions the API is told to choose from. `messages` is what
+// Talk::ask() gives. Null when there is no memory for it.
+JsonText build_request(const std::string& model, const std::string& character,
+                       const std::vector<std::string>& faces, const cJSON* messages);
 
 }  // namespace buddy

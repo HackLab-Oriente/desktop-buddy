@@ -11,6 +11,9 @@ struct BrainReply {
   // It holds a thinking block. Only the fact: Claude leaves the text of the
   // thinking out by default.
   bool reasoned = false;
+  // Claude finished what it was saying. Cut short, or a refusal, it is no turn
+  // of a conversation.
+  bool finished = false;
 };
 
 BrainReply read_reply(const cJSON* resp);

@@ -51,6 +51,21 @@ int main() {
             "stop_reason":"max_tokens"})", "{\"emo", false);
   check("refusal", R"({"content":[],"stop_reason":"refusal"})", nullptr, false);
 
+  // Only what Claude finished saying is remembered.
+  const auto finished = [](const char* json) {
+    cJSON* resp = cJSON_Parse(json);
+    const bool yes = buddy::read_reply(resp).finished;
+    cJSON_Delete(resp);
+    return yes;
+  };
+  if (!finished(R"({"content":[],"stop_reason":"end_turn"})") ||
+      finished(R"({"content":[],"stop_reason":"max_tokens"})") ||
+      finished(R"({"content":[],"stop_reason":"refusal"})") || finished("{}") ||
+      finished("<html>")) {
+    printf("FAIL finished\n");
+    failures++;
+  }
+
   // Not a response at all.
   check("not JSON", "<html>", nullptr, false);
   check("no content", "{}", nullptr, false);

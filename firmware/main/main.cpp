@@ -164,6 +164,13 @@ void *tls_calloc(size_t n, size_t size) {
 }
 #endif
 
+// The same for JSON: a question carries the whole conversation, more than once
+// while it is being written.
+void *json_malloc(size_t n) {
+  return heap_caps_malloc_prefer(n, 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT,
+                                 MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+}
+
 // The one place that says what a buddy is before its owner changes anything.
 void load_config() {
   uint8_t mac[6] = {};
@@ -216,6 +223,8 @@ extern "C" void app_main() {
   // from the same heap, so it can be freed here.
   mbedtls_platform_set_calloc_free(tls_calloc, heap_caps_free);
 #endif
+  cJSON_Hooks json = {json_malloc, heap_caps_free};
+  cJSON_InitHooks(&json);
 
   // Not ESP_ERROR_CHECK. NO_FREE_PAGES and NEW_VERSION_FOUND are ordinary
   // outcomes after an OTA or a partition-table change, and aborting here is a

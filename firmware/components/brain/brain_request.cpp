@@ -46,9 +46,8 @@ size_t fit_faces(std::vector<std::string>& faces) {
   return dropped;
 }
 
-std::string build_request(const std::string& model, const std::string& character,
-                          const std::vector<std::string>& faces,
-                          const std::string& user_text) {
+JsonText build_request(const std::string& model, const std::string& character,
+                       const std::vector<std::string>& faces, const cJSON* messages) {
   cJSON* root = cJSON_CreateObject();
   cJSON_AddStringToObject(root, "model", model.c_str());
   // Thinking counts too. A reply is about 40 tokens; this is only a ceiling.
@@ -65,15 +64,10 @@ std::string build_request(const std::string& model, const std::string& character
       " character instead.";
   cJSON_AddStringToObject(root, "system", system.c_str());
   add_format(root, faces);
-  cJSON* msgs = cJSON_AddArrayToObject(root, "messages");
-  cJSON* m = cJSON_CreateObject();
-  cJSON_AddStringToObject(m, "role", "user");
-  cJSON_AddStringToObject(m, "content", user_text.c_str());
-  cJSON_AddItemToArray(msgs, m);
-  char* out = cJSON_PrintUnformatted(root);
+  // A reference: cJSON_Delete(root) leaves it alone, and nothing here writes to it.
+  cJSON_AddItemReferenceToObject(root, "messages", const_cast<cJSON*>(messages));
+  JsonText body(cJSON_PrintUnformatted(root));
   cJSON_Delete(root);
-  std::string body = out ? out : "";
-  cJSON_free(out);
   return body;
 }
 

@@ -19,6 +19,7 @@ BrainReply read_reply(const cJSON* resp) {
     const cJSON* text = cJSON_GetObjectItem(block, "text");
     if (!out.text && cJSON_IsString(text)) out.text = text->valuestring;
   }
+  out.finished = is(cJSON_GetObjectItem(resp, "stop_reason"), "end_turn");
   return out;
 }
 
