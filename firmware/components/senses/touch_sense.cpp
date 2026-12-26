@@ -12,6 +12,10 @@
 #include "freertos/task.h"
 #include "soc/soc_caps.h"
 
+#if SOC_TOUCH_SENSOR_VERSION != 2
+#error "only touch hw v2 (ESP32-S3): v1 reads lower when touched, and this expects higher"
+#endif
+
 static const char* TAG = "touch";
 
 namespace buddy {
@@ -20,27 +24,8 @@ namespace {
 touch_channel_handle_t s_chan = nullptr;
 const char* s_pad = "pad0";
 
-// The identity mapping is an S3 fact. Assumed on the classic ESP32 it made the
-// default GPIO 4 read channel 4 = T4 = GPIO13, the RC522 MOSI pin.
-int channel_for_gpio(int gpio) {
-#if SOC_TOUCH_SENSOR_VERSION == 1
-  switch (gpio) {
-    case 4:  return 0;
-    case 0:  return 1;
-    case 2:  return 2;
-    case 15: return 3;
-    case 13: return 4;
-    case 12: return 5;
-    case 14: return 6;
-    case 27: return 7;
-    case 33: return 8;
-    case 32: return 9;
-    default: return -1;
-  }
-#else
-  return (gpio >= 1 && gpio <= 14) ? gpio : -1;   // S3: channel n == GPIO n
-#endif
-}
+// S3: channel n == GPIO n.
+int channel_for_gpio(int gpio) { return (gpio >= 1 && gpio <= 14) ? gpio : -1; }
 
 // False on read failure. Silently returning 0 gave a baseline of 0, a
 // threshold of 0, and a permanent touch.
@@ -73,22 +58,8 @@ void touch_task(void*) {
     vTaskDelete(nullptr);
     return;
   }
-  // The two touch generations read in OPPOSITE directions: on hw v2 (S3) a
-  // touch RAISES the reading, on v1 (classic ESP32) it LOWERS it. This cost us
-  // an evening once, so it is a branch and not an assumption. S3 deltas are
-  // large (~30%+), so a 15% band is both sensitive and noise-safe; the
-  // two-sample confirm below guards the rest.
-#if SOC_TOUCH_SENSOR_VERSION == 1
-  uint32_t threshold = static_cast<uint32_t>(uint64_t(baseline) * 9 / 10);   // 10% BELOW
-  const bool touch_raises = false;
-#else
-  uint32_t threshold = static_cast<uint32_t>(uint64_t(baseline) * 115 / 100);  // 15% above
-  const bool touch_raises = true;
-#endif
-  ESP_LOGI(TAG, "baseline=%u threshold=%u (touch %s)", (unsigned)baseline,
-           (unsigned)threshold, touch_raises ? "raises" : "lowers");
-
-  TouchGesturesFSM fsm(baseline, threshold, touch_raises);
+  TouchGesturesFSM fsm(baseline);
+  ESP_LOGI(TAG, "baseline=%u threshold=%u", (unsigned)baseline, (unsigned)fsm.get_threshold());
 
 #if CONFIG_BUDDY_DEBUG
   int tick = 0;
@@ -153,29 +124,16 @@ bool touch_start(int gpio_touch_pad, const char* pad_name) {
   }
 
   static touch_sensor_sample_config_t sample_cfg[TOUCH_SAMPLE_CFG_NUM] = {
-#if SOC_TOUCH_SENSOR_VERSION == 1
-      TOUCH_SENSOR_V1_DEFAULT_SAMPLE_CONFIG(5.0, TOUCH_VOLT_LIM_L_0V5, TOUCH_VOLT_LIM_H_1V7),
-#elif SOC_TOUCH_SENSOR_VERSION == 2
       TOUCH_SENSOR_V2_DEFAULT_SAMPLE_CONFIG(500, TOUCH_VOLT_LIM_L_0V5, TOUCH_VOLT_LIM_H_2V2),
-#else
-#error "unsupported touch hw version"
-#endif
   };
   touch_sensor_config_t sens_cfg = TOUCH_SENSOR_DEFAULT_BASIC_CONFIG(TOUCH_SAMPLE_CFG_NUM, sample_cfg);
   touch_sensor_handle_t sens = nullptr;
   TRY(touch_sensor_new_controller(&sens_cfg, &sens), "touch controller");
 
   touch_channel_config_t chan_cfg = {};
-#if SOC_TOUCH_SENSOR_VERSION == 1
-  chan_cfg.abs_active_thresh[0] = 1;  // we do our own thresholding in the task
-  chan_cfg.charge_speed = TOUCH_CHARGE_SPEED_7;
-  chan_cfg.init_charge_volt = TOUCH_INIT_CHARGE_VOLT_DEFAULT;
-  chan_cfg.group = TOUCH_CHAN_TRIG_GROUP_BOTH;
-#else
   chan_cfg.active_thresh[0] = 1;  // we do our own thresholding in the task
   chan_cfg.charge_speed = TOUCH_CHARGE_SPEED_7;
   chan_cfg.init_charge_volt = TOUCH_INIT_CHARGE_VOLT_DEFAULT;
-#endif
   TRY(touch_sensor_new_channel(sens, chan_id, &chan_cfg, &s_chan), "touch channel");
 
   touch_sensor_filter_config_t filter_cfg = TOUCH_SENSOR_DEFAULT_FILTER_CONFIG();

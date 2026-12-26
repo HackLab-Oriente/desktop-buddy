@@ -48,8 +48,8 @@ del S3 (7–12) **no sirven aquí**: en el clásico 6–11 son la flash del chip
 
 - Un jumper macho pelado en GPIO **4** (T0). El extremo de metal expuesto es
   la almohadilla; luego, pégalo a cinta de cobre para una de verdad.
-- En el clásico, tocar **baja** la lectura (en el S3 la sube). El firmware ya
-  lo sabe; se menciona porque es la trampa clásica al depurar.
+- En el clásico, tocar **baja** la lectura (en el S3 la sube). El firmware
+  actual solo admite la del S3.
 
 ## Anillo WS2812 (12 LED)
 
