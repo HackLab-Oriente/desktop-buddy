@@ -316,11 +316,22 @@ static int test_pack_load(const std::string& zero) {
   stub_psram = 8 << 20;
   put("pack.json", R"({"expressions":{"map":"otra.json"}})");
 
-  // A pack refused for its face brings no sentences.
+  // The character comes with the pack, and leaves with it.
+  CHECK(pack_system_prompt().empty());
+  put("pack.json", R"({"expressions":{"map":"otra.json"},"brain":{"system_prompt":"Eres un gato."}})");
+  CHECK(pack_load(dir.c_str()) && pack_system_prompt() == "Eres un gato.");
+  put("pack.json", R"({"expressions":{"map":"otra.json"},"brain":{"system_prompt":7}})");
+  CHECK(pack_load(dir.c_str()) && pack_system_prompt().empty());
+  put("pack.json", R"({"expressions":{"map":"no.json"},"brain":{"system_prompt":"Eres un perro."}})");
+  CHECK(pack_load(dir.c_str()) && pack_system_prompt() == "Eres un perro.");
+
+  // A pack refused for its face brings no sentences, and no character.
+  put("pack.json", R"({"expressions":{"map":"otra.json"},"brain":{"system_prompt":"Eres un gato."}})");
   put("otra.json", "{");
   put("lines/neutral.txt", "Otra.\n");
   CHECK(!pack_load(dir.c_str()));
   CHECK(say("neutral") == "Aqui.");
+  CHECK(pack_system_prompt() == "Eres un perro.");
   fs::remove_all(dir);
 
   // The pack every board ships with.
@@ -340,6 +351,7 @@ static int test_pack_load(const std::string& zero) {
   CHECK(p.banks.size() == names.size());
   CHECK(pack_load(zero.c_str()));
   for (const std::string& n : names) CHECK(lines_has(n.c_str()));
+  CHECK(pack_system_prompt().find("Desktop Buddy") != std::string::npos);
   const LineStats s = lines_stats();
   std::printf("packs/zero: %zu sentences, %zu chains, %zu bytes\n", s.lines, s.chains, s.bytes);
 

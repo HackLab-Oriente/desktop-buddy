@@ -78,9 +78,13 @@ ambos, así el contenido puede migrar de nivel sin tocar scripts.
 - `api_level`: la versión de la API de scripts del framework a la que apunta
 el pack; el loader rechaza packs del futuro y corre los antiguos en modo
 compatibilidad.
-- `brain.system_prompt` + `guardrails`: los guardarraíles se concatenan de
-forma no negociable después del prompt — los packs tipo kiosco (de cara al
-público) viven o mueren por este campo.
+- `brain.system_prompt`: quién es el buddy y cómo habla, incluido el idioma en
+que responde (`language` todavía no lo decide). Va con cada pregunta, hasta 1024
+bytes en UTF-8. El firmware le añade después el formato de la respuesta. Si falta
+o no sirve, usa un carácter mínimo propio y lo dice en el log.
+- `brain.guardrails`: **todavía no se lee**, y el log lo avisa. Se concatenarán de forma no
+negociable después del prompt — los packs tipo kiosco (de cara al público) viven
+o mueren por este campo. Mientras tanto, esas reglas van en `system_prompt`.
 - `voice.mode`: `"live"` (siempre TTS), `"cached-first"` (reproduce un
 archivo de media si el reflejo lo nombra, TTS si no).
 

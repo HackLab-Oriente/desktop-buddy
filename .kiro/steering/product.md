@@ -49,8 +49,8 @@ actions is a collective decision, so prefer structures the group can change
 without a rewrite, and present options rather than a chosen aesthetic.
 
 That is why expressions and moods are pack data (`faces/expressions.json` and
-`pack.json`), not a C++ table. The system prompt is the piece still compiled in
-(`main.cpp`); it belongs in the pack too.
+`pack.json`), not a C++ table. So is the system prompt, `brain.system_prompt` in
+`pack.json`; `main.cpp` only keeps a minimal one for a pack without it.
 
 ## Open Decisions
 
