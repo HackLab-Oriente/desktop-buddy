@@ -1,4 +1,5 @@
 idf_component_register(
   SRCS "main.cpp"
   REQUIRES bus senses expressions lines pack brain net webui berry_host config nvs_flash
+           heap mbedtls
 )
