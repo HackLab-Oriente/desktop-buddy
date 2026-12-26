@@ -95,10 +95,14 @@ void wifi_handler(void*, esp_event_base_t base, int32_t id, void* data) {
     s_sta_started = true;
     s_need_connect = true;
   } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
-    if (s_has_ip.exchange(false)) ESP_LOGW(TAG, "wifi lost, retrying");
+    const auto* ev = static_cast<wifi_event_sta_disconnected_t*>(data);
+    // Every attempt and not only the last: a network that takes several is told
+    // apart by these numbers, the WIFI_REASON_* of esp_wifi_types_generic.h.
+    ESP_LOGW(TAG, "%s, disconnect reason=%u rssi=%d", s_has_ip.exchange(false) ? "wifi lost" : "not joined",
+             ev->reason, ev->rssi);
     // One attempt can miss a network that is there. One that got as far as the
     // password says more, so nothing later replaces it.
-    const JoinFailure why = join_failure(static_cast<wifi_event_sta_disconnected_t*>(data)->reason);
+    const JoinFailure why = join_failure(ev->reason);
     if (s_ap_mode) {   // about the network on trial, not the one of this boot
       s_drop_reason = why;
       s_dropped = true;
