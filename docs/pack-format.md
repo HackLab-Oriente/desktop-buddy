@@ -54,6 +54,17 @@ ambos, así el contenido puede migrar de nivel sin tocar scripts.
 
 
 
+### El pack del firmware y el tuyo
+
+`packs/zero` viaja dentro de la app, y el firmware lo deja en
+`/flash/packs/zero/` en cada arranque, igual al suyo. Por eso no se modifica: el
+primer cambio que el dueño guarda desde la web lo copia a `/flash/packs/mi-buddy/`,
+con ese `id`, y ese queda activo (`pack.active`, en
+[config-api.md](config-api.md)). Actualizar el firmware cambia `zero` y no toca
+la copia. Si el pack activo falta o no carga, el buddy arranca con `zero`.
+
+
+
 ## Manifiesto (`pack.json`)
 
 ```json

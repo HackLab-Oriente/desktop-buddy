@@ -10,7 +10,7 @@ static const char* TAG = "berry";
 #ifndef HAVE_BERRY
 
 namespace buddy {
-bool berry_host_start() {
+bool berry_host_start(const std::string&, bool (*)(std::string*)) {
   ESP_LOGW(TAG, "Berry not compiled in (submodule missing) — using C reflexes");
   return false;
 }
@@ -47,7 +47,8 @@ namespace {
 
 bvm* s_vm = nullptr;
 
-constexpr char kMainScript[] = BUDDY_FLASH "/reflexes/main.be";
+std::string s_main;                     // the bus task's, once it runs
+bool (*s_save_to)(std::string*) = nullptr;
 constexpr size_t kMaxErrorBytes = 256;
 constexpr size_t kMaxEventName = 64;
 constexpr size_t kMaxPayload = 1024;
@@ -332,8 +333,12 @@ ReloadResult replace_main() {
   if (!load_vm(script, &result.error)) {
     result.status = ReloadStatus::kRefused;
   } else {
-    mkdir(BUDDY_FLASH "/reflexes", 0755);
-    if (rename(kStagedScript, kMainScript) != 0) {
+    std::string to = s_main;
+    const bool somewhere = !s_save_to || s_save_to(&to);
+    mkdir(to.substr(0, to.rfind('/')).c_str(), 0755);
+    if (somewhere && rename(kStagedScript, to.c_str()) == 0) {
+      s_main = std::move(to);
+    } else {
       be_vm_delete(s_vm);
       use_vm(previous);
       result.status = ReloadStatus::kNotSaved;
@@ -411,18 +416,20 @@ size_t stack_left() {
 
 int64_t now_us() { return esp_timer_get_time(); }
 
-bool berry_host_start() {
+bool berry_host_start(const std::string& main_script, bool (*save_to)(std::string*)) {
+  s_main = main_script;
+  s_save_to = save_to;
   // This first load is on the main task; every later one is on the bus task.
   // Safe only because the "*" subscription below does not exist yet.
   const bool failed = trial_failed();
   s_trial = 0;
   if (!failed) trial_begin(kBootTrialUs);
   unlink(kStagedScript);   // an upload that took the board down
-  const std::string script = failed ? "" : read_file(kMainScript);
+  const std::string script = failed ? "" : read_file(s_main.c_str());
   if (failed)
     ESP_LOGE(TAG, "main.be crashed or hung the last boot — skipped, upload another");
   else if (script.empty())
-    ESP_LOGW(TAG, "no %s — upload one via the web UI", kMainScript);
+    ESP_LOGW(TAG, "no %s — upload one via the web UI", s_main.c_str());
   std::string error;   // already logged, and at boot nobody is waiting for it
   if (load_vm(script, &error) && !script.empty()) ESP_LOGI(TAG, "reflexes loaded");
   s_job_done = xSemaphoreCreateBinary();

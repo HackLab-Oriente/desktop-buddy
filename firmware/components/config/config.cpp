@@ -31,6 +31,7 @@ constexpr Stored kStored[] = {
     {"brain.key", "brain", &Config::brain_api_key, &ConfigChange::brain_api_key},
     {"auth.mode", "auth", &Config::auth_mode, &ConfigChange::auth_mode},
     {"auth.pass", "auth", &Config::auth_password, &ConfigChange::auth_password},
+    {"pack.active", "pack", &Config::pack_active, &ConfigChange::pack_active},
 };
 
 std::mutex s_mu;

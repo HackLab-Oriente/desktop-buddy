@@ -1,5 +1,5 @@
 #pragma once
-// Berry VM host: loads /flash/reflexes/main.be, bridges bus events into script
+// Berry VM host: loads the active pack's reflexes/main.be, bridges bus events into script
 // handlers, and swaps in an uploaded script when asked.
 //
 // Consumes: *              every event, so a pack can react to anything the
@@ -30,7 +30,13 @@ namespace buddy {
 
 // Returns false when Berry isn't compiled in (submodule missing) — main.cpp
 // falls back to C reflexes so PoCs still run.
-bool berry_host_start();
+//
+// `main_script` is where the reflexes are. `save_to`, if given, is asked on the
+// bus task where an accepted upload goes, which may be another place from then
+// on: the pack that comes with the firmware is not written to. It returns false
+// if there is nowhere to put it.
+bool berry_host_start(const std::string& main_script,
+                      bool (*save_to)(std::string* main_script) = nullptr);
 
 constexpr size_t kMaxScriptBytes = 32 * 1024;
 

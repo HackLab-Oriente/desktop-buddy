@@ -317,7 +317,6 @@ form select {
 
 .board [data-piece="base"],
 .board [data-piece="boot"],
-.board [data-piece="leds"],
 .board [data-piece="voice"] {
   cursor: default;
 }
@@ -535,10 +534,10 @@ svg.wires .on path {
   #part-device { order: 1; }
   #part-wifi { order: 2; }
   #part-brain { order: 3; }
-  #part-reflexes { order: 4; }
-  #part-auth { order: 5; }
-  #part-boot { order: 6; }
-  #part-leds { order: 7; }
+  #part-leds { order: 4; }
+  #part-reflexes { order: 5; }
+  #part-auth { order: 6; }
+  #part-boot { order: 7; }
   #part-voice { order: 8; }
 }
 

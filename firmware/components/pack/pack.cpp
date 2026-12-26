@@ -1,19 +1,43 @@
 #include "pack.h"
 
 #include <cstdio>
+#include <mutex>
 #include <string>
+#include <sys/stat.h>
 #include <vector>
 
+#include "bus.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_random.h"
+#include "pack_edit.h"
 #include "pack_lines.h"
 #include "pack_parse.h"
+#include "pack_store.h"
+#include "sdkconfig.h"
 
 static const char* TAG = "pack";
 
+#ifndef BUDDY_FLASH   // the host test points it at a temporary directory
+#define BUDDY_FLASH "/flash"
+#endif
+
+extern const char zero_pack_start[] asm("_binary_zero_pack_bin_start");
+extern const char zero_pack_end[] asm("_binary_zero_pack_bin_end");
+
 namespace buddy {
 namespace {
+
+constexpr char kPacks[] = BUDDY_FLASH "/packs";
+
+// What tasks other than the bus's read.
+std::mutex s_mu;
+std::string s_active = kFactoryPack;
+std::string s_system_prompt;
+
+bool (*s_save_active)(const std::string&) = nullptr;
+
+std::string root_of(const std::string& id) { return std::string(kPacks) + "/" + id; }
 
 // Packs live in a 4 MB partition, but a config file that big is a bug or an
 // attack, and read_file() runs before the face is up. 64 KB is generous for
@@ -86,19 +110,21 @@ bool has_neutral(const std::vector<Emotion>& v) {
   return false;
 }
 
-std::string s_system_prompt;
-
 // Like the sentences: a bad one costs the character, never the face.
 bool load_system_prompt(const std::string& manifest) {
   const char* problem = nullptr;
-  s_system_prompt = packparse::parse_system_prompt(manifest, &problem);
+  const std::string prompt = packparse::parse_system_prompt(manifest, &problem);
   if (problem) ESP_LOGW(TAG, "pack.json: %s", problem);
-  if (s_system_prompt.empty()) {
+  {
+    std::lock_guard<std::mutex> lock(s_mu);
+    s_system_prompt = prompt;
+  }
+  if (prompt.empty()) {
     ESP_LOGW(TAG, "no character in this pack — using the built-in one");
     return false;
   }
   ESP_LOGI(TAG, "character from pack.json, %u bytes",
-           static_cast<unsigned>(s_system_prompt.size()));
+           static_cast<unsigned>(prompt.size()));
   return true;
 }
 
@@ -106,21 +132,34 @@ bool load_system_prompt(const std::string& manifest) {
 // internal RAM to the face: 115 KB in one block, asked for after the pack loads.
 constexpr size_t kLinesBytesNoPsram = 16 * 1024;
 
-// Whatever is wrong here costs sentences, never the face: it is logged and the
-// rest of the pack stands.
-bool load_lines(const std::string& base, const std::string& manifest,
-                const std::string& map, const std::vector<std::string>& names) {
+packparse::PackLines read_all_lines(const std::string& base, const std::string& manifest,
+                                    const std::string& map,
+                                    const std::vector<std::string>& names,
+                                    const std::string& instead = "",
+                                    const std::string& text = "") {
   const bool psram = heap_caps_get_total_size(MALLOC_CAP_SPIRAM) > 0;
   const size_t budget = psram ? packparse::kMaxLinesBytes : kLinesBytesNoPsram;
   const long max_file = psram ? kMaxFileBytes : static_cast<long>(kLinesBytesNoPsram);
   packparse::PackLines p = packparse::read_lines(
       manifest, map, names,
       [&](const std::string& path, std::string& out) {
+        if (path == instead) {   // not saved yet
+          out = text;
+          return !out.empty();
+        }
         return read_file(base + "/" + path, out, max_file);
       },
       budget);
   if (!psram)
     for (auto& o : p.opts) o.second.use_markov = false;
+  return p;
+}
+
+// Whatever is wrong here costs sentences, never the face: it is logged and the
+// rest of the pack stands.
+bool load_lines(const std::string& base, const std::string& manifest,
+                const std::string& map, const std::vector<std::string>& names) {
+  packparse::PackLines p = read_all_lines(base, manifest, map, names);
   for (const std::string& what : p.problems) ESP_LOGW(TAG, "%s", what.c_str());
   if (!set_lines(std::move(p.banks), p.pools, p.opts, esp_random())) {
     ESP_LOGW(TAG, "no sentences in this pack");
@@ -133,9 +172,195 @@ bool load_lines(const std::string& base, const std::string& manifest,
   return true;
 }
 
+std::vector<std::string> face_names() {
+  std::vector<std::string> names;
+  for (int i = 0; i < emotion_count(); i++) names.push_back(emotions()[i].name);
+  return names;
+}
+
+bool save_file(const std::string& path, const std::string& text) {
+  return packstore::write_file(path, text.data(), text.size());
+}
+
+void use_pack(const std::string& id) {
+  std::lock_guard<std::mutex> lock(s_mu);
+  s_active = id;
+}
+
+// A copy of zero, active. `reflexes`, if not empty, takes the place of zero's.
+bool own_copy(const std::string& reflexes) {
+  std::string id = "mi-buddy";
+  // One that is there and not active is somebody's work: a factory reset
+  // forgets which pack was active.
+  for (int n = 2; packstore::exists(root_of(id)); n++) {
+    if (n > 99) return false;
+    id = "mi-buddy-" + std::to_string(n);
+  }
+  const std::string staged = root_of(".new");
+  std::string manifest;
+  packstore::remove_tree(staged);
+  const bool ok =
+      packstore::copy_tree(root_of(kFactoryPack), staged) &&
+      read_file(staged + "/pack.json", manifest) &&
+      !(manifest = packparse::with_identity(manifest, id, "Mi buddy")).empty() &&
+      save_file(staged + "/pack.json", manifest) &&
+      (reflexes.empty() || save_file(staged + "/reflexes/main.be", reflexes)) &&
+      rename(staged.c_str(), root_of(id).c_str()) == 0;
+  if (!ok || !s_save_active || !s_save_active(id)) {
+    packstore::remove_tree(ok ? root_of(id) : staged);
+    ESP_LOGE(TAG, "could not copy zero");
+    return false;
+  }
+  use_pack(id);
+  ESP_LOGI(TAG, "%s is now the active pack", id.c_str());
+  return true;
+}
+
+// Boards from before /flash/packs had one pack, in the root, and the web UI
+// could only write its reflexes. Theirs are kept and the rest was zero's.
+void move_old_layout(const std::vector<packstore::File>& zero) {
+  const std::string old = BUDDY_FLASH "/reflexes";
+  std::string reflexes;
+  if (packstore::read_file(old + "/main.be", &reflexes) && !reflexes.empty()) {
+    bool same = false;
+    for (const packstore::File& f : zero)
+      same |= f.path == "reflexes/main.be" && reflexes == std::string(f.data, f.size);
+    if (!same && !own_copy(reflexes)) return;   // still there for the next boot
+  }
+  for (const char* name : {"/reflexes", "/pack.json", "/faces", "/lines"})
+    packstore::remove_tree(std::string(BUDDY_FLASH) + name);
+}
+
+// Small blocks go to internal RAM first, and reading a pack takes many while
+// WiFi and TLS live on what is left. For as long as this is alive, they do not.
+struct SpareInternalRam {
+#if CONFIG_SPIRAM_USE_MALLOC
+  SpareInternalRam() { heap_caps_malloc_extmem_enable(128); }
+  ~SpareInternalRam() { heap_caps_malloc_extmem_enable(CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL); }
+#else
+  SpareInternalRam() {}
+#endif
+};
+
 }  // namespace
 
-const std::string& pack_system_prompt() { return s_system_prompt; }
+std::string pack_active() {
+  std::lock_guard<std::mutex> lock(s_mu);
+  return s_active;
+}
+
+std::string pack_root() { return root_of(pack_active()); }
+
+std::string pack_system_prompt() {
+  std::lock_guard<std::mutex> lock(s_mu);
+  return s_system_prompt;
+}
+
+void pack_start(const std::string& active, bool (*save_active)(const std::string&)) {
+  s_save_active = save_active;
+  mkdir(kPacks, 0755);   // there already, or there is no flash
+  std::vector<packstore::File> zero;
+  if (!packstore::read_image(zero_pack_start, zero_pack_end - zero_pack_start, &zero) ||
+      !packstore::install(root_of(kFactoryPack), zero))
+    ESP_LOGE(TAG, "could not put zero in flash");
+
+  // From NVS, but it becomes a path.
+  const bool there = packparse::name_ok(active) && active[0] != '.' &&
+                     packstore::exists(root_of(active) + "/pack.json");
+  if (there) use_pack(active);
+  else ESP_LOGW(TAG, "no pack \"%.48s\" — using zero", active.c_str());
+  move_old_layout(zero);
+
+  if (pack_load(pack_root().c_str()) || pack_active() == kFactoryPack) return;
+  ESP_LOGW(TAG, "%s does not load — using zero", pack_active().c_str());
+  use_pack(kFactoryPack);
+  pack_load(pack_root().c_str());
+}
+
+bool pack_make_own() { return pack_active() != kFactoryPack || own_copy(""); }
+
+PackChange pack_change(const std::string& body) {
+  using Status = PackChange::Status;
+  SpareInternalRam spare;
+  packparse::PackEdit edit;
+  if (const char* wrong = packparse::parse_edit(body, &edit)) return {Status::kWrong, wrong};
+
+  // Everything is worked out before anything is written.
+  const std::string from = pack_root();
+  std::string manifest, map;
+  if (!read_file(from + "/pack.json", manifest)) return {Status::kFailed};
+  const std::string map_path = expressions_path(manifest);
+  read_file(from + "/" + map_path, map);
+
+  if (edit.system_prompt) {
+    manifest = packparse::with_system_prompt(manifest, *edit.system_prompt);
+    const char* problem = nullptr;
+    const std::string prompt = packparse::parse_system_prompt(manifest, &problem);
+    if (prompt.empty()) return {Status::kWrong, "system_prompt"};
+    if (!pack_make_own()) return {Status::kFailed};
+    // The copy has a name of its own.
+    std::string own;
+    if (!read_file(pack_root() + "/pack.json", own) ||
+        !save_file(pack_root() + "/pack.json", packparse::with_system_prompt(own, prompt)))
+      return {Status::kFailed};
+    std::lock_guard<std::mutex> lock(s_mu);
+    s_system_prompt = prompt;
+  } else {
+    if (emotion_index(edit.expression.c_str()) < 0) return {Status::kWrong, "expression"};
+    std::string bank;
+    if (edit.lines) {
+      const std::string file = packparse::bank_file(edit.expression);
+      if (file.empty()) return {Status::kWrong, "expression"};
+      bank = "lines/" + file;
+    }
+    if (edit.use_markov) {
+      map = packparse::with_use_markov(map, edit.expression, *edit.use_markov);
+      if (map.empty()) return {Status::kWrong, "expression"};
+    }
+    packparse::PackLines p = read_all_lines(from, manifest, map, face_names(), bank,
+                                            edit.lines ? *edit.lines : "");
+    if (edit.lines && !edit.lines->empty()) {
+      // read_lines() leaves out whatever does not fit, and that may be another one.
+      for (const std::string& what : p.problems)
+        if (what.find("too much text") != std::string::npos) return {Status::kWrong, "lines.total"};
+    }
+    if (!pack_make_own()) return {Status::kFailed};
+    const std::string to = pack_root();
+    if (edit.lines) {
+      mkdir((to + "/lines").c_str(), 0755);
+      if (edit.lines->empty() ? !packstore::remove_tree(to + "/" + bank)
+                              : !save_file(to + "/" + bank, *edit.lines))
+        return {Status::kFailed};
+    }
+    if (edit.use_markov && !save_file(to + "/" + map_path, map)) return {Status::kFailed};
+    set_lines(std::move(p.banks), p.pools, p.opts, esp_random());
+  }
+  bus().publish("pack.changed", pack_active());
+  return {Status::kSaved};
+}
+
+std::string pack_export(bool factory) {
+  SpareInternalRam spare;
+  const std::string id = factory ? kFactoryPack : pack_active();
+  const std::string root = root_of(id);
+  std::string manifest, map;
+  if (!read_file(root + "/pack.json", manifest)) return "";
+  read_file(root + "/" + expressions_path(manifest), map);
+  // The files go as text inside the JSON: a pack written by hand may not be JSON
+  // everywhere, and this must be.
+  const auto text = [](const std::string& s) { return "\"" + packparse::json_escape(s) + "\""; };
+  std::string out = "{\"id\":" + text(id) + ",\"manifest\":" + text(manifest) +
+                    ",\"expressions\":" + text(map) + ",\"lines\":{";
+  const char* comma = "";
+  for (const std::string& name : face_names()) {
+    std::string bank;
+    const std::string file = packparse::bank_file(name);
+    if (!file.empty()) read_file(root + "/lines/" + file, bank);
+    out += comma + text(name) + ":" + text(bank);
+    comma = ",";
+  }
+  return out + "}}";
+}
 
 bool pack_load(const char* root) {
   // The tables refuse a late swap by themselves; the sentences do not, and by now

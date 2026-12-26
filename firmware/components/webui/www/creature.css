@@ -1,0 +1,197 @@
+/* The creature: what there is of it on the left, one part open on the right */
+.creature {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 210px minmax(0, 1fr);
+  grid-template-rows: auto 1fr auto;
+  gap: 0 40px;
+}
+
+.creature #problem,
+.creature .bar {
+  grid-column: 1 / -1;
+}
+
+.creature h2 {
+  font-size: 24px;
+  line-height: 1.2;
+}
+
+.creature h2 code {
+  margin-left: 6px;
+  color: var(--muted);
+  font: 400 15px var(--mono);
+}
+
+.faces {
+  align-self: start;
+}
+
+.faces button {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 12px;
+  width: 100%;
+  min-height: 48px;
+  padding: 2px 8px 2px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: none;
+  text-align: left;
+}
+
+.faces button[aria-pressed="true"] {
+  border-top: 2.5px solid var(--ink);
+  font-weight: 700;
+}
+
+.faces svg {
+  display: block;
+  width: 44px;
+  height: 30px;
+  border-radius: 3px;
+  background: #101214;
+}
+
+.faces small {
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.faces .changed small::after {
+  content: " •";
+  color: var(--focus);
+  font-weight: 700;
+}
+
+.part-open {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+}
+
+.part-open.face {
+  grid-template-columns: 280px minmax(0, 1fr);
+  gap: 0 40px;
+}
+
+.preview,
+.lines {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+}
+
+.preview {
+  justify-items: center;
+  text-align: center;
+}
+
+.preview svg {
+  width: 100%;
+  max-width: 280px;
+}
+
+/* With nothing to say on its left it stays where it is. */
+.creature .bar .buttons {
+  margin-left: auto;
+}
+
+/* style.css has these for the code editor, over its coloured copy. */
+.creature textarea {
+  position: static;
+  height: auto;
+  padding: 10px 12px;
+  border: 1.5px solid var(--line);
+  border-radius: 3px;
+  background: var(--field);
+  color: var(--ink);
+  font: 16px/1.5 var(--sans);
+  white-space: pre-wrap;
+  resize: vertical;
+}
+
+.creature textarea:focus {
+  border-color: var(--focus);
+}
+
+.creature .dropping textarea {
+  border: 1.5px dashed var(--focus);
+}
+
+.creature .check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+}
+
+.check input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  accent-color: var(--focus);
+}
+
+@media (hover: none) {
+  .only-mouse {
+    display: none;
+  }
+}
+
+@media (max-width: 1000px) {
+  .part-open.face {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+  }
+}
+
+/* A phone: the parts in a row that scrolls sideways */
+@media (max-width: 640px) {
+  .creature {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto 1fr auto;
+    gap: 14px 0;
+  }
+
+  .faces {
+    display: flex;
+    gap: 4px;
+    margin: 0 -16px;
+    padding: 0 16px;
+    overflow-x: auto;
+  }
+
+  .faces button {
+    flex: none;
+    grid-template-columns: auto;
+    justify-items: center;
+    align-content: center;
+    width: auto;
+    min-height: 68px;
+    padding: 6px 8px;
+    border: 0;
+    border-bottom: 2.5px solid transparent;
+    font-size: 14px;
+  }
+
+  .faces button[aria-pressed="true"] {
+    border-top: 0;
+    border-color: var(--ink);
+  }
+
+  .faces small {
+    display: none;
+  }
+
+  .faces .changed span::after {
+    content: " •";
+    color: var(--focus);
+  }
+
+  .preview svg {
+    max-width: 190px;
+  }
+}

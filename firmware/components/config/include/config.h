@@ -21,6 +21,7 @@ struct Config {
   std::string brain_api_key;   // write-only: never in a reply, a log or an event
   std::string auth_mode;       // none, pin or password; ask access_mode() instead
   std::string auth_password;   // write-only too
+  std::string pack_active;     // the directory under /flash/packs
 };
 
 struct NetworkChange {
@@ -36,6 +37,7 @@ struct ConfigChange {
   std::optional<std::string> brain_api_key;
   std::optional<std::string> auth_mode;
   std::optional<std::string> auth_password;
+  std::optional<std::string> pack_active;   // not from a request: pack.h decides
   std::optional<NetworkChange> wifi;
 };
 

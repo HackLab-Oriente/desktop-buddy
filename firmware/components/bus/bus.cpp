@@ -1,6 +1,8 @@
 #include "bus.h"
 
 #include <algorithm>
+#include <chrono>
+#include <thread>
 
 namespace buddy {
 
@@ -52,7 +54,43 @@ bool Bus::matches(const std::string& pattern, const std::string& name) {
   return pattern == name;
 }
 
+bool Bus::call(const std::function<void()>& fn, int timeout_ms) {
+  std::lock_guard<std::mutex> one(call_mu_);
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    job_ = &fn;
+    job_state_ = Job::kPending;
+  }
+  constexpr int kStepMs = 5;
+  for (int waited = 0;; waited += kStepMs) {
+    {
+      std::lock_guard<std::mutex> lock(mu_);
+      const bool done = job_state_ == Job::kDone;
+      if (done || (job_state_ == Job::kPending && waited >= timeout_ms)) {
+        job_ = nullptr;
+        job_state_ = Job::kNone;
+        return done;
+      }
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(kStepMs));
+  }
+}
+
+void Bus::run_job() {
+  const std::function<void()>* job;
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    if (job_state_ != Job::kPending) return;
+    job_state_ = Job::kRunning;
+    job = job_;
+  }
+  (*job)();
+  std::lock_guard<std::mutex> lock(mu_);
+  job_state_ = Job::kDone;
+}
+
 size_t Bus::pump() {
+  run_job();
   std::vector<Event> batch;
   std::vector<Sub> subs_snapshot;
   {

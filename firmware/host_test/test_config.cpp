@@ -22,7 +22,7 @@ void check(bool ok, const std::string& what) {
   if (!ok) failed++;
 }
 
-const Config kFactory = {"buddy-a3f2", "claude-haiku-5-5", "", "pin", ""};
+const Config kFactory = {"buddy-a3f2", "claude-haiku-5-5", "", "pin", "", "zero"};
 
 ConfigChange parsed(const std::string& json) {
   ConfigChange change;
@@ -141,6 +141,12 @@ int main() {
             access_mode(config_get()) == AccessMode::kPin,
         "flash fails between the two: a PIN");
   g_nvs_writes_left = 1000;
+
+  // Which pack is active is the firmware's to say, never a request's: it is a path.
+  refused(R"({"pack":{"active":"x"}})", "json");
+  ConfigChange pack;
+  pack.pack_active = "mi-buddy";
+  check(config_apply(pack) && config_get().pack_active == "mi-buddy", "the active pack is kept");
 
   refused(R"({"device":{"name":"-a"}})", "device.name");
   refused(R"({"device":{"name":"mi buddy"}})", "device.name");

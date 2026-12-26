@@ -93,7 +93,7 @@ jobs:
         run: |
           c++ -std=c++17 -Wall -Wextra -Wno-unused-parameter \
             -fsanitize=address,undefined -fno-sanitize-recover=all \
-            -I../components/bus/include \
+            -pthread -I../components/bus/include \
             test_bus.cpp ../components/bus/bus.cpp -o test_bus
           ./test_bus
 
@@ -153,16 +153,35 @@ jobs:
         # markov.o from the generator's.
         working-directory: firmware/host_test
         run: |
+          python3 ../components/pack/pack_image.py ../../packs/zero zero_pack.bin
+          ld -r -b binary -z noexecstack -o zero_pack.o zero_pack.bin
+          PACK="../components/lines/lines.cpp ../components/pack/pack.cpp
+            ../components/pack/pack_store.cpp ../components/bus/bus.cpp
+            ../components/expressions/face_model.cpp
+            ../components/expressions/mood_model.cpp markov.o zero_pack.o"
+          echo "PACK="$PACK >> "$GITHUB_ENV"
           c++ -std=c++17 -Wall -Wextra \
             -fsanitize=address,undefined -fno-sanitize-recover=all \
             -Istubs -I../components/lines/include -I../components/markov/include \
-            -I../components/pack -I../components/pack/include \
+            -I../components/pack -I../components/pack/include -I../components/bus/include \
             -I../components/expressions/include -I/usr/include/cjson \
-            test_lines.cpp ../components/lines/lines.cpp ../components/pack/pack.cpp \
-            ../components/expressions/face_model.cpp \
-            ../components/expressions/mood_model.cpp \
-            markov.o -lcjson -o test_lines
+            test_lines.cpp $PACK -lcjson -o test_lines
           ./test_lines
+
+      - name: Changes to a pack (with sanitizers)
+        # Anyone on the network can send these, and they end up in flash: what
+        # is refused, what a full or missing flash does, and that the pack that
+        # comes with the firmware is never the one written to.
+        working-directory: firmware/host_test
+        run: |
+          c++ -std=c++17 -Wall -Wextra \
+            -fsanitize=address,undefined -fno-sanitize-recover=all \
+            -DBUDDY_FLASH='"flash_pack"' \
+            -Istubs -I../components/lines/include -I../components/markov/include \
+            -I../components/pack -I../components/pack/include -I../components/bus/include \
+            -I../components/expressions/include -I/usr/include/cjson \
+            test_pack_change.cpp $PACK -lcjson -o test_pack_change
+          ./test_pack_change
 
       - name: Settings (with sanitizers)
         # Anyone on the network can send these, and one of them is a key that

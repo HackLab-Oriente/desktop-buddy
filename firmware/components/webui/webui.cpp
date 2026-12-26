@@ -1,8 +1,13 @@
 #include "webui.h"
 #include "access.h"
 #include "berry_host.h"
+#include "bus.h"
 #include "config.h"
+#include "face_model.h"
 #include "host_header.h"
+#include "lines.h"
+#include "pack.h"
+#include "pack_edit.h"
 #include "payload_parser.h"
 #include "setup_page.h"
 #include "urldecode.h"
@@ -39,6 +44,9 @@ WWW(index_html_gz);
 WWW(app_js_gz);
 WWW(settings_html_gz);
 WWW(settings_js_gz);
+WWW(creature_html_gz);
+WWW(creature_js_gz);
+WWW(creature_css_gz);
 WWW(buddy_js_gz);
 WWW(unlock_js_gz);
 WWW(board_js_gz);
@@ -172,6 +180,11 @@ esp_err_t get_settings(httpd_req_t* req) {
   return send_page(req, settings_html_gz_start, settings_html_gz_end);
 }
 
+esp_err_t get_creature(httpd_req_t* req) {
+  if (!owner_only(req)) return ESP_OK;
+  return send_page(req, creature_html_gz_start, creature_html_gz_end);
+}
+
 // What a page loads. Static and the same for everyone: no guard.
 struct Asset {
   const char* uri;
@@ -188,6 +201,8 @@ constexpr char kForever[] = "max-age=31536000, immutable";
 const Asset kAssets[] = {
     {"/app.js", kJs, app_js_gz_start, app_js_gz_end},
     {"/settings.js", kJs, settings_js_gz_start, settings_js_gz_end},
+    {"/creature.js", kJs, creature_js_gz_start, creature_js_gz_end},
+    {"/creature.css", "text/css; charset=utf-8", creature_css_gz_start, creature_css_gz_end},
     {"/buddy.js", kJs, buddy_js_gz_start, buddy_js_gz_end},
     {"/unlock.js", kJs, unlock_js_gz_start, unlock_js_gz_end},
     {"/board.js", kJs, board_js_gz_start, board_js_gz_end},
@@ -326,7 +341,7 @@ esp_err_t get_reflex(httpd_req_t* req) {
   // <script> tag executes in the browser of whoever opens this URL.
   httpd_resp_set_type(req, "text/plain");
   httpd_resp_set_hdr(req, "X-Content-Type-Options", "nosniff");
-  FILE* f = fopen("/flash/reflexes/main.be", "r");
+  FILE* f = fopen((pack_root() + "/reflexes/main.be").c_str(), "r");
   if (!f) {
     // Only "there is none" may look like a script: the editor lets the owner
     // save over whatever arrives here.
@@ -497,6 +512,8 @@ esp_err_t get_config(httpd_req_t* req) {
                                         : mode == AccessMode::kPassword ? "password"
                                                                         : "pin");
   cJSON_AddBoolToObject(auth, "password_set", !config.auth_password.empty());
+  cJSON* pack = cJSON_AddObjectToObject(root, "pack");
+  cJSON_AddStringToObject(pack, "active", pack_active().c_str());
   char* text = cJSON_PrintUnformatted(root);
   cJSON_Delete(root);
   if (!text) return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "no memory");
@@ -547,6 +564,76 @@ esp_err_t post_config(httpd_req_t* req) {
   return ESP_OK;
 }
 
+// How long the bus may take to get to what a page asks of it.
+constexpr int kBusWaitMs = 3000;
+
+// The pack as its files have it, with all the sentences. ?of=zero is the one
+// that came with the firmware, for bringing back what was there.
+esp_err_t get_pack(httpd_req_t* req) {
+  if (!owner_only(req)) return ESP_OK;
+  char query[16] = {0};
+  const bool factory =
+      httpd_req_get_url_query_str(req, query, sizeof query) == ESP_OK && strcmp(query, "of=zero") == 0;
+  std::string text;
+  if (!bus().call([&] { text = pack_export(factory); }, kBusWaitMs))
+    return send_text(req, "503 Service Unavailable", "busy");
+  if (text.empty())
+    return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "no pack in flash");
+  httpd_resp_set_type(req, "application/json");
+  httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+  httpd_resp_set_hdr(req, "X-Content-Type-Options", "nosniff");
+  return httpd_resp_send(req, text.data(), text.size());
+}
+
+// A body of `max_bytes` at most. Answers for itself when it fails.
+bool read_json(httpd_req_t* req, size_t max_bytes, std::string* body) {
+  if (!content_type_ok(req)) {
+    httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "send content-type: application/json");
+    return false;
+  }
+  if (req->content_len == 0 || req->content_len > max_bytes) {
+    httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "body is empty or too large");
+    return false;
+  }
+  body->resize(req->content_len);
+  return read_body(req, body->data());
+}
+
+// The parsing is on the bus task as well: it nests, and httpd's stack is short.
+esp_err_t post_pack(httpd_req_t* req) {
+  if (!may_change(req)) return ESP_OK;
+  std::string body;
+  if (!read_json(req, packparse::kMaxEditBytes, &body)) return ESP_OK;
+  PackChange result{PackChange::Status::kFailed};
+  if (!bus().call([&] { result = pack_change(body); }, kBusWaitMs))
+    return send_text(req, "503 Service Unavailable", "busy");
+  switch (result.status) {
+    case PackChange::Status::kSaved: return send_text(req, "200 OK", "saved");
+    case PackChange::Status::kWrong: return send_text(req, "422 Unprocessable Content", result.field);
+    case PackChange::Status::kFailed: break;
+  }
+  return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "not saved");
+}
+
+// Shows a face with a sentence, saved or not. Changes nothing.
+esp_err_t post_try(httpd_req_t* req) {
+  if (!may_change(req)) return ESP_OK;
+  std::string body;
+  if (!read_json(req, 1024, &body)) return ESP_OK;
+  const char* wrong = nullptr;
+  const bool ran = bus().call([&] {
+    std::string expression, text;
+    wrong = packparse::parse_try(body, &expression, &text);
+    if (!wrong && emotion_index(expression.c_str()) < 0) wrong = "expression";
+    if (wrong) return;
+    bus().publish("face.emotion", expression);
+    if (!text.empty()) bus().publish("speech.say", text);
+  }, kBusWaitMs);
+  if (!ran) return send_text(req, "503 Service Unavailable", "busy");
+  if (wrong) return send_text(req, "422 Unprocessable Content", wrong);
+  return send_text(req, "200 OK", "shown");
+}
+
 struct Route {
   const char* uri;
   httpd_method_t method;
@@ -556,6 +643,10 @@ struct Route {
 constexpr Route kRoutes[] = {
     {"/", HTTP_GET, get_root},
     {"/settings", HTTP_GET, get_settings},
+    {"/creature", HTTP_GET, get_creature},
+    {"/pack", HTTP_GET, get_pack},
+    {"/pack", HTTP_POST, post_pack},
+    {"/pack/try", HTTP_POST, post_try},
     {"/config", HTTP_GET, get_config},
     {"/config", HTTP_POST, post_config},
     {"/pin", HTTP_POST, post_pin},

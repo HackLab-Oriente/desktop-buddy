@@ -1,13 +1,13 @@
 #pragma once
-// Web UI: serves the reflex editor (text or blocks), the settings page and the
-// form of the WiFi portal. The network itself is in net.h.
+// Web UI: serves the reflex editor (text or blocks), the creature page, the
+// settings page and the form of the WiFi portal. The network itself is in net.h.
 //
 // v1 grows a pack manager here, and the terminal grows a chat and the events.
 
 namespace buddy {
 
-// GET  /        → editor page for /flash/reflexes/main.be, embedded from www/
-// GET  /reflex  → that file, as text/plain
+// GET  /        → editor page for the reflexes, embedded from www/
+// GET  /reflex  → the active pack's reflexes/main.be, as text/plain
 //                 A program made with blocks ends in a `# blocks:1:…` line,
 //                 a comment to Berry, which is how the page draws it again:
 //                 see docs/pack-format.md.
@@ -24,8 +24,17 @@ namespace buddy {
 //                  network changes; 422 with the name of the wrong field.
 //                  Same content-type as /reflex. See docs/config-api.md.
 //
-// Both POST answer 401 with "pin" or "password" to a browser that has not given
-// it, in the modes that ask for one:
+// GET  /creature → the page for what follows
+// GET  /pack     → {id, manifest, expressions, lines}: pack.json and the
+//                  expression map as text, and the sentences of each one.
+//                  /pack?of=zero is the pack that came with the firmware.
+// POST /pack     → one change, see pack_edit.h: 200 "saved" and in use, 422
+//                  with the name of what is wrong, 503 when the bus is busy.
+// POST /pack/try → {"expression", "text"}: shows it on the screen, saves nothing
+//                  Both with the content-type of /reflex.
+//
+// Every POST but the next two answers 401 with "pin" or "password" to a browser
+// that has not given it, in the modes that ask for one:
 // POST /pin      → puts a PIN on the screen
 // POST /login    → the PIN or the password as the whole body: 200 and a cookie,
 //                  403 when wrong, 429 after too many. Same content-type.

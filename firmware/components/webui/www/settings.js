@@ -79,7 +79,7 @@ const PARTS = [
     action: 'Guardar',
     change: ({ name }) => ({ device: { name: name.toLowerCase() } }),
   },
-  { id: 'leds', side: 'right', piece: 'Anillo', title: 'Luces', missing: true, value: () => 'Las trae la criatura' },
+  { id: 'leds', side: 'right', piece: 'Anillo', title: 'Criatura', href: '/creature', value: () => 'Su carácter y sus frases' },
   { id: 'reflexes', side: 'right', piece: 'Pad táctil', title: 'Reflejos', href: '/', value: () => 'Cómo reacciona' },
   { id: 'voice', side: 'right', piece: 'Parlante', title: 'Voz', missing: true, value: () => 'Todavía no habla' },
 ];

@@ -1,8 +1,10 @@
 // Host-side unit test for the event bus. No ESP-IDF required:
 //   c++ -std=c++17 -I../components/bus/include test_bus.cpp ../components/bus/bus.cpp && ./a.out
+#include <atomic>
 #include <cassert>
 #include <cstdio>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "bus.h"
@@ -117,6 +119,33 @@ int main() {
     c.publish("n", std::string("ab\0cd", 5));
     c.pump();
     assert(len == 5);
+  }
+
+  // An order runs on the task that pumps, and the caller gets its answer.
+  {
+    Bus c;
+    std::atomic<bool> done{false};
+    std::thread::id ran_on;
+    std::thread task([&] { while (!done) if (!c.pump()) std::this_thread::yield(); });
+    for (int i = 0; i < 20; i++) {
+      int answer = 0;
+      assert(c.call([&] { answer = i; ran_on = std::this_thread::get_id(); }, 5000));
+      assert(answer == i && ran_on == task.get_id());
+    }
+    // Longer than the wait, but it had started: what it uses is still in use.
+    bool ended = false;
+    assert(c.call([&] { std::this_thread::sleep_for(std::chrono::milliseconds(60)); ended = true; }, 20) || !ended);
+    done = true;
+    task.join();
+  }
+
+  // Nobody pumps: the caller gives up, and it does not run later.
+  {
+    Bus c;
+    bool ran = false;
+    assert(!c.call([&] { ran = true; }, 20));
+    c.pump();
+    assert(!ran);
   }
 
   printf("bus: all tests passed\n");

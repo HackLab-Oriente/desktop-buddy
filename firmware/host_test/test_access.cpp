@@ -98,7 +98,7 @@ void apply(const std::string& json) {
 }
 
 void test_modes() {
-  const Config factory = {"buddy", "model", "", "pin", ""};
+  const Config factory = {"buddy", "model", "", "pin", "", "zero"};
   config_start(factory);
 
   const auto mode = [](const char* m, const char* p) { return access_mode({"", "", "", m, p}); };

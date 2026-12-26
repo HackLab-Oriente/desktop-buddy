@@ -70,7 +70,7 @@ void drop_client() {
 // Returns the response body, or empty with `reason` set.
 std::string call_claude(const std::string& user_text, const char** reason) {
   const std::string body =
-      build_request(s_access.model, s_cfg.system_prompt, s_cfg.faces, user_text);
+      build_request(s_access.model, s_cfg.character(), s_cfg.faces, user_text);
   if (body.empty()) { *reason = brain_error::kTimeout; return ""; }
 
 #if CONFIG_BUDDY_DEBUG
