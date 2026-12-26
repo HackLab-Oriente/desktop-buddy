@@ -75,7 +75,8 @@ button {
 }
 
 button,
-input {
+input,
+select {
   font: inherit;
 }
 
@@ -191,7 +192,8 @@ label {
   font-weight: 600;
 }
 
-input {
+input,
+form select {
   width: 100%;
   background: var(--field);
   color: inherit;
@@ -200,7 +202,8 @@ input {
   border-radius: 3px;
 }
 
-input {
+input,
+form select {
   height: 44px;
   padding: 0 11px;
   font-weight: 400;
@@ -252,6 +255,34 @@ input {
 :disabled {
   opacity: 0.5;
   cursor: default;
+}
+
+/* What the buddy asks for before a change */
+.unlock {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  width: min(92vw, 400px);
+  height: fit-content;
+  margin: auto;
+  padding: 20px;
+  background: var(--paper);
+  color: var(--ink);
+  border: 1.5px solid var(--ink);
+  border-radius: 3px;
+}
+
+.unlock:not([open]) {
+  display: none;
+}
+
+.unlock::backdrop {
+  background: #15191b99;
+}
+
+.unlock h2 {
+  font-size: 19px;
+  line-height: 1.25;
 }
 
 /* Settings: the drawing, with a label for each piece */
@@ -505,9 +536,10 @@ svg.wires .on path {
   #part-wifi { order: 2; }
   #part-brain { order: 3; }
   #part-reflexes { order: 4; }
-  #part-boot { order: 5; }
-  #part-leds { order: 6; }
-  #part-voice { order: 7; }
+  #part-auth { order: 5; }
+  #part-boot { order: 6; }
+  #part-leds { order: 7; }
+  #part-voice { order: 8; }
 }
 
 /* Reflexes: the text, and behind it the same text in colour */

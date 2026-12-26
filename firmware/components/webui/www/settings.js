@@ -1,4 +1,4 @@
-import { address, config, el, loadConfig, restarting, saveConfig } from './buddy.js';
+import { PROTECTION, address, config, el, loadConfig, restarting, saveConfig } from './buddy.js';
 import { drawBoard, drawPiece } from './board.js';
 import './terminal.js';   // before the keys below, so that it gets Escape first
 
@@ -49,6 +49,27 @@ const PARTS = [
     value: () => '3 s abre el portal WiFi. 10 s borra todos los ajustes.',
   },
   {
+    id: 'auth', side: 'left', piece: 'Puertos', title: 'Protección',
+    value: () => PROTECTION[config.auth.mode],
+    fields: [
+      { id: 'mode', label: 'Antes de cambiar algo', value: () => config.auth.mode,
+        options: [['pin', 'Pide un PIN'], ['password', 'Pide una contraseña'], ['none', 'No pide nada']],
+        hint: ({ mode }) => ({
+          pin: 'Sale en la pantalla del buddy: hay que estar delante.',
+          password: 'Sirve también desde otra habitación.',
+          none: 'Cualquiera en tu red puede cambiar los reflejos y los ajustes.',
+        })[mode] },
+      { id: 'password', label: 'Contraseña', max: 64, secret: true, when: ({ mode }) => mode === 'password',
+        hint: () => (config.auth.password_set
+          ? 'Ya hay una. Escribe otra solo si quieres cambiarla.'
+          : 'De 8 caracteres o más. Que no sea una que uses en otro sitio: aquí viaja sin cifrar.') },
+    ],
+    action: 'Guardar',
+    change: ({ mode, password }) => ({ auth: mode === 'password' && password ? { mode, password } : { mode } }),
+    confirm: ({ mode }) => (mode === 'none'
+      ? '¿Quitar la protección? Cualquiera en tu red podrá cambiar los reflejos y los ajustes.' : ''),
+  },
+  {
     id: 'device', side: 'right', piece: 'Pantalla', title: 'Nombre',
     value: () => config.device.name,
     fields: [
@@ -75,16 +96,20 @@ function light(id) {
 function buildForm(part) {
   const inputs = {};
   const hints = {};
+  const labels = {};
   const message = el('p', { className: 'message' });
   message.setAttribute('role', 'status');
   const form = el('form', { noValidate: true });
   for (const f of part.fields) {
-    inputs[f.id] = el('input', {
-      id: f.id, type: f.secret ? 'password' : 'text', maxLength: f.max,
-      autocomplete: 'off', autocapitalize: 'off', spellcheck: false,
-    });
+    inputs[f.id] = f.options
+      ? el('select', { id: f.id }, ...f.options.map(([value, text]) => el('option', { value }, text)))
+      : el('input', {
+        id: f.id, type: f.secret ? 'password' : 'text', maxLength: f.max,
+        autocomplete: 'off', autocapitalize: 'off', spellcheck: false,
+      });
     hints[f.id] = el('span', { className: 'hint' });
-    form.append(el('label', { htmlFor: f.id }, f.label, inputs[f.id], hints[f.id]));
+    labels[f.id] = el('label', { htmlFor: f.id }, f.label, inputs[f.id], hints[f.id]);
+    form.append(labels[f.id]);
   }
   const buttons = el('div', { className: 'buttons' }, el('button', { type: 'submit', textContent: part.action }));
   const forget = el('button', { type: 'button', textContent: 'Borrar la clave' });
@@ -92,18 +117,28 @@ function buildForm(part) {
   form.append(message, buttons);
 
   const shown = {};
-  const fill = () => {
+  const typedNow = () => {
+    const typed = {};
+    for (const f of part.fields) typed[f.id] = f.trim ? inputs[f.id].value.trim() : inputs[f.id].value;
+    return typed;
+  };
+  const explain = () => {
+    const typed = typedNow();
     for (const f of part.fields) {
-      inputs[f.id].value = shown[f.id] = f.value ? f.value() : '';
-      hints[f.id].textContent = f.hint();
+      hints[f.id].textContent = f.hint(typed);
+      if (f.when) labels[f.id].hidden = !f.when(typed);
     }
     forget.hidden = !config.brain.api_key_set;
+  };
+  const fill = () => {
+    for (const f of part.fields) inputs[f.id].value = shown[f.id] = f.value ? f.value() : '';
+    explain();
   };
   const send = async (change) => {
     busy = true;
     message.className = 'message';
     message.textContent = 'Guardando…';
-    const controls = form.querySelectorAll('input, button');
+    const controls = form.querySelectorAll('input, select, button');
     controls.forEach((c) => { c.disabled = true; });
     const result = await saveConfig(change);
     busy = false;
@@ -116,11 +151,12 @@ function buildForm(part) {
 
   form.addEventListener('submit', (ev) => {
     ev.preventDefault();
-    const typed = {};
-    for (const f of part.fields) typed[f.id] = f.trim ? inputs[f.id].value.trim() : inputs[f.id].value;
-    if (part.confirm && !confirm(part.confirm(typed))) return;
+    const typed = typedNow();
+    const question = part.confirm ? part.confirm(typed) : '';
+    if (question && !confirm(question)) return;
     send(part.change(typed));
   });
+  form.addEventListener('change', explain);
   forget.addEventListener('click', () => {
     if (confirm('¿Borrar la clave de API? El buddy dejará de responder con IA.')) send({ brain: { api_key: '' } });
   });
@@ -129,9 +165,8 @@ function buildForm(part) {
   part.refresh = () => {
     for (const f of part.fields) {
       if (f.value && inputs[f.id].value === shown[f.id]) inputs[f.id].value = shown[f.id] = f.value();
-      hints[f.id].textContent = f.hint();
     }
-    forget.hidden = !config.brain.api_key_set;
+    explain();
   };
   fill();
   return form;
@@ -148,7 +183,7 @@ function open(id) {
     part.button.setAttribute('aria-expanded', String(part.id === id));
     if (!part.form) continue;
     part.node.append(part.form);
-    part.form.querySelector('input').focus({ preventScroll: true });
+    part.form.querySelector('input, select').focus({ preventScroll: true });
     part.node.scrollIntoView({ block: 'nearest' });
   }
   render();
@@ -228,7 +263,7 @@ $('retry').addEventListener('click', load);
 document.addEventListener('config', render);
 document.addEventListener('keydown', (ev) => {
   if (ev.key === 'Escape') closePart();
-  if ((ev.key !== 'ArrowDown' && ev.key !== 'ArrowUp') || ev.target.closest('input')) return;
+  if ((ev.key !== 'ArrowDown' && ev.key !== 'ArrowUp') || ev.target.closest('input, select')) return;
   // In the order they are seen, which on a phone is not the one in the page.
   const rows = PARTS.filter((p) => p.fields || p.href).map((p) => p.button);
   if (phone.matches) rows.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);

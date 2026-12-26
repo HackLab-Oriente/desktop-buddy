@@ -5,6 +5,7 @@
 #include <mutex>
 #include <string_view>
 
+#include "access.h"
 #include "bus.h"
 #include "cJSON.h"
 #include "esp_log.h"
@@ -28,6 +29,8 @@ constexpr Stored kStored[] = {
     {"dev.name", "device", &Config::device_name, &ConfigChange::device_name},
     {"brain.model", "brain", &Config::brain_model, &ConfigChange::brain_model},
     {"brain.key", "brain", &Config::brain_api_key, &ConfigChange::brain_api_key},
+    {"auth.mode", "auth", &Config::auth_mode, &ConfigChange::auth_mode},
+    {"auth.pass", "auth", &Config::auth_password, &ConfigChange::auth_password},
 };
 
 std::mutex s_mu;
@@ -58,6 +61,15 @@ bool name_ok(const std::string& s) {
   for (const char c : s)
     if (!(c >= 'a' && c <= 'z') && !(c >= '0' && c <= '9') && c != '-') return false;
   return s.empty() || (s.front() != '-' && s.back() != '-');
+}
+
+bool mode_ok(const std::string& s) {
+  return s.empty() || s == "none" || s == "pin" || s == "password";
+}
+
+// In bytes, and accents are fine: nobody but this buddy reads it.
+bool password_ok(const std::string& s) {
+  return s.empty() || (s.size() >= 8 && s.size() <= kMaxPassword);
 }
 
 struct Reader {
@@ -132,6 +144,28 @@ struct Reader {
     return true;
   }
 
+  // Not inline: its copy of the settings would be on the stack while cJSON
+  // recurses, and httpd's has little to spare.
+  [[gnu::noinline]] bool auth(const cJSON* section) {
+    if (!cJSON_IsObject(section)) return fail("auth");
+    const cJSON* item;
+    cJSON_ArrayForEach(item, section) {
+      const std::string key = item->string;
+      if (key == "mode") {
+        if (!text(item, "auth.mode", mode_ok, &change.auth_mode)) return false;
+      } else if (key == "password") {
+        if (!text(item, "auth.password", password_ok, &change.auth_password)) return false;
+      } else {
+        return fail("auth");
+      }
+    }
+    // Whichever half is missing is the one already here.
+    const Config now = config_get();
+    const std::string& mode = change.auth_mode ? *change.auth_mode : now.auth_mode;
+    const std::string& password = change.auth_password ? *change.auth_password : now.auth_password;
+    return mode != "password" || !password.empty() || fail("auth.password");
+  }
+
   bool root(const cJSON* json) {
     if (!cJSON_IsObject(json)) return fail("json");
     const cJSON* item;
@@ -145,6 +179,8 @@ struct Reader {
         if (!brain(item)) return false;
       } else if (key == "wifi") {
         if (!wifi(item)) return false;
+      } else if (key == "auth") {
+        if (!auth(item)) return false;
       } else {
         // Said and not ignored, or a typo looks like a change that was saved.
         return fail("json");
@@ -268,6 +304,8 @@ bool config_apply(const ConfigChange& change) {
     }
     s_now = std::move(now);
   }
+  // Saved or not: half of it may have been.
+  if (change.auth_mode || change.auth_password) access_revoke();
   if (err != ESP_OK) ESP_LOGE(TAG, "not saved: %s", esp_err_to_name(err));
   if (!changed.empty()) bus().publish("config.changed", changed);
   return err == ESP_OK;

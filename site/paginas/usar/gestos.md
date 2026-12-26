@@ -25,5 +25,5 @@ Suelta apenas aparezca el QR si solo quieres cambiar de red.
 Con el buddy en tu red, abre `http://` y su dirección IP en el navegador. Ahí está el editor de reflejos: cambias el código o armas los reflejos con bloques, guardas y el buddy lo aplica sin reiniciarse. Empieza por [qué es un pack](../../../packs/README.md).
 
 :::caution
-El editor no pide contraseña. Cualquiera en tu misma red puede cambiar tu buddy.
+Para guardar un cambio, la página pide el PIN de seis números que sale en ese momento en la pantalla del buddy. En los ajustes, en «Protección», puedes cambiarlo por una contraseña, que sirve desde otra habitación, o quitarlo. Sin protección, cualquiera en tu misma red puede cambiar tu buddy.
 :::

@@ -1,7 +1,7 @@
 // The settings, as commands. Opens with "/" on every page, over what is there.
 // It goes through saveConfig() like the forms do, so the buddy checks the same.
 
-import { address, config, el, loadConfig, restarting, saveConfig } from './buddy.js';
+import { PROTECTION, address, config, el, loadConfig, restarting, saveConfig } from './buddy.js';
 
 const COMMANDS = [
   { name: 'estado', does: 'cómo está el buddy', run: printStatus },
@@ -11,6 +11,7 @@ const COMMANDS = [
   { name: 'clave', does: 'guarda una clave de API', secret: true, run: changeKey },
   { name: 'modelo', args: '<modelo>', does: 'cambia con qué piensa',
     run: (model) => (model.trim() ? save({ brain: { model: model.trim() } }) : print(config.brain.model)) },
+  { name: 'proteccion', args: '<pin, contraseña o nada>', does: 'qué pide antes de cambiar algo', run: changeProtection },
   { name: 'fabrica', args: '<ajuste>', does: 'vuelve al valor de fábrica', run: reset },
   { name: 'reflejos', does: 'abre el editor', run: () => go('/') },
   { name: 'ajustes', does: 'abre la placa', run: () => go('/settings') },
@@ -57,6 +58,7 @@ function printStatus() {
     ['nombre', config.device.name],
     ['dirección', address(config.device.name)],
     ['red', config.wifi.ssid],
+    ['protección', PROTECTION[config.auth.mode].toLowerCase()],
     ['cerebro', config.brain.api_key_set ? config.brain.model : 'sin clave: solo reacciona'],
   ]);
 }
@@ -106,13 +108,33 @@ async function changeKey(typed) {
   await save({ brain: { api_key: key.trim() } });
 }
 
+async function changeProtection(typed) {
+  if (!typed.trim()) return print(PROTECTION[config.auth.mode]);
+  const mode = { pin: 'pin', contrasena: 'password', nada: 'none' }[plain(typed)];
+  if (!mode) return print('Di cuál: pin, contraseña o nada.', 'error');
+  const auth = { mode };
+  if (mode === 'password') {
+    const password = await ask(config.auth.password_set
+      ? 'contraseña nueva (vacía deja la que hay)' : 'contraseña nueva, de 8 caracteres o más', true);
+    if (password === null) return;
+    if (password) auth.password = password;
+  }
+  if (mode === 'none') {
+    const sure = await ask('cualquiera en tu red podrá cambiar el buddy, ¿sigo? (s/n)');
+    if (sure === null) return;
+    if (!/^s/i.test(sure)) return print('No cambié nada.');
+  }
+  await save({ auth });
+}
+
 async function reset(what) {
   const change = {
     nombre: { device: { name: '' } },
     modelo: { brain: { model: '' } },
     clave: { brain: { api_key: '' } },
+    proteccion: { auth: { mode: '', password: '' } },
   }[plain(what)];
-  if (!change) return print('Di cuál: nombre, modelo o clave.', 'error');
+  if (!change) return print('Di cuál: nombre, modelo, clave o protección.', 'error');
   await save(change);
 }
 

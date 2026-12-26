@@ -108,7 +108,8 @@ Registry components go in `idf_component.yml`. A fresh clone therefore needs
 - Everything flows through the event bus; no driver calls another driver
   directly. Two exceptions: webui calls `reflexes_replace()` in berry_host and
   the functions of net.h, because those are orders that need an answer; and
-  settings are asked for by call, from `config`, because events never carry their values.
+  settings and the web UI's PIN are asked for by call, from `config`, because
+  events never carry their values.
 - Firmware components that contain logic (bus, pack parsing, Brain protocol)
   must compile on host for unit testing; only thin driver layers are
   ESP-only.

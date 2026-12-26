@@ -12,6 +12,7 @@ namespace buddy {
 //                         face_model.h; the built-ins are neutral, happy,
 //                         curious, sleepy, surprised, angry, sad, suspicious)
 //           face.say     (short text shown on screen)
+// Asks:     access_pin(), the web UI's PIN, which covers the face while it lasts
 //
 // Freezes the expression table on the way up: from here the render task reads
 // it every frame, so pack_load() has to have run already.

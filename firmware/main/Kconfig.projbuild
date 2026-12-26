@@ -20,6 +20,21 @@ config BUDDY_ANTHROPIC_API_KEY
       Leave it empty and set the key there: one compiled in can be read out
       of the binary, which then must not be shared.
 
+choice BUDDY_WEB_AUTH
+    prompt "What the web UI asks for before changing anything"
+    default BUDDY_WEB_AUTH_PIN
+    help
+      The factory default. What the owner picks in the settings page wins over
+      it, a password included: there is none here, because one compiled in can
+      be read out of the binary.
+config BUDDY_WEB_AUTH_PIN
+    bool "A PIN shown on the screen"
+config BUDDY_WEB_AUTH_NONE
+    bool "Nothing (development)"
+    help
+      Anyone on the same network can rewrite the reflexes and the settings.
+endchoice
+
 # GPIO 7-12 are the clear range on the S3: 33-37 are octal PSRAM, 19/20 are
 # USB, 26-32 are flash and 0/3/45/46 are strapping pins.
 menu "GC9A01 round display pins (SPI)"

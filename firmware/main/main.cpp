@@ -157,6 +157,12 @@ void load_config() {
       .device_name = name,
       .brain_model = "claude-haiku-5-5",
       .brain_api_key = CONFIG_BUDDY_ANTHROPIC_API_KEY,
+#if CONFIG_BUDDY_WEB_AUTH_NONE
+      .auth_mode = "none",
+#else
+      .auth_mode = "pin",
+#endif
+      .auth_password = "",
   });
 }
 
