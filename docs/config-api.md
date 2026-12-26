@@ -75,7 +75,7 @@ imposible de retrofitear después.
   "wifi":   { "ssid": "HackLab", "psk": "(solo escritura)" },
   "brain":  {
     "provider": "anthropic",
-    "model": "claude-haiku-4-5",
+    "model": "claude-haiku-5-5",
     "api_key": "(solo escritura)"
   },
   "voice": {
@@ -128,7 +128,7 @@ de API), y un blob corrupto se lleva por delante hasta el WiFi.
 `GET /config` nunca los devuelve. Devuelve el booleano correspondiente:
 
 ```json
-{ "brain": { "provider": "anthropic", "model": "claude-haiku-4-5", "api_key_set": true } }
+{ "brain": { "provider": "anthropic", "model": "claude-haiku-5-5", "api_key_set": true } }
 ```
 
 Regla y no lista enumerada, porque así el proveedor de voz que alguien añada

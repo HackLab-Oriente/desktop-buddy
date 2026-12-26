@@ -65,7 +65,7 @@ implementations: on-device cloud adapter (default), optional hub server, none
   touch = mute (half-duplex, no AEC). Whole-clip HTTPS POST for STT — no
   streaming STT in v1. Wake word (microWakeWord) is v2.
 - **Provider picks** (see `docs/services.md`; all swappable behind the Brain):
-  Claude Haiku 4.5 (LLM), OpenAI gpt-4o-mini-transcribe (STT), OpenAI
+  Claude Haiku 5.5 (LLM), OpenAI gpt-4o-mini-transcribe (STT), OpenAI
   gpt-4o-mini-tts (TTS); an OpenAI-only single-account preset must also work.
   Stream LLM replies — that's where perceived latency is won.
 - **Memory discipline**: DMA + WiFi buffers in internal RAM only; TLS ≈ 50 KB

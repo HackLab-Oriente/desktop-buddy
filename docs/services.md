@@ -1,6 +1,6 @@
 # Servicios de terceros: qué necesitamos y recomendaciones
 
-Precios verificados el 2026-07-13. El contrato de Brain mantiene todo esto
+Precios verificados el 2026-07-13; los de Anthropic, el 2026-12-26. El contrato de Brain mantiene todo esto
 intercambiable — son valores por defecto, no compromisos. Las claves
 nunca van en packs. La de Anthropic vive en la NVS y se pone en la página de ajustes del buddy.
 Si además se compila como valor de fábrica, **el binario la contiene**.
@@ -20,25 +20,18 @@ Si además se compila como valor de fábrica, **el binario la contiene**.
 
 | Proveedor / modelo | Precio (in/out por MTok) | Por qué sí / por qué no |
 |---|---|---|
-| **Anthropic Claude Haiku 4.5** ⭐ | $1 / $5 | Rápido, barato y con carácter — para un compañero, la calidad de la personalidad ES el producto. Streaming. **El prompt caching no aplica todavía** — ver abajo. |
-| OpenAI clase gpt-4o-mini | ~$0.60 / $2.40 | Algo más barato; su atractivo real es la comodidad de una sola cuenta (ver stacks abajo). |
-| Anthropic Claude Sonnet 5 | $3 / $15 ($2/$10 intro) | Sobredimensionado para charla ligera; interesante después para Skills/herramientas en el hub. |
+| **Anthropic Claude Haiku 5.5** ⭐ | $0.10 / $0.50 | Rápido, barato y con carácter — para un compañero, la calidad de la personalidad ES el producto. Streaming. **El prompt caching no aplica todavía** — ver abajo. |
+| OpenAI clase gpt-4o-mini | ~$0.60 / $2.40 | Ya no es más barato; su atractivo real es la comodidad de una sola cuenta (ver stacks abajo). |
+| Anthropic Claude Sonnet 5.6 | $2 / $10 | 20 veces más caro que Haiku y razona siempre antes de contestar. Sobredimensionado para charla ligera; interesante después para Skills/herramientas en el hub. |
 
-Una interacción típica, **medida sobre el cuerpo que envía el firmware hoy**:
-~200 tokens de entrada y ~45 de salida → **~$0.0004 con Haiku**. La estimación
-anterior (1.200 in / 150 out, ~$0.002) era unas 4,6 veces pesimista.
+Una interacción son unos 300 tokens de entrada y 150 de salida → **~$0.0001 con
+Haiku** (estimado). La salida incluye lo que el modelo razona, y Haiku 5.5 razona
+cuando le parece: en 12 consultas en la placa la más larga gastó 244 tokens. El techo de 1024 (`max_tokens`) cuenta las dos cosas.
 
 **El prompt caching no recorta nada con este prompt.** El prefijo mínimo
-cacheable de Claude Haiku 4.5 son **4.096 tokens** y el system prompt de
-personalidad son ~160: veinticinco veces corto, así que un `cache_control`
-se ignoraría en silencio. Y aunque aplicara, a 50 interacciones diarias
-ahorraría ~$0,22 al mes — y como el TTL por defecto son 5 minutos, un buddy
-al que se acaricia cada pocas horas fallaría la caché casi siempre y pagaría
-el recargo de escritura de 1,25×, saliendo **más caro**.
-
-Mantener el prompt estable byte a byte sigue siendo buena práctica; el ahorro
-llega el día que un pack empuje el system prompt más allá de 4.096 tokens
-(~16 KB de texto), no antes.
+cacheable de Claude Haiku 5.5 son **512 tokens** y el system prompt de
+personalidad ronda los 200, así que un `cache_control` se ignoraría en silencio. El
+ahorro llega el día que un pack lo empuje más allá de ese mínimo, no antes.
 
 ## STT — de voz a texto
 
@@ -99,8 +92,8 @@ boca.
 TLS que ganó para el STT pierde aquí: transcribir y hablar son commodities
 —cambiar de proveedor cambia una cifra en la factura— mientras que **el cerebro
 es la única pieza cuya elección se *oye* como personalidad**, que es lo que este
-proyecto dice estar vendiendo. La diferencia de coste son ~$1,80 en todo el
-taller, y mantener la opción abierta ya está pagado: el contrato de cerebro es
+proyecto dice estar vendiendo. Por precio tampoco conviene: con
+Haiku 5.5 el cerebro sale más barato. Y mantener la opción abierta ya está pagado: el contrato de cerebro es
 un adaptador con backends intercambiables.
 
 ## TTS — de texto a voz
@@ -159,7 +152,7 @@ caracteres:
 | Pieza | Stack recomendado | Coste |
 |---|---|---|
 | STT (OpenAI mini-transcribe) | 8 s a $0.003/min | ~$0.0004 |
-| LLM (Haiku 4.5) | ~200 in / 45 out | ~$0.0004 |
+| LLM (Haiku 5.5) | ~300 in / 150 out | ~$0.0001 |
 | TTS (OpenAI mini-tts) | ~10 s de audio | ~$0.0025 |
 
 El TTS es la partida más grande de las tres — y con ElevenLabs sería **$0,05**,
@@ -172,7 +165,7 @@ por web solo paga la parte del LLM.
 
 ## Stacks recomendados
 
-- **Recomendado:** Claude Haiku 4.5 (cerebro) + OpenAI para **voz entera**
+- **Recomendado:** Claude Haiku 5.5 (cerebro) + OpenAI para **voz entera**
   (mini-transcribe + mini-tts). **Dos cuentas y dos hosts TLS**, no tres. La
   diferencia de coste contra meter Groq es de centavos; la de fontanería, no.
 - **Menos cuentas (para amigos):** solo OpenAI — gpt-4o-mini (cerebro) +
@@ -201,4 +194,4 @@ por web solo paga la parte del LLM.
 - [Groq Whisper large-v3-turbo](https://groq.com/blog/whisper-large-v3-turbo-now-available-on-groq-combining-speed-quality-for-speech-recognition) · [Guía de precios de Groq](https://www.eesel.ai/blog/groq-pricing)
 - [Precios de transcripción de OpenAI](https://costgoat.com/pricing/openai-transcription) · [Precios de gpt-4o-mini-tts](https://tokenmix.ai/blog/gpt-4o-mini-tts-cheapest-tts-api-2026)
 - [Precios de la API de ElevenLabs](https://elevenlabs.io/pricing/api)
-- Precios de modelos Anthropic: docs de la Claude API (Haiku 4.5 $1/$5, Sonnet 5 $3/$15 por MTok)
+- [Precios de modelos Anthropic](https://platform.claude.com/docs/en/about-claude/pricing) (Haiku 5.5 $0.10/$0.50, Sonnet 5.6 $2/$10 por MTok)

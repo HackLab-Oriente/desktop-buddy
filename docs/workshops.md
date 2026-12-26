@@ -88,7 +88,7 @@ Y lo que **no** existe, que es de lo que van estas cuatro tardes:
       submódulos, build y flash a un ESP32-S3 real de punta a punta); **falta
       Windows**, que sigue siendo el riesgo de calendario más caro que queda
 - [ ] Cuentas y claves de proveedor según [services.md](services.md):
-      **Claude Haiku 4.5 (cerebro) + OpenAI para STT y TTS** — una sola clave
+      **Claude Haiku 5.5 (cerebro) + OpenAI para STT y TTS** — una sola clave
       para las dos mitades de voz. *(El plan viejo recomendaba Groq Whisper; se
       cambió al medir su mínimo de facturación de 10 s.)* Probarlas con un
       script desde el portátil antes del día 29, para que el equipo de voz
