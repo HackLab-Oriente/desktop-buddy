@@ -118,8 +118,8 @@ const CAUSES = {
   face: ['face.emotion'],
   light: ['led.mood'],
   say: ['speech.say', 'face.say'],
-  ask: ['brain.ask', 'brain.thinking', 'brain.reply', 'brain.error', 'brain.idle',
-    'face.emotion', 'face.say', 'speech.say'],
+  ask: ['brain.ask', 'brain.thinking', 'brain.reasoned', 'brain.reply', 'brain.error',
+    'brain.idle', 'face.emotion', 'face.say', 'speech.say'],
 };
 export function isLoop(b) {
   const root = b.getRootBlock();

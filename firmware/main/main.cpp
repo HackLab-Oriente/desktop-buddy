@@ -7,7 +7,8 @@
 //           brain.thinking · brain.idle  (only on a board with NO reflexes, to
 //                          map the brain's mood intent to the built-in moods)
 // Emits:    boot.status · boot.ready · face.emotion · face.say · led.mood ·
-//           brain.idle   (when a reply sets no mood-bearing expression)
+//           brain.idle   (when a reply sets no mood-bearing expression) ·
+//           brain.error  (when a reply says nothing we can express)
 //
 // FOUR RULES GOVERN THE ORDER BELOW. Three of them are invisible in the code:
 //
@@ -233,6 +234,8 @@ extern "C" void app_main() {
       // brain signalled at the start of the ask. Signal rest so a reflex (or the
       // firmware default) ends the spin instead of leaving it running.
       buddy::bus().publish("brain.idle");
+      // Never mute: text cut short, or that is not our JSON, is a failed ask.
+      buddy::bus().publish("brain.error", buddy::brain_error::kBadReply);
       return;
     }
     cJSON* emotion = cJSON_GetObjectItem(j, "emotion");
@@ -263,6 +266,10 @@ extern "C" void app_main() {
       ends_spin = !e.mood.empty() && buddy::mood_index(e.mood.c_str()) >= 0;
     }
     if (!ends_spin) buddy::bus().publish("brain.idle");
+    // JSON with neither a face nor words is not a reply either. After the idle,
+    // so a reflex's own mood is what stays.
+    if (ei < 0 && !cJSON_IsString(utterance))
+      buddy::bus().publish("brain.error", buddy::brain_error::kBadReply);
     cJSON_Delete(j);
   });
 

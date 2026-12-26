@@ -158,6 +158,17 @@ jobs:
             test_config.cpp ../components/config/config.cpp ../components/bus/bus.cpp -lcjson -o test_config
           ./test_config
 
+      - name: Brain reply (with sanitizers)
+        # Claude thinks before some answers and sends that block first: reading
+        # only the first one lost 11 of 20. libcjson-dev is from the step above.
+        working-directory: firmware/host_test
+        run: |
+          c++ -std=c++17 -Wall -Wextra \
+            -fsanitize=address,undefined -fno-sanitize-recover=all \
+            -I/usr/include/cjson \
+            test_brain_reply.cpp ../components/brain/brain_reply.cpp -lcjson -o test_brain_reply
+          ./test_brain_reply
+
       - name: Berry script guard (with sanitizers)
         # A main.be with 40 nested ifs put an S3 in a boot loop: it overflowed
         # the task, and it is recompiled at every boot. The per-file
