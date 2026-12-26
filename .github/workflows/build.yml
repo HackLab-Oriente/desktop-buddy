@@ -272,7 +272,7 @@ jobs:
         run: |
           c++ -std=c++17 -Wall -Wextra \
             -fsanitize=address,undefined -fno-sanitize-recover=all \
-            -I../components/webui/include -I../components/net/include \
+            -I../components/webui -I../components/net/include \
             -I../components/config/include test_setup_page.cpp -o test_setup_page
           ./test_setup_page
 

@@ -20,6 +20,7 @@
 #include "esp_random.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
+#include "esp_wifi_default.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
 #include "freertos/task.h"
@@ -411,14 +412,28 @@ esp_err_t save_network(wifi_config_t* cfg) {
   return err;
 }
 
+// What esp_netif_create_default_wifi_sta() and _ap() do, which abort when they
+// run out of memory.
+esp_err_t create_netifs() {
+  const esp_netif_config_t sta_cfg = ESP_NETIF_DEFAULT_WIFI_STA();
+  const esp_netif_config_t ap_cfg = ESP_NETIF_DEFAULT_WIFI_AP();
+  esp_netif_t* sta = esp_netif_new(&sta_cfg);
+  esp_netif_t* ap = esp_netif_new(&ap_cfg);
+  if (!sta || !ap) return ESP_ERR_NO_MEM;
+  esp_err_t err = esp_netif_attach_wifi_station(sta);
+  if (err == ESP_OK) err = esp_wifi_set_default_wifi_sta_handlers();
+  if (err == ESP_OK) err = esp_netif_attach_wifi_ap(ap);
+  if (err == ESP_OK) err = esp_wifi_set_default_wifi_ap_handlers();
+  return err;
+}
+
 // False, not an abort: a buddy that cannot start its radio is an offline
 // creature, and a restart would find the same memory and fail again.
 bool radio_init() {
   esp_err_t err = esp_netif_init();
   if (err == ESP_OK) err = esp_event_loop_create_default();
+  if (err == ESP_OK) err = create_netifs();
   if (err == ESP_OK) {
-    esp_netif_create_default_wifi_sta();
-    esp_netif_create_default_wifi_ap();
     wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
     err = esp_wifi_init(&init);
   }
@@ -470,9 +485,6 @@ bool wifi_start(const char* ssid, const char* pass) {
     if (err != ESP_OK) ESP_LOGE(TAG, "no station: %s", esp_err_to_name(err));
   }
 
-  bus().subscribe("config.changed", [](const Event& ev) {
-    if (ev.payload.find("device") != ev.payload.npos) s_announce = true;
-  });
   bus().subscribe("touch.hold", [](const Event&) {
     if (s_ap_mode) s_close_asked = true;
   });
@@ -536,6 +548,8 @@ bool wifi_save(const NetworkChange& change) {
   }
   return err == ESP_OK;
 }
+
+void wifi_announce() { s_announce = true; }
 
 void wifi_portal_open() { s_open_asked = true; }
 

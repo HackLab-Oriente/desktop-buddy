@@ -457,6 +457,7 @@ esp_err_t post_config(httpd_req_t* req) {
 
   if (!config_apply(change))
     return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "not saved");
+  if (change.device_name) wifi_announce();
   if (!change.wifi) return httpd_resp_sendstr(req, "saved");
 
   // Answered first, unlike the portal: this answer travels over the very station

@@ -182,19 +182,25 @@ void a_first_portal_that_fails_is_tried_again() {
   assert(!w.portal && w.closed == 1);
 }
 
-// #63: a wrong password was a loop of attempts for the life of the buddy.
+// #63: a wrong password was a loop of attempts for the life of the buddy. The
+// first fix backed off at once, so a hotspot that came back 20 s after the
+// restart was missed and the portal opened again: attempts stay back to back
+// until then.
 void failed_attempts_slow_down() {
+  constexpr int64_t kFails = 3000;   // how long one takes
   buddy::JoinBackoff backoff;
-  int first_half_minute = 0, later = 0;
-  for (int64_t now = 0; now < 60 * kMin; now += 200) {   // each one fails before the next
-    if (!backoff.ready(now)) continue;
+  int64_t last = 0;
+  int later = 0;
+  for (int64_t now = 0; now < 60 * kMin; now += 200) {
+    if ((now > 0 && now < last + kFails) || !backoff.ready(now)) continue;
     backoff.tried(now);
-    (now < NetPolicy::kUnprovenMs ? first_half_minute : later)++;
+    if (now < NetPolicy::kUnprovenMs) assert(now - last <= kFails);
+    else later++;
+    last = now;
   }
-  // Enough for a network that one attempt misses, before the portal opens.
-  assert(first_half_minute >= 5);
-  assert(later <= 60 * 60 / 15);
-  // A network lost after that is looked for at once.
+  assert(last > 59 * kMin);   // slower, but never given up
+  assert(later <= 60 * 60 / 15 + 2);
+  // A network lost after being online is looked for at once.
   backoff.reset();
   assert(backoff.ready(0));
 }

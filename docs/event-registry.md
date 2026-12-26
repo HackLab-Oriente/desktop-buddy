@@ -135,7 +135,7 @@ reflejo diría las cosas dos veces.
 
 | evento | payload | lo emite | cuándo |
 |---|---|---|---|
-| `boot.status` | texto corto de estado | main | cada paso del arranque; mueve la línea del splash |
+| `boot.status` | texto corto de estado | main, net | cada paso del arranque; mueve la línea del splash |
 | `boot.ready` | — | main | arranque terminado; la cara sale del splash con glitch |
 | `system.reload` | — | berry_host | hay un script subido por probar. Solo despierta a la tarea del bus: para reemplazar los reflejos se llama a `reflexes_replace()`, que contesta si cargaron |
 | `config.changed` | secciones, separadas por coma (`"device,brain"`) | config | se guardaron ajustes y esas secciones cambiaron de verdad. **Nunca lleva valores**: los packs están suscritos al bus. `wifi` nunca aparece, porque cambiar la red reinicia |

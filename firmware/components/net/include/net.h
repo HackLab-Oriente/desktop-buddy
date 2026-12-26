@@ -6,7 +6,6 @@
 //        config.setup (AP ssid) · config.closed (—), the portal opened / closed
 //        boot.status, while the clock is being set
 // Consumes: touch.hold, only while the portal is open: it closes it
-//           config.changed, to announce a new device name
 //
 // The pages the portal shows are webui's. This knows nothing about HTTP.
 
@@ -37,6 +36,10 @@ bool wifi_online();
 
 // Asks for the portal. Returns at once, and is safe before wifi_start.
 void wifi_portal_open();
+
+// The device name changed: answer to the new .local name. A call and not
+// config.changed, which can be lost with the bus queue full.
+void wifi_announce();
 
 // The buddy is an access point right now, or is becoming one.
 bool wifi_portal_up();
