@@ -3,7 +3,7 @@
 // under /flash, where a pack could read it.
 //
 // The network is checked here but kept by the wifi driver, which has its own
-// place in NVS; wifi_save() in net.h saves it.
+// place in NVS; wifi_save() and wifi_try() in net.h save it.
 //
 // Emits: config.changed (the names of the sections, never their values)
 

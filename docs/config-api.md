@@ -115,7 +115,7 @@ plano, con una tabla de traducción:
 | `brain.api_key` | `brain.key` | | `pack.active` | `pack.active` |
 
 `wifi.unproven` ya existe y no es configuración: es estado interno, dice que la
-red nueva, puesta en el portal o en los ajustes, todavía no conectó nunca. `GET /config` no lo devuelve.
+red nueva, puesta en los ajustes, todavía no conectó nunca. `GET /config` no lo devuelve.
 
 Namespace único: `buddy`. Claves planas en vez de un blob JSON entero por dos
 razones: NVS da atomicidad por clave (cambiar el modelo no reescribe la clave
@@ -163,7 +163,7 @@ Qué necesita reinicio y qué no, para que la UI pueda decirlo con honestidad:
 |---|---|
 | `brain`, `voice` | en caliente: el cerebro lee la configuración en cada pregunta, sin depender del evento, que se puede perder con la cola llena |
 | `pack.active` | en caliente: carga el pack en una VM Berry nueva y cambia solo si carga. Así lo hace `POST /reflex` con `reflexes_replace()`, pero cambiar de pack necesita su propia llamada: `system.reload` no recarga nada |
-| `wifi` | reinicia. Es el mismo camino del portal: si la red nueva no conecta en 30 s, el portal se abre |
+| `wifi` | reinicia. Si la red nueva no conecta en 30 s, el portal se abre |
 | `device.name` | en caliente: cambia `http://<nombre>.local/`. El SSID del portal no lo usa, porque un nombre largo agranda el QR |
 
 `wifi` nunca sale en `config.changed`, porque cambiar la red termina en un
@@ -199,7 +199,7 @@ Con eso, cada transporte es fino:
 
 | puerta | cuándo | tamaño |
 |---|---|---|
-| **Portal SoftAP** | no hay red guardada, alguien mantiene BOOT 3 s, o la red nueva nunca conectó | `webui` (recibe un formulario; valida con `network_error()` y guarda la red con `wifi_save()`, igual que `POST /config`) |
+| **Portal SoftAP** | no hay red guardada, alguien mantiene BOOT 3 s, o la red puesta en los ajustes nunca conectó | `webui` (recibe un formulario; valida con `network_error()` y pide a `net` que pruebe la red con `wifi_try()`) |
 | **Página `/settings`** | ya está en la red | el `webui` que ya existe |
 | **Terminal** (`/` en cualquier página) | igual, para quien prefiere escribir | `terminal.js`: usa `POST /config`, como los formularios |
 
@@ -235,15 +235,27 @@ el portal, y el buddy sigue vivo mientras reintenta la red en segundo plano.
 |---|---|
 | no hay red guardada | abre el portal al arrancar |
 | la red guardada no responde | reintenta sin límite y sin QR |
-| la red se puso en el portal o en los ajustes y nunca conectó (casi siempre, una clave mal escrita) | a los 30 s vuelve a abrir el portal, una vez por arranque |
+| la red se puso en los ajustes y nunca conectó (casi siempre, una clave mal escrita) | a los 30 s vuelve a abrir el portal, una vez por arranque |
 | BOOT mantenido 3 s | abre el portal, aunque esté conectado. Es la salida para un buddy que cambia de casa |
 | BOOT mantenido 10 s | reset de fábrica: borra la partición NVS entera |
 | 10 min sin nadie unido al AP, o 30 min en total | cierra el portal y vuelve a la red guardada. Sin red guardada, el WiFi queda apagado hasta mantener BOOT 3 s o reiniciar |
 
-Mientras la red nueva no conecte, el formulario del portal dice qué falló (la
-contraseña, que no encontró la red o el tipo de seguridad) y trae puesto el
-nombre. La contraseña no vuelve nunca. Si la red no se puede guardar, el portal
-sigue abierto y lo dice, sin reiniciar.
+**El portal prueba la red antes de guardarla** ([#87](https://github.com/HackLab-Oriente/desktop-buddy/issues/87)).
+El AP sigue abierto mientras el buddy intenta entrar, y la página pregunta cómo va:
+
+- **Entra:** guarda la red, lo dice en la página y se reinicia.
+- **No entra:** el formulario vuelve con lo que falló (la contraseña, que no
+  encontró la red o el tipo de seguridad) y el nombre puesto. No hay reinicio y
+  la red de antes sigue guardada. La contraseña no vuelve nunca.
+
+Una red buena puede necesitar varios intentos, así que la prueba dura hasta un
+minuto. Termina antes si la contraseña falla tres veces, o si cinco veces no
+encuentra la red o no acepta su seguridad. Por lo mismo, el portal no puede
+guardar una red que no está al alcance.
+
+La radio tiene un solo canal: al probar, el AP se pasa al de la red nueva y el
+teléfono puede salirse un momento. La página sigue preguntando hasta que vuelve,
+y si nadie ve el resultado, el buddy se reinicia a los 20 s.
 
 Una clave mal puesta por `menuconfig` no abre el portal sola: para el firmware es
 igual que un router apagado. Se corrige recompilando o con BOOT.

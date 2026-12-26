@@ -140,7 +140,7 @@ reflejo diría las cosas dos veces.
 | `system.reload` | — | berry_host | hay un script subido por probar. Solo despierta a la tarea del bus: para reemplazar los reflejos se llama a `reflexes_replace()`, que contesta si cargaron |
 | `config.changed` | secciones, separadas por coma (`"device,brain"`) | config | se guardaron ajustes y esas secciones cambiaron de verdad. **Nunca lleva valores**: los packs están suscritos al bus. `wifi` nunca aparece, porque cambiar la red reinicia |
 | `config.setup` | SSID del AP (`"buddy-a3f2"`) | net | se abrió el portal, al arrancar o después; la cara enseña el QR. Cuándo se abre: [config-api.md](config-api.md). **Nunca lleva la clave del AP**: los packs están suscritos al bus, así que la cara la lee con `esp_wifi_get_config` |
-| `config.closed` | — | net | el portal se cerró, con `touch.hold` o por tiempo, y el AP ya está apagado; la cara quita el QR. No sale al guardar credenciales, porque eso reinicia |
+| `config.closed` | — | net | el portal se cerró, con `touch.hold` o por tiempo, y el AP ya está apagado; la cara quita el QR. Al guardar una red desde el portal no suele salir, porque el buddy se reinicia; sí sale si alguien lo cierra antes |
 
 ## Eventos propuestos
 

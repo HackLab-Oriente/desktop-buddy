@@ -6,7 +6,7 @@
 // never turn the buddy into a QR code. The portal opens for three reasons:
 //   - there is no saved network at all
 //   - someone asked for it (BOOT held 3 s)
-//   - the network typed into the portal has never once connected: a typo
+//   - the network typed into the settings has never once connected: a typo
 // In every other case the station keeps retrying behind the creature's back.
 
 #include <stdint.h>
@@ -72,7 +72,7 @@ class NetPolicy {
   static constexpr int64_t kPortalMaxMs = 30 * 60 * 1000;
   static constexpr int64_t kCloseRetryMs = 5 * 1000;
 
-  // unproven: the saved network came from the portal and never connected yet.
+  // unproven: the saved network came from the settings and never connected yet.
   NetPolicy(bool has_creds, bool unproven, int64_t now_ms)
       : has_creds_(has_creds),
         unproven_(has_creds && unproven),
