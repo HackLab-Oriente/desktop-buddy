@@ -777,7 +777,7 @@ buddy.sense(name)                 # lectura cacheada de un sensor; nil si falta 
 buddy.sense([n1, n2])             # varios de golpe -> map, una sola llamada
 buddy.lang                        # active language code, from pack + device config
 buddy.pack.meta                   # own manifest as a map
-buddy.pack_load(name)             # pide cambiar de pack; ocurre DESPUÉS del dispatch
+buddy.pack_load(id)               # ✅ pide cambiar de pack; ocurre DESPUÉS del dispatch
 ```
 
 **`buddy.pack_load` es un método y no un evento, a propósito** (sesión 1). Dos
@@ -799,13 +799,17 @@ Tres reglas que hacen que esto no muerda:
 
 1. **Se difiere hasta el final del dispatch completo, no del handler.** Si no,
    los demás handlers del mismo evento seguirían corriendo contra las tablas
-   del pack nuevo. Los eventos en cola del pack viejo se descartan.
+   del pack nuevo. Los eventos que ya estaban en cola los recibe el pack
+   nuevo: también llevan hechos del hardware y respuestas del cerebro, y el
+   bus no sabe de cuál de los dos eran.
 2. **Fallo = no pasa nada.** Si el pack no existe o está malformado, se queda el
-   actual y sale un evento de error. Es «nunca un ladrillo»: un cartucho mal
+   actual y sale `pack.failed`. Es «nunca un ladrillo»: un cartucho mal
    grabado no puede dejar el bicho tieso.
 3. **Guarda contra el bucle.** El pack A carga el B, cuyo reflejo de arranque
    carga el A. Es un error que un autor bien intencionado escribe sin querer, y
-   desde fuera se ve como un cuelgue. Un cambio por dispatch.
+   desde fuera se ve como un cuelgue. Un cambio por dispatch, y ninguno en los
+   3 s que siguen al anterior. Tampoco vale mientras `main.be` se carga: solo
+   dentro de un handler.
 
 Por qué hace falta diferir, y no es estilo: `dispatch()` ejecuta el handler
 **dentro** de la VM, así que recargar el pack desde el reflejo sería liberar el

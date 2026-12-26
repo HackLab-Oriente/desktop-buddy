@@ -114,21 +114,11 @@ bool has_neutral(const std::vector<Emotion>& v) {
 }
 
 // Like the sentences: a bad one costs the character, never the face.
-bool load_system_prompt(const std::string& manifest) {
-  const char* problem = nullptr;
-  const std::string prompt = packparse::parse_system_prompt(manifest, &problem);
-  if (problem) ESP_LOGW(TAG, "pack.json: %s", problem);
-  {
-    std::lock_guard<std::mutex> lock(s_mu);
-    s_system_prompt = prompt;
-  }
-  if (prompt.empty()) {
-    ESP_LOGW(TAG, "no character in this pack — using the built-in one");
-    return false;
-  }
-  ESP_LOGI(TAG, "character from pack.json, %u bytes",
-           static_cast<unsigned>(prompt.size()));
-  return true;
+void use_system_prompt(const std::string& prompt) {
+  if (prompt.empty()) ESP_LOGW(TAG, "no character in this pack — using the built-in one");
+  else ESP_LOGI(TAG, "character from pack.json, %u bytes", static_cast<unsigned>(prompt.size()));
+  std::lock_guard<std::mutex> lock(s_mu);
+  s_system_prompt = prompt;
 }
 
 // A board whose PSRAM failed still boots and draws, but only if this leaves the
@@ -160,19 +150,16 @@ packparse::PackLines read_all_lines(const std::string& base, const std::string& 
 
 // Whatever is wrong here costs sentences, never the face: it is logged and the
 // rest of the pack stands.
-bool load_lines(const std::string& base, const std::string& manifest,
-                const std::string& map, const std::vector<std::string>& names) {
-  packparse::PackLines p = read_all_lines(base, manifest, map, names);
-  for (const std::string& what : p.problems) ESP_LOGW(TAG, "%s", what.c_str());
+void use_lines(packparse::PackLines p) {
   if (!set_lines(std::move(p.banks), p.pools, p.opts, esp_random())) {
+    clear_lines();   // or it would go on with those of the pack before
     ESP_LOGW(TAG, "no sentences in this pack");
-    return false;
+    return;
   }
   const LineStats s = lines_stats();
   ESP_LOGI(TAG, "%u sentences for %u expressions, %u chains, %u bytes",
            static_cast<unsigned>(s.lines), static_cast<unsigned>(s.banks),
            static_cast<unsigned>(s.chains), static_cast<unsigned>(s.bytes));
-  return true;
 }
 
 std::vector<std::string> face_names() {
@@ -207,28 +194,45 @@ void use_pack(const std::string& id) {
   s_active = id;
 }
 
-// A copy of zero, active. `reflexes`, if not empty, takes the place of zero's.
-bool own_copy(const std::string& reflexes) {
-  std::string id = kOwnPack;
-  // One that is there and not active is somebody's work: a factory reset
-  // forgets which pack was active.
+// `wanted`, or the first of wanted-2, wanted-3... that is not there. One that is
+// may be somebody's work: a factory reset forgets which pack was active.
+std::string free_id(const std::string& wanted) {
+  std::string id = wanted;
   for (int n = 2; packstore::exists(root_of(id)); n++) {
-    if (n > 99) return false;
-    id = std::string(kOwnPack) + "-" + std::to_string(n);
+    if (n > 99) return "";
+    id = wanted + "-" + std::to_string(n);
   }
+  return id;
+}
+
+// Another pack like `from`, called `name`. Its id, or empty. `reflexes`, if not
+// empty, takes the place of the ones it had.
+std::string copy_pack(const std::string& from, const std::string& wanted, const std::string& name,
+                      const std::string& reflexes = "") {
+  const std::string id = free_id(wanted);
   const std::string staged = root_of(".new");
   std::string manifest;
   packstore::remove_tree(staged);
   const bool ok =
-      packstore::copy_tree(root_of(kFactoryPack), staged) &&
+      !id.empty() && packstore::copy_tree(root_of(from), staged) &&
       read_file(staged + "/pack.json", manifest) &&
-      !(manifest = packparse::with_identity(manifest, id, kOwnPackName)).empty() &&
+      !(manifest = packparse::with_identity(manifest, id, name)).empty() &&
       save_file(staged + "/pack.json", manifest) &&
       (reflexes.empty() || save_file(staged + "/reflexes/main.be", reflexes)) &&
       rename(staged.c_str(), root_of(id).c_str()) == 0;
-  if (!ok || !s_save_active || !s_save_active(id)) {
-    packstore::remove_tree(ok ? root_of(id) : staged);
-    ESP_LOGE(TAG, "could not copy zero");
+  if (ok) return id;
+  packstore::remove_tree(staged);
+  ESP_LOGE(TAG, "could not copy %s", from.c_str());
+  return "";
+}
+
+// A copy of zero, active.
+bool own_copy(const std::string& reflexes) {
+  const std::string id = copy_pack(kFactoryPack, kOwnPack, kOwnPackName, reflexes);
+  if (id.empty()) return false;
+  if (!s_save_active || !s_save_active(id)) {
+    packstore::remove_tree(root_of(id));
+    ESP_LOGE(TAG, "could not save which pack is active");
     return false;
   }
   use_pack(id);
@@ -266,7 +270,16 @@ void move_old_layout() {
 
 // An id comes from NVS or from a request, and it becomes a path.
 bool is_pack(const std::string& id) {
-  return packparse::name_ok(id) && id[0] != '.' && packstore::exists(root_of(id) + "/pack.json");
+  return packparse::name_ok(id) && id[0] != '.' && !packstore::ends_with(id, ".new") &&
+         packstore::exists(root_of(id) + "/pack.json");
+}
+
+std::vector<std::string> all_packs() {
+  std::vector<std::string> out;
+  for (const std::string& name : packstore::names_in(kPacks))
+    if (is_pack(name)) out.push_back(name);
+  std::sort(out.begin(), out.end());
+  return out;
 }
 
 // Small blocks go to internal RAM first, and reading a pack takes many while
@@ -280,6 +293,103 @@ struct SpareInternalRam {
   SpareInternalRam() {}
 #endif
 };
+
+// All of a pack in memory, so that nothing of it is in use until all of it is read.
+struct Tables {
+  std::vector<Emotion> faces;   // the built-in ones, if the pack brings none
+  std::vector<Mood> moods;
+  std::string prompt;
+  packparse::PackLines lines;
+  bool any = false;             // it brings something
+};
+
+bool read_pack(const std::string& base, Tables* out) {
+
+  // Parse BOTH files before applying EITHER. Applying as it went let a pack
+  // with good moods and a broken expression map install its moods over the
+  // built-ins while the built-in expressions stayed -- and the built-ins ask
+  // for "calm", which that pack need not define. The ring then sat on one
+  // mood forever, logging a warning per face change. Half a pack is worse
+  // than none, and "fallo = no pasa nada" has to mean the whole pack.
+  std::string json, map_json;
+  std::string emo_rel = "faces/expressions.json";
+  std::vector<Mood> moods_new;
+  bool have_moods = false;
+  bool moods_present = false;   // the manifest declared a "moods" section
+  if (read_file(base + "/pack.json", json)) {
+    emo_rel = expressions_path(json);
+    moods_present = packparse::has_object_member(json.c_str(), "moods");
+    // bare_map = false: this is the manifest. Read as a bare mood map, every
+    // top-level key ("id", "name", "expressions") becomes a mood.
+    if (packparse::parse_moods(json.c_str(), moods_new, /*bare_map=*/false))
+      have_moods = true;
+  }
+
+  std::vector<Emotion> emos_new;
+  std::vector<std::string> problems;
+  bool have_emos = false;
+  bool emos_present = false;    // the expressions file exists on flash
+  if (read_file(base + "/" + emo_rel, map_json)) {
+    emos_present = true;
+    if (!packparse::parse_expressions(map_json.c_str(), emos_new, &problems)) {
+      ESP_LOGW(TAG, "%s did not parse", emo_rel.c_str());
+    } else if (!has_neutral(emos_new)) {
+      // The one refusal worth naming out loud: the renderer starts at neutral.
+      ESP_LOGW(TAG, "expressions have no \"neutral\"");
+    } else {
+      have_emos = true;
+    }
+  }
+
+  for (const std::string& p : problems) ESP_LOGW(TAG, "%s", p.c_str());
+
+  // A PRESENT section that did not yield a usable table is a broken pack, not a
+  // partial one -- the author meant to ship it -- so reject the whole load rather
+  // than install a good half under a manifest that intended both. An OMITTED
+  // section (the expressions file absent, or no "moods" in the manifest) is a
+  // deliberate partial pack and is allowed, with the built-in table: if the other
+  // one names moods it does not define, that degrades the documented way -- the
+  // ring keeps the current mood and warns -- instead of being rejected.
+  if ((moods_present && !have_moods) || (emos_present && !have_emos)) {
+    ESP_LOGW(TAG, "%s has a malformed section — not using it", base.c_str());
+    return false;
+  }
+
+  for (const Mood& m : moods_new)
+    if (m.unknown_dir)
+      ESP_LOGW(TAG, "mood \"%s\": dir is neither cw nor ccw — spinning cw",
+               m.name.c_str());
+  ESP_LOGI(TAG, "%s: %d moods, %d expressions", base.c_str(), static_cast<int>(moods_new.size()),
+           static_cast<int>(emos_new.size()));
+
+  out->faces = have_emos ? std::move(emos_new) : builtin_emotions();
+  out->moods = have_moods ? std::move(moods_new) : builtin_moods();
+  const char* problem = nullptr;
+  out->prompt = packparse::parse_system_prompt(json, &problem);
+  if (problem) ESP_LOGW(TAG, "pack.json: %s", problem);
+  // The sentences go with the expressions the buddy ends up with.
+  std::vector<std::string> names;
+  for (const Emotion& e : out->faces) names.push_back(e.name);
+  out->lines = read_all_lines(base, json, map_json, names);
+  for (const std::string& what : out->lines.problems) ESP_LOGW(TAG, "%s", what.c_str());
+  out->any = have_emos || have_moods || !out->prompt.empty() || !out->lines.banks.empty();
+  return true;
+}
+
+void use_tables(Tables t) {
+  stop_trying();
+  set_moods(std::move(t.moods));   // first: the faces ask for them
+  set_emotions(std::move(t.faces));
+  use_system_prompt(t.prompt);
+  use_lines(std::move(t.lines));
+}
+
+// How many packs, and how big one that is uploaded: it is all in memory at once.
+constexpr size_t kMaxPacks = 32;
+constexpr size_t kMaxPackBytes = 256 * 1024;
+constexpr size_t kMaxPackBytesNoPsram = 24 * 1024;
+
+ReflexSwap s_swap_reflexes = nullptr;
 
 }  // namespace
 
@@ -306,6 +416,8 @@ void pack_start(const std::string& active, bool (*save_active)(const std::string
   if (is_pack(active)) use_pack(active);
   else ESP_LOGW(TAG, "no pack \"%.48s\" — using zero", active.c_str());
   move_old_layout();
+  for (const std::string& name : packstore::names_in(kPacks))   // a power cut's
+    if (packstore::ends_with(name, ".new")) packstore::remove_tree(root_of(name));
 
   // A face that is being tried lasts until the next one. Those that were already
   // in the queue come before it.
@@ -504,8 +616,9 @@ std::string pack_export(const std::string& wanted) {
   std::string out = "{\"id\":" + text(id) + ",\"manifest\":" + text(manifest) +
                     ",\"expressions\":" + text(map) + ",\"lines\":{";
   const char* comma = "";
-  const Emotions faces = s_kept_faces ? s_kept_faces : emotions();   // the saved ones
-  for (const Emotion& e : *faces) {
+  std::vector<Emotion> faces;
+  if (!packparse::parse_expressions(map.c_str(), faces)) faces = builtin_emotions();
+  for (const Emotion& e : faces) {
     const std::string& name = e.name;
     std::string bank;
     const std::string file = packparse::bank_file(name);
@@ -517,94 +630,137 @@ std::string pack_export(const std::string& wanted) {
 }
 
 bool pack_load(const char* root) {
-  stop_trying();
-  const std::string base = root;
-
-  // Parse BOTH files before applying EITHER. Applying as it went let a pack
-  // with good moods and a broken expression map install its moods over the
-  // built-ins while the built-in expressions stayed -- and the built-ins ask
-  // for "calm", which that pack need not define. The ring then sat on one
-  // mood forever, logging a warning per face change. Half a pack is worse
-  // than none, and "fallo = no pasa nada" has to mean the whole pack.
-  std::string json, map_json;
-  std::string emo_rel = "faces/expressions.json";
-  std::vector<Mood> moods_new;
-  bool have_moods = false;
-  bool moods_present = false;   // the manifest declared a "moods" section
-  if (read_file(base + "/pack.json", json)) {
-    emo_rel = expressions_path(json);
-    moods_present = packparse::has_object_member(json.c_str(), "moods");
-    // bare_map = false: this is the manifest. Read as a bare mood map, every
-    // top-level key ("id", "name", "expressions") becomes a mood.
-    if (packparse::parse_moods(json.c_str(), moods_new, /*bare_map=*/false))
-      have_moods = true;
-  }
-
-  std::vector<Emotion> emos_new;
-  std::vector<std::string> problems;
-  bool have_emos = false;
-  bool emos_present = false;    // the expressions file exists on flash
-  if (read_file(base + "/" + emo_rel, map_json)) {
-    emos_present = true;
-    if (!packparse::parse_expressions(map_json.c_str(), emos_new, &problems)) {
-      ESP_LOGW(TAG, "%s did not parse", emo_rel.c_str());
-    } else if (!has_neutral(emos_new)) {
-      // The one refusal worth naming out loud: the renderer starts at neutral.
-      ESP_LOGW(TAG, "expressions have no \"neutral\"");
-    } else {
-      have_emos = true;
-    }
-  }
-
-  for (const std::string& p : problems) ESP_LOGW(TAG, "%s", p.c_str());
-
-  // A PRESENT section that did not yield a usable table is a broken pack, not a
-  // partial one -- the author meant to ship it -- so reject the whole load and
-  // keep every built-in rather than install a good half under a manifest that
-  // intended both. An OMITTED section (the expressions file absent, or no
-  // "moods" in the manifest) is a deliberate partial pack and is allowed: if its
-  // one table names moods the surviving built-in half does not define, that
-  // degrades the documented way -- the ring keeps the current mood and warns --
-  // instead of being rejected.
-  if ((moods_present && !have_moods) || (emos_present && !have_emos)) {
-    ESP_LOGW(TAG, "%s has a malformed section — built-in face, moods and character", root);
-    return false;
-  }
-
-  // The sentences go with the expressions the buddy ends up with, which are the
-  // built-in ones when the pack brings none.
-  std::vector<std::string> names;
-  if (have_emos)
-    for (const Emotion& e : emos_new) names.push_back(e.name);
-  else
-    names = face_names();
-
-  if (!have_moods && !have_emos) {
-    const bool have_prompt = load_system_prompt(json);
-    const bool have_lines = load_lines(base, json, map_json, names);
-    ESP_LOGI(TAG, "built-in face and moods: %s brings none", root);
-    return have_prompt || have_lines;
-  }
-
-  for (const Mood& m : moods_new)
-    if (m.unknown_dir)
-      ESP_LOGW(TAG, "mood \"%s\": dir is neither cw nor ccw — spinning cw",
-               m.name.c_str());
-
-  bool any = false;
-  if (have_moods && set_moods(std::move(moods_new))) {
-    ESP_LOGI(TAG, "%d moods from pack.json", static_cast<int>(moods()->size()));
-    any = true;
-  }
-  if (have_emos && set_emotions(std::move(emos_new))) {
-    ESP_LOGI(TAG, "%d expressions from %s", static_cast<int>(emotions()->size()), emo_rel.c_str());
-    any = true;
-  }
-  if (!any) return false;
-  // Last, so that a refused face never ends up with another pack's words.
-  load_system_prompt(json);
-  load_lines(base, json, map_json, names);
+  Tables t;
+  if (!read_pack(root, &t) || !t.any) return false;
+  use_tables(std::move(t));
   return true;
+}
+
+void pack_reflexes(ReflexSwap swap) { s_swap_reflexes = swap; }
+
+size_t pack_upload_limit() {
+  return heap_caps_get_total_size(MALLOC_CAP_SPIRAM) > 0 ? kMaxPackBytes : kMaxPackBytesNoPsram;
+}
+
+PackChange pack_use(const std::string& id) {
+  using Status = PackChange::Status;
+  if (!is_pack(id)) return {Status::kWrong, "pack"};
+  if (id == pack_active()) return {Status::kSaved, "", id};
+
+  Tables next;
+  {
+    SpareInternalRam spare;
+    if (!read_pack(root_of(id), &next)) return {Status::kWrong, "pack.broken"};
+  }
+  // Its reflexes run before anything of it is in use, and whatever is wrong
+  // leaves the pack there was, whole. Saved before it is used, for the same
+  // reason as an upload: see berry_host.cpp.
+  const auto accept = [&] {
+    if (!s_save_active || !s_save_active(id)) return false;
+    SpareInternalRam spare;
+    use_pack(id);
+    use_tables(std::move(next));
+    // Also when it had this face: the lights are of the new one.
+    bus().publish("face.emotion", "neutral");
+    bus().publish("pack.changed", id);
+    return true;
+  };
+  std::string error;
+  const bool ok = s_swap_reflexes ? s_swap_reflexes(root_of(id) + "/reflexes/main.be", accept, &error)
+                                  : accept();
+  if (!ok && !error.empty()) return {Status::kWrong, "pack.reflexes", error};
+  if (!ok) return {Status::kFailed};
+  ESP_LOGI(TAG, "%s is now the active pack", id.c_str());
+  return {Status::kSaved, "", id};
+}
+
+PackChange pack_order(const std::string& body) {
+  using Status = PackChange::Status;
+  using Kind = packparse::PackOrder::Kind;
+  packparse::PackOrder order;
+  if (const char* wrong = packparse::parse_order(body, &order)) return {Status::kWrong, wrong};
+  const std::string id = order.id;
+  if (!is_pack(id)) return {Status::kWrong, "pack"};
+  if (order.kind == Kind::kUse) return pack_use(id);
+
+  SpareInternalRam spare;
+  if (order.kind == Kind::kCopy) {
+    if (all_packs().size() >= kMaxPacks) return {Status::kWrong, "pack.many"};
+    const std::string copy = copy_pack(id, packparse::id_from(order.name), order.name);
+    return copy.empty() ? PackChange{Status::kFailed} : PackChange{Status::kSaved, "", copy};
+  }
+  if (id == kFactoryPack) return {Status::kWrong, "pack.zero"};
+  if (order.kind == Kind::kRemove) {
+    if (id == pack_active()) return {Status::kWrong, "pack.active"};
+    // Out of the list in one step: half a pack must not be one to choose.
+    const std::string gone = root_of(".gone.new");
+    packstore::remove_tree(gone);
+    if (rename(root_of(id).c_str(), gone.c_str()) != 0) return {Status::kFailed};
+    packstore::remove_tree(gone);
+    return {Status::kSaved, "", id};
+  }
+  std::string manifest;
+  if (!read_file(root_of(id) + "/pack.json", manifest)) return {Status::kFailed};
+  manifest = packparse::with_identity(manifest, id, order.name);
+  if (manifest.empty()) return {Status::kWrong, "pack.broken"};
+  if (manifest.size() > static_cast<size_t>(kMaxFileBytes) || !save_file(root_of(id) + "/pack.json", manifest))
+    return {Status::kFailed};
+  return {Status::kSaved, "", id};
+}
+
+PackChange pack_install(const char* image, size_t size) {
+  using Status = PackChange::Status;
+  SpareInternalRam spare;
+  std::vector<packstore::File> files;
+  if (!packstore::read_image(image, size, &files)) return {Status::kWrong, "file"};
+  if (!packstore::paths_ok(files)) return {Status::kWrong, "file.names"};
+  if (all_packs().size() >= kMaxPacks) return {Status::kWrong, "pack.many"};
+  const auto it = std::find_if(files.begin(), files.end(),
+                               [](const packstore::File& f) { return f.path == "pack.json"; });
+  if (it == files.end() || it->size > static_cast<size_t>(kMaxFileBytes)) return {Status::kWrong, "pack.broken"};
+  std::string manifest(it->data, it->size);
+  if (manifest.find('\0') != std::string::npos) return {Status::kWrong, "pack.broken"};
+  std::string name = packparse::pack_name(manifest, "Pack");
+  const std::string wanted = packparse::id_from(name);
+  const std::string id = free_id(wanted);
+  if (id.empty()) return {Status::kFailed};
+  // The same number for people, who only see the name: often it is the one they
+  // downloaded.
+  const std::string numbered = name + id.substr(wanted.size()).replace(0, id == wanted ? 0 : 1, id == wanted ? "" : " ");
+  if (packparse::pack_name_ok(numbered)) name = numbered;
+  manifest = packparse::with_identity(manifest, id, name);
+  if (manifest.empty() || manifest.size() > static_cast<size_t>(kMaxFileBytes)) return {Status::kWrong, "pack.broken"};
+  it->data = manifest.data();
+  it->size = manifest.size();
+  if (!packstore::install(root_of(id), files)) return {Status::kFailed};
+  // Read as it will be, so that what is in the list is what can be chosen. Its
+  // reflexes are code: they do not run until somebody chooses it.
+  Tables t;
+  if (!read_pack(root_of(id), &t)) {
+    packstore::remove_tree(root_of(id));
+    return {Status::kWrong, "pack.broken"};
+  }
+  return {Status::kSaved, "", id};
+}
+
+std::string pack_file(const std::string& id) {
+  SpareInternalRam spare;
+  return is_pack(id) ? packstore::write_image(root_of(id), pack_upload_limit()) : "";
+}
+
+std::string pack_list() {
+  SpareInternalRam spare;
+  const std::string active = pack_active();
+  const auto text = [](const std::string& s) { return "\"" + packparse::json_escape(s) + "\""; };
+  std::string out = "{\"active\":" + text(active) + ",\"packs\":[";
+  const char* comma = "";
+  for (const std::string& id : all_packs()) {
+    std::string manifest;
+    read_file(root_of(id) + "/pack.json", manifest);
+    out += comma + ("{\"id\":" + text(id)) + ",\"name\":" + text(packparse::pack_name(manifest, id)) + "}";
+    comma = ",";
+  }
+  return out + "]}";
 }
 
 }  // namespace buddy

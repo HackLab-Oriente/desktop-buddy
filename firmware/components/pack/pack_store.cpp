@@ -1,23 +1,16 @@
 #include "pack_store.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <dirent.h>
+#include <set>
 #include <sys/stat.h>
 #include <unistd.h>
 
 namespace buddy {
 namespace packstore {
-namespace {
-
-// A pack is two levels deep. A limit keeps a strange tree from using the stack.
-constexpr int kMaxLevels = 4;
-
-bool is_dir(const std::string& path) {
-  struct stat st;
-  return stat(path.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
-}
 
 // Read whole before anything is touched: removing while listing skips entries.
 std::vector<std::string> names_in(const std::string& dir) {
@@ -28,6 +21,16 @@ std::vector<std::string> names_in(const std::string& dir) {
     if (strcmp(e->d_name, ".") != 0 && strcmp(e->d_name, "..") != 0) out.push_back(e->d_name);
   closedir(d);
   return out;
+}
+
+namespace {
+
+// A pack is two levels deep. A limit keeps a strange tree from using the stack.
+constexpr int kMaxLevels = 4;
+
+bool is_dir(const std::string& path) {
+  struct stat st;
+  return stat(path.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
 }
 
 bool remove_tree(const std::string& path, int levels) {
@@ -67,7 +70,72 @@ void make_dirs(const std::string& root, const std::string& path) {
     mkdir((root + "/" + path.substr(0, at)).c_str(), 0755);
 }
 
+// The files under `dir`, as paths from `root`.
+void find_files(const std::string& root, const std::string& under, int levels,
+                std::vector<std::string>* out) {
+  for (const std::string& name : names_in(root + under)) {
+    const std::string path = under + "/" + name;
+    if (name[0] == '.' || ends_with(name, ".new")) continue;
+    if (!is_dir(root + path)) out->push_back(path.substr(1));
+    else if (levels > 0) find_files(root, path, levels - 1, out);
+  }
+}
+
 }  // namespace
+
+bool ends_with(const std::string& s, const char* end) {
+  const size_t n = strlen(end);
+  return s.size() >= n && s.compare(s.size() - n, n, end) == 0;
+}
+
+std::string write_image(const std::string& dir, size_t max_bytes) {
+  std::vector<std::string> paths;
+  find_files(dir, "", kMaxLevels, &paths);
+  // Measured first: a string that grows asks for twice what it holds.
+  size_t total = 0;
+  std::vector<std::string> heads;
+  for (const std::string& path : paths) {
+    struct stat st;
+    if (stat((dir + "/" + path).c_str(), &st) != 0) return "";
+    heads.push_back(path + "\n" + std::to_string(static_cast<size_t>(st.st_size)) + "\n");
+    total += heads.back().size() + static_cast<size_t>(st.st_size);
+    if (total > max_bytes) return "";
+  }
+  std::string out, text;
+  out.reserve(total);
+  for (size_t i = 0; i < paths.size(); i++) {
+    struct stat st;
+    // An empty file is a file, and read_file() says so too.
+    if (stat((dir + "/" + paths[i]).c_str(), &st) != 0 || !read_file(dir + "/" + paths[i], &text)) return "";
+    out += heads[i];
+    out += text;
+  }
+  return out.size() == total ? out : "";
+}
+
+bool paths_ok(const std::vector<File>& files) {
+  constexpr size_t kMaxFiles = 128;
+  if (files.size() > kMaxFiles) return false;
+  std::set<std::string> seen;
+  for (const File& f : files) {
+    if (f.path.empty() || f.path.size() > 96 || !seen.insert(f.path).second) return false;
+    int levels = 0;
+    for (size_t from = 0; from <= f.path.size(); levels++) {
+      const size_t to = std::min(f.path.find('/', from), f.path.size());
+      const std::string part = f.path.substr(from, to - from);
+      if (part.empty() || part[0] == '.' || ends_with(part, ".new")) return false;
+      for (const unsigned char c : part)
+        if (c < 0x20 || c > 0x7E || strchr("\\:*?\"<>|", c)) return false;
+      from = to + 1;
+    }
+    if (levels > kMaxLevels) return false;
+  }
+  for (const std::string& path : seen) {   // `a` cannot be a file and a directory
+    const auto inside = seen.lower_bound(path + "/");
+    if (inside != seen.end() && inside->compare(0, path.size() + 1, path + "/") == 0) return false;
+  }
+  return true;
+}
 
 bool read_image(const char* data, size_t size, std::vector<File>* out) {
   out->clear();

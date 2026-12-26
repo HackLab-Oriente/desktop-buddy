@@ -86,6 +86,54 @@ inline const char* parse_edit(const std::string& body, PackEdit* out) {
   return nullptr;
 }
 
+// What to do with a whole pack:
+//   {"use": "mi-buddy"}   {"remove": "mi-buddy"}
+//   {"copy": "zero", "name": "Mi gato"}   {"rename": "mi-gato", "name": "Otro"}
+struct PackOrder {
+  enum class Kind { kUse, kRemove, kCopy, kRename } kind = Kind::kUse;
+  std::string id;
+  std::string name;
+};
+
+// The name people see. It is only ever shown, so accents and spaces are fine.
+inline bool pack_name_ok(const std::string& name) {
+  if (name.empty() || name.size() > kMaxName || !utf8_ok(name)) return false;
+  for (const char c : name)
+    if (static_cast<unsigned char>(c) < 0x20) return false;
+  return name.front() != ' ' && name.back() != ' ';
+}
+
+// Null, or the name of what is wrong.
+inline const char* parse_order(const std::string& body, PackOrder* out) {
+  if (body.find('\0') != std::string::npos || body.find("\\u0000") != std::string::npos ||
+      !depth_ok(body.c_str(), 1))
+    return "json";
+  cJSON* root = cJSON_ParseWithOpts(body.c_str(), nullptr, true);
+  int orders = 0;
+  bool named = false, known = cJSON_IsObject(root);
+  static constexpr const char* kKinds[] = {"use", "remove", "copy", "rename"};
+  for (const cJSON* it = known ? root->child : nullptr; it; it = it->next) {
+    const std::string key = it->string;
+    bool one = false;
+    if (key == "name" && cJSON_IsString(it)) {
+      out->name = it->valuestring;
+      one = named = true;
+    }
+    for (int k = 0; k < 4; k++)
+      if (key == kKinds[k] && cJSON_IsString(it)) {
+        out->kind = static_cast<PackOrder::Kind>(k);
+        out->id = it->valuestring;
+        one = true;
+        orders++;
+      }
+    known &= one;
+  }
+  cJSON_Delete(root);
+  const bool needs_name = out->kind == PackOrder::Kind::kCopy || out->kind == PackOrder::Kind::kRename;
+  if (!known || orders != 1 || named != needs_name) return "json";
+  return needs_name && !pack_name_ok(out->name) ? "name" : nullptr;
+}
+
 // {"expression": "happy", "text": "Hi."}, and `face` and `lights` if they are not
 // the ones saved: the same answer as parse_edit().
 inline const char* parse_try(const std::string& body, PackEdit* out, std::string* text) {
@@ -263,6 +311,34 @@ inline std::string with_identity(const std::string& manifest, const std::string&
     return set_member(root, "id", cJSON_CreateString(id.c_str())) &&
            set_member(root, "name", cJSON_CreateString(name.c_str()));
   });
+}
+
+// The name a manifest says, or `instead`.
+inline std::string pack_name(const std::string& manifest, const std::string& instead) {
+  cJSON* root = parse_object(manifest);
+  const cJSON* it = cJSON_GetObjectItemCaseSensitive(root, "name");
+  const std::string name = cJSON_IsString(it) ? it->valuestring : "";
+  cJSON_Delete(root);
+  return pack_name_ok(name) ? name : instead;
+}
+
+// A directory name out of one for people: `Mi gata Ñoña` -> mi-gata-nona.
+inline std::string id_from(const std::string& name) {
+  std::string out;
+  for (size_t i = 0; i < name.size() && out.size() < 24;) {
+    size_t n = 1;
+    while (i + n < name.size() && (name[i + n] & 0xC0) == 0x80) n++;
+    const unsigned char first = name[i];
+    const std::string plain = n == 1 ? name.substr(i, 1) : bank_file(name.substr(i, n));
+    char c = plain.empty() ? '-' : plain[0];
+    if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+    if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) out += c;
+    else if (first != 0xCC && first != 0xCD &&   // an accent on its own
+             !out.empty() && out.back() != '-') out += '-';
+    i += n;
+  }
+  while (!out.empty() && out.back() == '-') out.pop_back();
+  return out.empty() ? "pack" : out;
 }
 
 // `text` as the inside of a JSON string.

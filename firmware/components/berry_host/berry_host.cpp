@@ -18,6 +18,10 @@ ReloadResult reflexes_replace() {
   unlink(kStagedScript);
   return {ReloadStatus::kNoBerry, ""};
 }
+bool reflexes_switch(const std::string&, const std::function<bool()>& accept, std::string*) {
+  return accept();
+}
+void reflexes_on_pack_load(void (*)(const std::string&)) {}
 }  // namespace buddy
 
 #else  // HAVE_BERRY
@@ -190,6 +194,29 @@ int native_emit(bvm* vm) {
   be_return_nil(vm);
 }
 
+// All of dispatch(), not only the guarded call: pushing its arguments can run
+// the garbage collector, and that runs a script's deinit().
+std::atomic<bool> s_in_script{false};
+
+// The pack a handler asked for. The last one asked for during an event wins, and
+// it is only looked at when all of its handlers are done.
+std::string s_wanted_pack;
+void (*s_use_pack)(const std::string&) = nullptr;
+int64_t s_switched_us = 0;
+// Two packs that load each other when they hear pack.changed would never stop.
+constexpr int64_t kSwitchPauseUs = 3 * 1000 * 1000;
+
+int native_pack_load(bvm* vm) {
+  if (be_top(vm) >= 1 && be_isstring(vm, 1)) {
+    const char* id = be_tostring(vm, 1);
+    if (!s_in_script)
+      ESP_LOGW(TAG, "pack_load works inside a handler, not while main.be loads");
+    else
+      s_wanted_pack.assign(id, strnlen(id, kMaxEventName));
+  }
+  be_return_nil(vm);
+}
+
 int native_log(bvm* vm) {
   if (be_top(vm) >= 1) ESP_LOGI(TAG, "script: %.256s", be_tostring(vm, 1));
   be_return_nil(vm);
@@ -225,6 +252,7 @@ buddy.say = def (text) bz_emit('speech.say', str(text)) end
 buddy.line = def (expression) bz_emit('speech.line', expression == nil ? '' : str(expression)) end
 buddy.hint = def (text) bz_emit('face.say', str(text)) end
 buddy.ask = def (prompt) bz_emit('brain.ask', prompt) end
+buddy.pack_load = def (id) bz_pack_load(str(id)) end
 buddy.log = def (msg) bz_log(str(msg)) end
 
 def _match(pattern, name)
@@ -306,6 +334,7 @@ bool load_vm(const std::string& script, std::string* error) {
   pack_sandbox_init(s_vm);
   be_regfunc(s_vm, "bz_emit", native_emit);
   be_regfunc(s_vm, "bz_log", native_log);
+  be_regfunc(s_vm, "bz_pack_load", native_pack_load);
 
   if (run(kPrelude, "prelude", error) &&
       (script.empty() || run(script.c_str(), "main.be", error)))
@@ -316,40 +345,33 @@ bool load_vm(const std::string& script, std::string* error) {
   return false;
 }
 
+// Puts `script` in the place of the reflexes there are. `accept` saves whatever
+// makes it the one of the next boot. False: nothing changed, and `error` is empty
+// if it was `accept` that refused.
+//
 // The order is the point. The script runs before it is saved: saved first, a
 // broken one worked until the next restart and then left no reflexes at all.
 // And it is saved before the old VM goes: deleting that one runs its deinit()
 // unguarded, so it can crash or hang the board, and the next boot has to find
 // the new script or the old one could never be replaced.
-ReloadResult replace_main() {
-  const std::string script = read_file(kStagedScript);
-  if (script.empty()) return {ReloadStatus::kNotSaved, ""};
-  if (script.find('\0') != std::string::npos)   // Berry would stop reading there
-    return {ReloadStatus::kRefused, "the script contains a NUL byte"};
-
+bool swap_vm(const std::string& script, const std::function<bool()>& accept, std::string* error) {
+  if (script.find('\0') != std::string::npos) {   // Berry would stop reading there
+    *error = "the script contains a NUL byte";
+    return false;
+  }
   bvm* previous = s_vm;
   const Trial trial = trial_begin_candidate();
-  ReloadResult result = {ReloadStatus::kLoaded, ""};
-  if (!load_vm(script, &result.error)) {
-    result.status = ReloadStatus::kRefused;
-  } else {
-    std::string to = s_main;
-    const bool somewhere = !s_save_to || s_save_to(&to);
-    mkdir(to.substr(0, to.rfind('/')).c_str(), 0755);
-    if (somewhere && rename(kStagedScript, to.c_str()) == 0) {
-      s_main = std::move(to);
-    } else {
-      be_vm_delete(s_vm);
-      use_vm(previous);
-      result.status = ReloadStatus::kNotSaved;
-    }
+  bool ok = load_vm(script, error);
+  if (ok && !accept()) {
+    be_vm_delete(s_vm);
+    use_vm(previous);
+    ok = false;
   }
-  if (result.status != ReloadStatus::kLoaded) {
-    ESP_LOGW(TAG, "upload refused, keeping the previous reflexes");
+  if (!ok) {
     trial_restore(trial);
     s_candidate = false;
     s_held.clear();
-    return result;
+    return false;
   }
 
   if (previous) be_vm_delete(previous);
@@ -358,13 +380,28 @@ ReloadResult replace_main() {
   s_candidate = false;
   for (Event& ev : s_held) bus().publish(std::move(ev));
   s_held.clear();
-  ESP_LOGI(TAG, "reflexes replaced");
-  return result;
+  return true;
 }
 
-// All of dispatch(), not only the guarded call: pushing its arguments can run
-// the garbage collector, and that runs a script's deinit().
-std::atomic<bool> s_in_script{false};
+ReloadResult replace_main() {
+  const std::string script = read_file(kStagedScript);
+  if (script.empty()) return {ReloadStatus::kNotSaved, ""};
+  std::string error;
+  const bool ok = swap_vm(script, [] {
+    std::string to = s_main;
+    if (s_save_to && !s_save_to(&to)) return false;
+    mkdir(to.substr(0, to.rfind('/')).c_str(), 0755);
+    if (rename(kStagedScript, to.c_str()) != 0) return false;
+    s_main = std::move(to);
+    return true;
+  }, &error);
+  if (ok) {
+    ESP_LOGI(TAG, "reflexes replaced");
+    return {ReloadStatus::kLoaded, ""};
+  }
+  ESP_LOGW(TAG, "upload refused, keeping the previous reflexes");
+  return {error.empty() ? ReloadStatus::kNotSaved : ReloadStatus::kRefused, error};
+}
 
 // The one upload in progress. Only the bus task takes it from kPending.
 enum class Job : uint8_t { kIdle, kPending, kRunning };
@@ -390,6 +427,19 @@ void run_pending_job() {
     s_job = Job::kIdle;
   }
   xSemaphoreGive(s_job_done);
+}
+
+void switch_if_asked() {
+  if (s_wanted_pack.empty()) return;
+  const std::string id = std::move(s_wanted_pack);
+  s_wanted_pack.clear();
+  if (!s_use_pack) return;
+  if (s_switched_us && esp_timer_get_time() - s_switched_us < kSwitchPauseUs) {
+    ESP_LOGW(TAG, "pack_load too soon after the last one — ignored");
+    return;
+  }
+  s_use_pack(id);
+  s_switched_us = esp_timer_get_time();   // also one that failed: it costs the same
 }
 
 void dispatch(const Event& ev) {
@@ -439,11 +489,31 @@ bool berry_host_start(const std::string& main_script, bool (*save_to)(std::strin
       s_in_script = true;
       dispatch(ev);
       s_in_script = false;
+      switch_if_asked();
     }
     if (ev.name == "boot.ready") trial_settle();
   });
   return true;
 }
+
+bool reflexes_switch(const std::string& main_script, const std::function<bool()>& accept,
+                     std::string* error) {
+  error->clear();
+  if (s_restarting) return false;   // a new trial would call that off
+  const std::string script = read_file(main_script.c_str());
+  struct stat st;
+  if (script.empty() && stat(main_script.c_str(), &st) == 0 && st.st_size > 0) {
+    *error = "main.be is too big or cannot be read";
+    return false;
+  }
+  if (!swap_vm(script, accept, error)) return false;
+  s_main = main_script;
+  s_switched_us = esp_timer_get_time();
+  ESP_LOGI(TAG, "reflexes of another pack: %s", s_main.c_str());
+  return true;
+}
+
+void reflexes_on_pack_load(void (*use)(const std::string&)) { s_use_pack = use; }
 
 ReloadResult reflexes_replace() {
   if (!s_job_done) return {ReloadStatus::kBusy, ""};

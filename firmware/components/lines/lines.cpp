@@ -218,6 +218,8 @@ bool set_lines(std::vector<LineBank> in, const LinePools& pools,
   return true;
 }
 
+void clear_lines() { s_banks.clear(); }
+
 bool lines_has(const char* expression) {
   return expression && find(s_banks, expression);
 }

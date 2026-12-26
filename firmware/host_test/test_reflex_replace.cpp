@@ -287,6 +287,62 @@ int main() {
   check(after({{"nfc.text", "hola"}, {"brain.error", "offline"}}) == "sadholaNo pude pensar eso.", "a card gets an explanation");
   check(after({{"touch.poke", ""}, {"touch.poke", ""}, {"touch.poke", ""}}) == "angry<angry>", "three pokes");
 
+  // Another pack: its reflexes, only if they load and the rest of it is accepted.
+  const auto load = [](const std::string& script, bool accepted, std::string* error) {
+    put(BUDDY_FLASH "/other.be", script);
+    return reflexes_switch(BUDDY_FLASH "/other.be", [=] { return accepted; }, error);
+  };
+  std::string error;
+  check(upload(says("P")).status == ReloadStatus::kLoaded && touched() == "P", "a pack with its reflexes");
+  const std::string its_main = s_main;
+  check(!load("nope(", true, &error) && !error.empty() && touched() == "P", "a pack that does not load: " + error);
+  check(!load("while true end", true, &error) && error == "ran too long" && touched() == "P", "one that hangs");
+  check(!load(std::string(kMaxScriptBytes + 1, '#'), true, &error) && !error.empty(), "one too big");
+  s_face.clear();
+  check(!load("buddy.face.emotion('angry')\n" + says("Q"), false, &error) && error.empty() && touched() == "P" &&
+            s_face != "angry" && s_main == its_main,
+        "one that is not accepted leaves no trace");
+  check(load(says("Q"), true, &error) && touched() == "Q" && s_main == BUDDY_FLASH "/other.be", "one that is");
+  check(upload(says("R")).status == ReloadStatus::kLoaded, "an upload goes on working");
+  unlink(BUDDY_FLASH "/none.be");
+  check(reflexes_switch(BUDDY_FLASH "/none.be", [] { return true; }, &error) && touched().empty(),
+        "a pack without reflexes does not keep the old ones");
+
+  // buddy.pack_load: once per event, after all of its handlers, and never in a loop.
+  static std::string loads, script_of_next;
+  static int in_script = 0;
+  reflexes_on_pack_load([](const std::string& id) {
+    in_script += s_in_script;
+    loads += id + ".";
+    put(BUDDY_FLASH "/next.be", script_of_next);
+    std::string e;
+    if (reflexes_switch(BUDDY_FLASH "/next.be", [] { return true; }, &e)) bus().publish("pack.changed", id);
+  });
+  const auto asks = [&](const std::string& next, const std::string& script) {
+    loads.clear();
+    script_of_next = next;
+    std::string e;
+    put(BUDDY_FLASH "/first.be", script);
+    check(reflexes_switch(BUDDY_FLASH "/first.be", [] { return true; }, &e), "loads " + e);
+    s_switched_us = 0;
+    const std::string said = touched();
+    for (int i = 0; i < 5; i++) bus().pump();
+    return said;
+  };
+  const std::string twice = "buddy.on('touch.down', def (ev) buddy.pack_load('a') buddy.pack_load('b') end)\n" + says("after");
+  check(asks(says("new"), twice) == "after" && loads == "b." && in_script == 0, "the last one asked for, after the handlers");
+  check(touched() == "new", "and its reflexes answer the next event");
+  const std::string loop = "buddy.on('pack.changed', def (ev) buddy.pack_load('c') end)\n";
+  asks(loop, "buddy.on('touch.down', def (ev) buddy.pack_load('c') end)\n");
+  check(loads == "c.", "packs that load each other stop");
+  asks("", "buddy.pack_load('x')\nbuddy.pack_load(nil)\n");
+  check(loads.empty(), "not while main.be loads");
+  asks("", "buddy.on('touch.down', def (ev) buddy.pack_load('d') raise 'x', 'y' end)\n");
+  check(loads == "d.", "also from a handler that then fails");
+  asks("", "buddy.on('touch.down', def (ev) buddy.emit('pack.changed', 'x') buddy.emit('pack.failed', 'x') end)\n"
+           "buddy.on('pack.*', def (ev) buddy.pack_load('e') end)\n");
+  check(loads.empty(), "and pack.* is not a script's to say");
+
   // A hang while a candidate runs is not main.be's fault; after that, it is.
   trial_begin_candidate();
   g_reason = ESP_RST_PANIC;

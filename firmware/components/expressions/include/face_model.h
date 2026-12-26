@@ -60,6 +60,9 @@ struct Emotion {
 using Emotions = std::shared_ptr<const std::vector<Emotion>>;
 Emotions emotions();
 
+// The table of a buddy whose pack brings none.
+const std::vector<Emotion>& builtin_emotions();
+
 // Index into `table` by name, or -1 if unknown.
 int emotion_index(const Emotions& table, const char* name);
 inline int emotion_index(const char* name) { return emotion_index(emotions(), name); }

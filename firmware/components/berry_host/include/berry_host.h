@@ -20,6 +20,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 
 #ifndef BUDDY_FLASH   // the host test points it at a temporary directory
@@ -65,5 +66,18 @@ struct ReloadResult {
 //
 // Blocks for up to about 20 s. One caller at a time, never the bus task.
 ReloadResult reflexes_replace();
+
+// The reflexes of another pack. Runs `main_script` beside the ones there are and,
+// if it loads, asks `accept`: only when that says true do the old ones go. A pack
+// may have none, and then nothing reacts. False: nothing changed, and `error` is
+// Berry's message, or empty if it was `accept` that refused.
+//
+// On the bus task, and never while a script is running.
+bool reflexes_switch(const std::string& main_script, const std::function<bool()>& accept,
+                     std::string* error);
+
+// What buddy.pack_load(id) does. It is called on the bus task once every handler
+// of that event has finished, because it frees the VM they were running on.
+void reflexes_on_pack_load(void (*use)(const std::string& id));
 
 }  // namespace buddy

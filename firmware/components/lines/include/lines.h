@@ -51,11 +51,13 @@ size_t normalize_bank(std::string& text);
 
 // Replaces everything at once. An expression missing from `opts` gets the
 // defaults above. Returns false and changes nothing when no bank has a usable
-// sentence, which is right for a reload that went wrong; switching to another
-// pack will need a way to clear them. A chain that cannot be built costs only the
-// generated sentences.
+// sentence, which is right for a reload that went wrong. A chain that cannot be
+// built costs only the generated sentences.
 bool set_lines(std::vector<LineBank> banks, const LinePools& pools,
                const std::map<std::string, MarkovOpts>& opts, uint32_t seed);
+
+// For a pack that brings none: the ones of the pack before are not its own.
+void clear_lines();
 
 // One sentence for `expression`. Without a bank of its own it borrows from
 // neutral, or from whichever there is: false only when there are none at all.

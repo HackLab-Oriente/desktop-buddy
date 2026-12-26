@@ -301,7 +301,7 @@ static int test_pack_load(const std::string& zero) {
   put("pack.json", R"({"markov":{"use_markov":true,"no_repeat_last":1}})" + std::string(1, '\0') + "x");
   put("faces/expressions.json", R"({"neutral":{"use_markov":true}})" + std::string(1, '\0') + "x");
   CHECK(pack_load(dir.c_str()));
-  CHECK(lines_stats().chains == 0 && lines_stats().lines == 3);   // and "Rara."
+  CHECK(lines_stats().chains == 0 && lines_stats().lines == 2);   // not "Rara." either: no map says it
   put("faces/expressions.json", R"({"neutral":{"use_markov":true}})");
   CHECK(pack_load(dir.c_str()));
   CHECK(lines_stats().chains == 1);

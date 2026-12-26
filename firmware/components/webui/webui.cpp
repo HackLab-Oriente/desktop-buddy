@@ -46,6 +46,7 @@ WWW(settings_js_gz);
 WWW(personality_html_gz);
 WWW(personality_js_gz);
 WWW(personality_css_gz);
+WWW(packfile_js_gz);
 WWW(face_js_gz);
 WWW(buddy_js_gz);
 WWW(unlock_js_gz);
@@ -202,6 +203,7 @@ const Asset kAssets[] = {
     {"/app.js", kJs, app_js_gz_start, app_js_gz_end},
     {"/settings.js", kJs, settings_js_gz_start, settings_js_gz_end},
     {"/personality.js", kJs, personality_js_gz_start, personality_js_gz_end},
+    {"/packfile.js", kJs, packfile_js_gz_start, packfile_js_gz_end},
     {"/face.js", kJs, face_js_gz_start, face_js_gz_end},
     {"/personality.css", "text/css; charset=utf-8", personality_css_gz_start, personality_css_gz_end},
     {"/buddy.js", kJs, buddy_js_gz_start, buddy_js_gz_end},
@@ -419,6 +421,23 @@ esp_err_t post_login(httpd_req_t* req) {
   return send_text(req, "200 OK", "in");
 }
 
+// ?id= and ?pack=, or empty. Too long to be one is empty as well, or it would be
+// cut into the name of another.
+std::string query_value(httpd_req_t* req, const char* key) {
+  char query[112] = {0}, value[52] = {0};   // over kMaxName
+  if (httpd_req_get_url_query_str(req, query, sizeof query) != ESP_OK ||
+      httpd_query_key_value(query, key, value, sizeof value) != ESP_OK)
+    return "";
+  return value;
+}
+
+// A page can stay open while another one, or a card, changes the pack. Saving
+// then would write over a pack that its owner is not looking at.
+bool other_pack(const std::string& pack) {
+  return !pack.empty() && pack != pack_active();
+}
+constexpr char kConflict[] = "409 Conflict";
+
 esp_err_t post_reflex(httpd_req_t* req) {
   if (!may_change(req)) return ESP_OK;
 
@@ -428,6 +447,8 @@ esp_err_t post_reflex(httpd_req_t* req) {
   // is what keeps the truncation below from ever being reachable.
   if (req->content_len == 0 || req->content_len > kMaxScriptBytes)
     return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "body must be 1..32768 bytes");
+
+  if (other_pack(query_value(req, "pack"))) return send_text(req, kConflict, "pack");
 
   // Never the real file. Opening that one with "w" truncated it before a single
   // byte arrived, so any interrupted upload -- or a Content-Length the size_t
@@ -568,13 +589,41 @@ esp_err_t post_config(httpd_req_t* req) {
 // How long the bus may take to get to what a page asks of it.
 constexpr int kBusWaitMs = 3000;
 
+// For a call that writes a whole pack or runs its reflexes, and for the next one
+// that finds the bus still at it.
+constexpr int kPackWaitMs = 10000;
+
+// A body that may be big. Not a string: that would come out of the internal RAM
+// that WiFi and TLS live on, and one that does not fit restarts the board.
+// Answers for itself when it returns null.
+using BigBody = std::unique_ptr<char, void (*)(void*)>;
+BigBody read_big_body(httpd_req_t* req) {
+  BigBody body(static_cast<char*>(heap_caps_malloc_prefer(req->content_len, 2, MALLOC_CAP_SPIRAM,
+                                                          MALLOC_CAP_DEFAULT)),
+               heap_caps_free);
+  if (!body) send_text(req, "503 Service Unavailable", "busy");
+  else if (!read_body(req, body.get())) body.reset();
+  return body;
+}
+
+// 200 with the id of the pack, or 422 with what is wrong with it.
+esp_err_t send_change(httpd_req_t* req, const PackChange& result) {
+  switch (result.status) {
+    case PackChange::Status::kSaved: return send_text(req, "200 OK", result.detail.c_str());
+    case PackChange::Status::kWrong: {
+      const std::string text = result.detail.empty() ? result.field : result.field + ("\n" + result.detail);
+      return send_text(req, "422 Unprocessable Content", text.c_str());
+    }
+    case PackChange::Status::kFailed: break;
+  }
+  return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "not saved");
+}
+
 // The active pack as its files have it, with all the sentences, or the one in
 // ?id=: "zero" is for bringing back what came with the firmware.
 esp_err_t get_pack(httpd_req_t* req) {
   if (!owner_only(req)) return ESP_OK;
-  char query[48] = {0}, id[40] = {0};
-  if (httpd_req_get_url_query_str(req, query, sizeof query) == ESP_OK)
-    httpd_query_key_value(query, "id", id, sizeof id);
+  const std::string id = query_value(req, "id");
   std::string text;
   if (!bus().call([&] { text = pack_export(id); }, kBusWaitMs))
     return send_text(req, "503 Service Unavailable", "busy");
@@ -594,23 +643,74 @@ esp_err_t post_pack(httpd_req_t* req) {
   if (req->content_len == 0) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "empty body");
   if (req->content_len > pack_change_limit())
     return send_text(req, "422 Unprocessable Content", "lines.size");
-  // Not a string: up to 16 KB that would come out of the internal RAM that WiFi
-  // and TLS live on, and one that does not fit restarts the board.
-  const std::unique_ptr<char, void (*)(void*)> body(
-      static_cast<char*>(heap_caps_malloc_prefer(req->content_len, 2, MALLOC_CAP_SPIRAM, MALLOC_CAP_DEFAULT)),
-      heap_caps_free);
-  if (!body) return send_text(req, "503 Service Unavailable", "busy");
-  if (!read_body(req, body.get())) return ESP_FAIL;
+  const BigBody body = read_big_body(req);
+  if (!body) return ESP_FAIL;
 
   PackChange result{PackChange::Status::kFailed};
-  if (!bus().call([&] { result = pack_change(body.get(), req->content_len); }, kBusWaitMs))
+  const std::string pack = query_value(req, "pack");
+  bool other = false;
+  if (!bus().call([&] {
+        other = other_pack(pack);
+        if (!other) result = pack_change(body.get(), req->content_len);
+      }, kBusWaitMs))
     return send_text(req, "503 Service Unavailable", "busy");
-  switch (result.status) {
-    case PackChange::Status::kSaved: return send_text(req, "200 OK", "saved");
-    case PackChange::Status::kWrong: return send_text(req, "422 Unprocessable Content", result.field);
-    case PackChange::Status::kFailed: break;
-  }
-  return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "not saved");
+  if (other) return send_text(req, kConflict, "pack");
+  if (result.status == PackChange::Status::kSaved) result.detail = pack_active();
+  return send_change(req, result);
+}
+
+esp_err_t get_packs(httpd_req_t* req) {
+  if (!owner_only(req)) return ESP_OK;
+  std::string text;
+  if (!bus().call([&] { text = pack_list(); }, kPackWaitMs))
+    return send_text(req, "503 Service Unavailable", "busy");
+  httpd_resp_set_type(req, "application/json");
+  httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+  httpd_resp_set_hdr(req, "X-Content-Type-Options", "nosniff");
+  return httpd_resp_send(req, text.data(), text.size());
+}
+
+esp_err_t post_packs(httpd_req_t* req) {
+  if (!may_change(req)) return ESP_OK;
+  if (!content_type_ok(req))
+    return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "send content-type: application/json");
+  if (req->content_len == 0 || req->content_len > 512)
+    return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "body must be 1..512 bytes");
+  std::string body(req->content_len, '\0');
+  if (!read_body(req, body.data())) return ESP_FAIL;
+  PackChange result{PackChange::Status::kFailed};
+  if (!bus().call([&] { result = pack_order(body); }, kPackWaitMs))
+    return send_text(req, "503 Service Unavailable", "busy");
+  return send_change(req, result);
+}
+
+// A whole pack, as pack_store.h writes it. The page makes the .zip out of it.
+esp_err_t get_pack_file(httpd_req_t* req) {
+  if (!owner_only(req)) return ESP_OK;
+  const std::string id = query_value(req, "id");
+  std::string image;
+  if (!bus().call([&] { image = pack_file(id); }, kPackWaitMs))
+    return send_text(req, "503 Service Unavailable", "busy");
+  if (image.empty()) return send_text(req, "404 Not Found", "pack");
+  httpd_resp_set_type(req, "application/octet-stream");
+  httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+  httpd_resp_set_hdr(req, "X-Content-Type-Options", "nosniff");
+  return httpd_resp_send(req, image.data(), image.size());
+}
+
+esp_err_t post_pack_file(httpd_req_t* req) {
+  if (!may_change(req)) return ESP_OK;
+  if (!content_type_ok(req))
+    return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "send content-type: application/json");
+  if (req->content_len == 0) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "empty body");
+  if (req->content_len > pack_upload_limit())
+    return send_text(req, "422 Unprocessable Content", "file.size");
+  const BigBody body = read_big_body(req);
+  if (!body) return ESP_FAIL;
+  PackChange result{PackChange::Status::kFailed};
+  if (!bus().call([&] { result = pack_install(body.get(), req->content_len); }, kPackWaitMs))
+    return send_text(req, "503 Service Unavailable", "busy");
+  return send_change(req, result);
 }
 
 esp_err_t post_try(httpd_req_t* req) {
@@ -640,6 +740,10 @@ constexpr Route kRoutes[] = {
     {"/pack", HTTP_GET, get_pack},
     {"/pack", HTTP_POST, post_pack},
     {"/pack/try", HTTP_POST, post_try},
+    {"/packs", HTTP_GET, get_packs},
+    {"/packs", HTTP_POST, post_packs},
+    {"/packs/file", HTTP_GET, get_pack_file},
+    {"/packs/file", HTTP_POST, post_pack_file},
     {"/config", HTTP_GET, get_config},
     {"/config", HTTP_POST, post_config},
     {"/pin", HTTP_POST, post_pin},
