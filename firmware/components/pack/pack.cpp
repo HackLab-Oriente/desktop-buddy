@@ -190,7 +190,7 @@ bool pack_load(const char* root) {
   // degrades the documented way -- the ring keeps the current mood and warns --
   // instead of being rejected.
   if ((moods_present && !have_moods) || (emos_present && !have_emos)) {
-    ESP_LOGW(TAG, "%s has a malformed section — keeping all built-ins", root);
+    ESP_LOGW(TAG, "%s has a malformed section — built-in face, moods and character", root);
     return false;
   }
 

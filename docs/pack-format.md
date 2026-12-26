@@ -82,7 +82,7 @@ compatibilidad.
 que responde (`language` todavía no lo decide). Va con cada pregunta, hasta 2048
 bytes en UTF-8. El firmware le añade después el formato de la respuesta. Si falta
 o no sirve, usa un carácter mínimo propio y lo dice en el log.
-- `brain.guardrails`: **todavía no se lee.** Se concatenarán de forma no
+- `brain.guardrails`: **todavía no se lee**, y el log lo avisa. Se concatenarán de forma no
 negociable después del prompt — los packs tipo kiosco (de cara al público) viven
 o mueren por este campo. Mientras tanto, esas reglas van en `system_prompt`.
 - `voice.mode`: `"live"` (siempre TTS), `"cached-first"` (reproduce un

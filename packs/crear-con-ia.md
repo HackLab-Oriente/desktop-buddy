@@ -129,6 +129,8 @@ temperatura o presencia. Un pack no puede hacer nada «cada cinco minutos» ni
   `touch.down`. La respuesta tarda unos segundos.
 - El cerebro solo elige entre `neutral`, `happy`, `curious`, `sleepy`,
   `surprised`, `angry`, `sad` y `suspicious`. No conoce las caras que inventes.
+- `brain.system_prompt` puede tener hasta 2048 bytes, en UTF-8. Va con cada
+  pregunta: cuanto más largo, más cuesta cada respuesta.
 - `main.be` puede pesar hasta 32 KB, contando los bloques si se hizo con ellos,
   con menos de 10 bloques uno dentro de otro.
 - Un pack no puede publicar `system.*`, `config.*`, `boot.*`, `pack.*` ni
@@ -272,8 +274,9 @@ decenas que compartan palabras. Todos los ajustes están en el
 
 ### Si algo está mal escrito
 
-Si el archivo tiene un error de JSON, el buddy no se rompe: usa las caras o las
-animaciones de fábrica en lugar de las tuyas.
+Si el archivo tiene un error de JSON, el buddy no se rompe: usa las caras,
+las animaciones o el carácter de fábrica en lugar de los tuyos. Un error en el
+archivo de caras descarta el pack entero, también el carácter y las frases.
 
 ## Antes de entregar el código
 

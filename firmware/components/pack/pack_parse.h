@@ -187,8 +187,8 @@ inline bool utf8_ok(const std::string& s) {
   return true;
 }
 
-// brain.system_prompt of the manifest, or empty. `problem` says what is wrong
-// with one that is there and cannot be used; null if nothing is.
+// brain.system_prompt of the manifest, or empty if there is none that can be
+// used. `problem` is what the author has to know, or null.
 inline std::string parse_system_prompt(const std::string& manifest,
                                        const char** problem) {
   *problem = nullptr;
@@ -202,17 +202,30 @@ inline std::string parse_system_prompt(const std::string& manifest,
   std::string out;
   const cJSON* brain = cJSON_GetObjectItemCaseSensitive(root, "brain");
   const cJSON* p = cJSON_GetObjectItemCaseSensitive(brain, "system_prompt");
+  const bool guardrails = cJSON_GetObjectItemCaseSensitive(brain, "guardrails");
   if (brain && !cJSON_IsObject(brain)) *problem = "brain is not an object";
   else if (p && !cJSON_IsString(p)) *problem = "brain.system_prompt is not text";
   else if (p) out = p->valuestring;
+  const bool present = p != nullptr;
   cJSON_Delete(root);
+  if (*problem) return "";
 
-  if (out.size() > kMaxSystemPrompt)
+  // cJSON hands out C strings, so a NUL would cut the text short without a word.
+  bool control = present && manifest.find("\\u0000") != std::string::npos;
+  // The other control characters travel as six bytes each.
+  for (const char c : out)
+    control |= static_cast<unsigned char>(c) < 0x20 && !std::strchr("\t\r\n", c);
+  if (control)
+    *problem = "brain.system_prompt has a control character";
+  else if (out.size() > kMaxSystemPrompt)
     *problem = "brain.system_prompt is over 2048 bytes";
   // A file saved as Latin-1 parses, and then the API refuses every question.
   else if (!utf8_ok(out))
     *problem = "brain.system_prompt is not UTF-8";
-  if (*problem || out.find_first_not_of(" \t\r\n") == std::string::npos) return "";
+  if (*problem || out.find_first_not_of(" \t\r\n") == std::string::npos) out.clear();
+  // A buddy facing the public would look restricted without being it.
+  if (!*problem && guardrails)
+    *problem = "brain.guardrails is not read yet: write it in system_prompt";
   return out;
 }
 

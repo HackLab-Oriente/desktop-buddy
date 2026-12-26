@@ -299,8 +299,7 @@ static int test_system_prompt() {
   CHECK(!problem);
 
   // Not saying who the buddy is is allowed, and is not a problem.
-  for (const char* none : {"", "{}", R"({"brain":{}})", R"({"brain":{"guardrails":"x"}})",
-                           R"({"system_prompt":"x"})"})
+  for (const char* none : {"", "{}", R"({"brain":{}})", R"({"system_prompt":"x"})"})
     CHECK(parse(none).empty() && !problem);
   CHECK(prompt(" \\n\\t ").empty() && !problem);
 
@@ -315,6 +314,18 @@ static int test_system_prompt() {
   // Too long is refused, not cut: half a character may say the opposite.
   CHECK(prompt(std::string(kMaxSystemPrompt, 'a')).size() == kMaxSystemPrompt && !problem);
   CHECK(prompt(std::string(kMaxSystemPrompt + 1, 'a')).empty() && problem);
+
+  // \u0000 cut the text there: "never" stayed and what it forbade was gone.
+  CHECK(prompt("Nunca\\u0000 hables de medicinas.").empty() && problem);
+  CHECK(prompt("\\u0000Eres un gato.").empty() && problem);
+  // 2048 of these fit the limit and were 12 KB in the request.
+  CHECK(prompt("Eres\\u0001 un gato.").empty() && problem);
+
+  // Not read yet, so it is said. The rest of the character stands.
+  CHECK(parse(R"({"brain":{"system_prompt":"Eres un gato.","guardrails":"x"}})") ==
+        "Eres un gato.");
+  CHECK(problem);
+  CHECK(parse(R"({"brain":{"guardrails":"x"}})").empty() && problem);
 
   // A pack.json saved as Latin-1 parses, and then the API refuses every
   // question: a buddy whose brain never answers, from one ñ.
