@@ -136,6 +136,40 @@ que todo deriva, **no queda ningún vocabulario cerrado**. Los moods los define
 el pack a partir de primitivas de animación, y la presentación también. El
 firmware deja de tener opinión sobre cómo se llaman las cosas.
 
+### Los campos de una cara
+
+Todos son opcionales, y se editan desde la página «Personalidad» del buddy. Un
+número fuera de rango se lleva al límite más cercano, y una palabra desconocida
+deja el valor de fábrica.
+
+| campo | valores | qué es |
+|---|---|---|
+| `mood` | un nombre de `moods` | las luces que acompañan a la cara |
+| `color` | `"#rrggbb"` | color de los ojos, la boca y el anillo |
+| `fill` | `shade`, `two`, `rainbow` | un color con sombra, dos colores (con `color2`) o arcoíris |
+| `flow` | `true` o `false` | el arcoíris se mueve |
+| `blink_ms` | 200 a 60000 | cada cuánto parpadea |
+| `mouth` | `none`, `smile`, `sad`, `flat`, `open`, `cat`, `teeth` | la boca |
+| `cheeks` | `true` o `false` | mejillas |
+| `pupil`, `pupil_size` | `none`, `round`, `slit`, `shine`; 10 a 90 | la pupila y cuánto del ojo ocupa, en % |
+| `eye.shape` | `round`, `heart`, `star`, `cross`, `arc` | la forma |
+| `eye.count` | 1 o 2 | uno es un cíclope |
+| `eye.width`, `eye.height` | 1 a 120 | ancho y alto. Cada unidad son 2,6 píxeles: 26 es un ojo de 68 |
+| `eye.corner` | 0 a 50 | qué tan redondas son las esquinas: 0 es un rectángulo y 50 un óvalo |
+| `eye.gap`, `eye.y` | 0 a 90; −60 a 60 | distancia de cada ojo al centro, y cuánto bajan |
+| `eye.tilt` | −45 a 45 | grados: inclina los dos ojos en espejo, y con un número positivo suben las puntas de adentro |
+| `eye.second` | 20 a 200 | tamaño del segundo ojo, en % del primero |
+| `eye.openness` | 1 a 100 | qué tan abierto está el párpado de arriba, en % |
+| `eye.lift` | 0 a 60 | cuánto sube el párpado de abajo |
+| `eye.brow` | −1, 0 o 1 | ceño: triste, ninguno o enojado |
+
+De fábrica: dos ojos `round` de 26 × 30 con `corner` 42 y `gap` 42, abiertos del
+todo, color `#00beff`, un parpadeo cada 3800 ms, y sin boca, mejillas ni pupila.
+`color2` es negro si falta.
+
+La pupila sigue la mirada. `cross` y `arc` son trazos: no llevan párpados ni
+pupila.
+
 ### El registro: por qué se pospone
 
 El registro —una *manera de hablar*: seco, cálido, urgente— tenía un solo
@@ -341,7 +375,7 @@ Y la cadena completa queda, sin ningún vocabulario cerrado en medio:
 ### Primitivas cerradas, no un lenguaje
 
 `anim` sale de una lista corta y fija: **`solid`, `breathe`, `spin`, `pulse`,
-`off`**. Un `anim` que no esté en la lista cae a `breathe` — algo visible y
+`flow`, `off`**. `flow` reparte los colores por el anillo y los hace girar. Un `anim` que no esté en la lista cae a `breathe` — algo visible y
 lento, nunca algo rápido ni a oscuras. La expresividad la ponen los parámetros —colores, periodo, sentido,
 brillo—, no la gramática.
 
@@ -349,6 +383,14 @@ Es deliberado. Son **12 LEDs** actualizándose junto a una cara que renderiza a
 30,4 ms/frame; un mini-lenguaje de animación aquí es una madriguera con muy
 poco premio. Si alguien necesita algo que las primitivas no dan, ese es el
 momento de añadir **una** primitiva más, no un intérprete.
+
+Los parámetros: hasta ocho `colors`, `period_ms` (desde 80), `floor` (el brillo
+mínimo, de 0 a 1), `dir` (`cw` o `ccw`) y `spread`, que con `true` enseña todos
+los colores a la vez repartidos por el anillo. Sin `colors`, el anillo sigue a
+los ojos, también con dos colores o arcoíris.
+
+Cuando la página le da a una cara luces solo suyas, las guarda como un mood más,
+`face:<expresión>`.
 
 ### El contrato del bus no cambia
 
@@ -634,8 +676,7 @@ conversación que la seguridad de instalar packs (#21, #24), no en esta.
 
 **Idea de la sesión 1.** Cada pack trae una animación de **salida** y una de
 **entrada**, y el cambio de pack se cuenta con ellas. Nace como una cuestión de
-presentación —tapar el tiempo que tarda la carga— pero resuelve además el único
-problema técnico serio del cambio en caliente.
+presentación: tapar el tiempo que tarda la carga.
 
 ### El orden importa, y es lo que hace que funcione
 
@@ -647,9 +688,9 @@ salida (pack viejo)  →  logo del HackLab (firmware)  →  entrada (pack nuevo)
 
 La clave es **qué se está dibujando durante el intercambio**. Si la transición
 se pinta con datos del firmware —el logo, compilado dentro— entonces mientras
-dura, la tarea de render **no lee ni una tabla del pack**. Ya no hay que
-detenerla ni hacer doble buffer: el peligro desaparece porque nadie está
-mirando lo que se reemplaza.
+dura, la tarea de render **no lee ni una tabla del pack**, y no se ve una mezcla
+de los dos. Por seguridad ya no hace falta: las tablas se cambian enteras y quien
+las esté leyendo conserva la anterior.
 
 De ahí el reparto:
 
@@ -768,9 +809,7 @@ Tres reglas que hacen que esto no muerda:
 
 Por qué hace falta diferir, y no es estilo: `dispatch()` ejecuta el handler
 **dentro** de la VM, así que recargar el pack desde el reflejo sería liberar el
-intérprete que está corriendo. Y `set_emotions()` hace `table() = std::move(v)`
-—reemplaza el vector entero— mientras la tarea de render lo lee cada frame. Por
-eso en `main.cpp` el `pack_load()` va **antes** de `face_start()`.
+intérprete que está corriendo.
 
 Ejemplo — el flujo central completo del explicador de juegos de mesa:
 

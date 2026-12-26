@@ -12,6 +12,7 @@
 // firmware's, and `face.emotion` is a published bus event — see
 // docs/event-registry.md.
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -21,9 +22,22 @@ namespace buddy {
 // ("happy squint"). brow: +1 slants upper lids toward the nose (angry),
 // -1 toward the temples (sad), 0 = none. Values are in the abstract 0..100
 // model space; renderers scale to their panel.
+enum class EyeShape : uint8_t { Round, Heart, Star, Cross, Arc };
+
 struct EyeStyle {
   int width = 26, height = 30, openness = 100, lift = 0, brow = 0;
+  EyeShape shape = EyeShape::Round;
+  int corner = 42;    // Round only: corner radius, % of the width
+  int count = 2;      // 1 is a cyclops
+  int gap = 42;       // from the centre of the face to each eye, panel pixels
+  int y = 0;          // both eyes and the mouth, panel pixels; + is down
+  int tilt = 0;       // degrees, mirrored; + raises the inner corners
+  int second = 100;   // the size of the right-hand eye, % of the other
 };
+
+enum class Fill : uint8_t { Shade, Two, Rainbow };
+enum class Mouth : uint8_t { None, Smile, Sad, Flat, Open, Cat, Teeth };
+enum class Pupil : uint8_t { None, Round, Slit, Shine };
 
 struct Emotion {
   std::string name;
@@ -31,33 +45,35 @@ struct Emotion {
   int blink_period_ms = 3800;      // mean ms between blinks — sets temperament
   uint8_t r = 0, g = 190, b = 255; // the eye tint AND the LED ring colour
   std::string mood;                // LED mood to request with it; empty = none
+  Fill fill = Fill::Shade;         // Shade darkens the colour downwards
+  uint8_t r2 = 0, g2 = 0, b2 = 0;  // Fill::Two ends in this one
+  bool flow = false;               // Fill::Rainbow moves
+  Mouth mouth = Mouth::None;
+  bool cheeks = false;
+  Pupil pupil = Pupil::None;
+  int pupil_size = 45;             // % of the smaller side of the eye
 };
 
-// The active table. Never empty: falls back to the built-ins.
-const Emotion* emotions();
-int emotion_count();
+// The active table, as it is now. Never null and never empty: it falls back to
+// the built-ins. It can be replaced at any moment, so whoever reads more than one
+// thing from it keeps this copy meanwhile, and the old one lives until they let go.
+using Emotions = std::shared_ptr<const std::vector<Emotion>>;
+Emotions emotions();
 
-// Index into emotions() by name, or -1 if unknown.
-int emotion_index(const char* name);
+// Index into `table` by name, or -1 if unknown.
+int emotion_index(const Emotions& table, const char* name);
+inline int emotion_index(const char* name) { return emotion_index(emotions(), name); }
 
 // The same, but falls back to ignoring case, that of accented Latin-1 letters
 // included. For a name a model wrote: it may change the case of one it was given.
-int emotion_index_any_case(const char* name);
+int emotion_index_any_case(const Emotions& table, const char* name);
 
-// Replace the table. Ignored (and reported false) if `v` is empty or has no
-// entry named "neutral" — the renderer starts there, and a pack that cannot
-// render a neutral face is worse than no pack at all. "neutral" is moved to
-// slot 0 on install, whatever order the pack listed it in, so the renderer's
-// s_emotion == 0 start shows the neutral face and not whatever came first.
-//
-// BOOT ONLY, and enforced: once face_start() has run, freeze_emotions() is
-// called and any later swap is refused and logged. emotions() hands out a
-// pointer into the table's storage and the render task holds references to
-// entries for a whole frame, so a swap under it is a use-after-free. The
-// runtime pack switch needs a snapshot accessor rather than this call; the
-// guard is here so that until then a mistake is a log line, not a corruption.
+// Replace the table, from any task. Ignored (and reported false) if `v` is empty
+// or has no entry named "neutral" — the renderer starts there, and a pack that
+// cannot render a neutral face is worse than no pack at all. "neutral" is moved
+// to slot 0 on install, whatever order the pack listed it in.
 bool set_emotions(std::vector<Emotion> v);
-void freeze_emotions();
-bool emotions_frozen();
+// Back to one that emotions() gave before.
+void set_emotions(Emotions table);
 
 }  // namespace buddy

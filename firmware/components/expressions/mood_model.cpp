@@ -1,13 +1,13 @@
 #include "mood_model.h"
 
+#include <mutex>
 #include <utility>
 
 namespace buddy {
-namespace {
 
 // The fallback set: exactly the four that were hard-coded before packs, so a
 // board with no pack behaves as it always did.
-const std::vector<Mood>& builtins() {
+const std::vector<Mood>& builtin_moods() {
   static const std::vector<Mood> v = {
       {"calm",     Anim::Breathe, 3200, 0.06f, 1, {}},
       {"excited",  Anim::Breathe,  700, 0.18f, 1, {}},
@@ -17,32 +17,37 @@ const std::vector<Mood>& builtins() {
   return v;
 }
 
-std::vector<Mood>& table() {
-  static std::vector<Mood> t = builtins();
+namespace {
+
+std::mutex s_mu;
+Moods& table() {
+  static Moods t = std::make_shared<const std::vector<Mood>>(builtin_moods());
   return t;
 }
 
-bool s_frozen = false;
-
 }  // namespace
 
-const Mood* moods() { return table().data(); }
-int mood_count() { return static_cast<int>(table().size()); }
+Moods moods() {
+  std::lock_guard<std::mutex> lock(s_mu);
+  return table();
+}
 
-int mood_index(const char* name) {
-  const std::vector<Mood>& t = table();
+int mood_index(const Moods& table, const char* name) {
+  const std::vector<Mood>& t = *table;
   for (size_t i = 0; i < t.size(); i++)
     if (t[i].name == name) return static_cast<int>(i);
   return -1;
 }
 
-void freeze_moods() { s_frozen = true; }
-
 bool set_moods(std::vector<Mood> v) {
-  if (s_frozen) return false;   // the ring holds a reference for a whole frame
   if (v.empty()) return false;
-  table() = std::move(v);
+  set_moods(std::make_shared<const std::vector<Mood>>(std::move(v)));
   return true;
+}
+
+void set_moods(Moods next) {
+  std::lock_guard<std::mutex> lock(s_mu);
+  table().swap(next);
 }
 
 }  // namespace buddy

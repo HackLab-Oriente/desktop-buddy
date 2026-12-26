@@ -139,6 +139,7 @@ inline Anim parse_anim(const std::string& s) {
   if (s == "solid") return Anim::Solid;
   if (s == "spin") return Anim::Spin;
   if (s == "pulse") return Anim::Pulse;
+  if (s == "flow") return Anim::Flow;
   if (s == "off") return Anim::Off;
   return Anim::Breathe;  // the safe default: something visible, nothing fast
 }
@@ -231,8 +232,102 @@ inline std::string parse_system_prompt(const std::string& manifest,
   return out;
 }
 
+// The words of the format, in the order of each enum. An unknown one is the first.
+constexpr const char* kShapes[] = {"round", "heart", "star", "cross", "arc"};
+constexpr const char* kFills[] = {"shade", "two", "rainbow"};
+constexpr const char* kMouths[] = {"none", "smile", "sad", "flat", "open", "cat", "teeth"};
+constexpr const char* kPupils[] = {"none", "round", "slit", "shine"};
+constexpr const char* kAnims[] = {"solid", "breathe", "spin", "pulse", "flow", "off"};
+
+template <class E, size_t N>
+void get_word(const cJSON* o, const char* key, const char* const (&words)[N], E& out) {
+  std::string v;
+  get_string(o, key, v);
+  for (size_t i = 0; i < N; i++)
+    if (v == words[i]) out = static_cast<E>(i);
+}
+
+inline void get_bool(const cJSON* o, const char* key, bool& out) {
+  const cJSON* it = cJSON_GetObjectItemCaseSensitive(o, key);
+  if (cJSON_IsBool(it)) out = cJSON_IsTrue(it) != 0;
+}
+
+inline bool get_color(const cJSON* o, const char* key, Rgb& out) {
+  const cJSON* it = cJSON_GetObjectItemCaseSensitive(o, key);
+  return cJSON_IsString(it) && parse_hex_color(it->valuestring, out);
+}
+
+// All of an expression but its name and what it says.
+inline void parse_face(const cJSON* it, Emotion& e) {
+  const cJSON* eye = cJSON_GetObjectItemCaseSensitive(it, "eye");
+  if (cJSON_IsObject(eye)) {
+    // Bounds are the renderer's, not the format's: the panel is 240 px and
+    // openness is a percentage. A pack asking for a 9000 px eye gets 120.
+    get_int(eye, "width", e.eye.width, 1, 120);
+    get_int(eye, "height", e.eye.height, 1, 120);
+    // Floor of 1, not 0: the renderer divides by height * openness to place
+    // the lift, so a zero here is a division by zero that turns into an
+    // infinite offset and blanks BOTH eyes -- a fully black panel from a
+    // field that was individually inside its range.
+    get_int(eye, "openness", e.eye.openness, 1, 100);
+    get_int(eye, "lift", e.eye.lift, 0, 60);
+    get_int(eye, "brow", e.eye.brow, -1, 1);
+    get_word(eye, "shape", kShapes, e.eye.shape);
+    get_int(eye, "corner", e.eye.corner, 0, 50);
+    get_int(eye, "count", e.eye.count, 1, 2);
+    get_int(eye, "gap", e.eye.gap, 0, 90);
+    get_int(eye, "y", e.eye.y, -60, 60);
+    get_int(eye, "tilt", e.eye.tilt, -45, 45);
+    get_int(eye, "second", e.eye.second, 20, 200);
+  }
+  get_int(it, "blink_ms", e.blink_period_ms, 200, 60000);
+  get_string(it, "mood", e.mood);
+  Rgb c;
+  if (get_color(it, "color", c)) { e.r = c.r; e.g = c.g; e.b = c.b; }
+  if (get_color(it, "color2", c)) { e.r2 = c.r; e.g2 = c.g; e.b2 = c.b; }
+  get_word(it, "fill", kFills, e.fill);
+  get_bool(it, "flow", e.flow);
+  get_word(it, "mouth", kMouths, e.mouth);
+  get_bool(it, "cheeks", e.cheeks);
+  get_word(it, "pupil", kPupils, e.pupil);
+  get_int(it, "pupil_size", e.pupil_size, 10, 90);
+}
+
+// All of a mood but its name.
+inline void parse_mood(const cJSON* it, Mood& m) {
+  std::string anim;
+  get_string(it, "anim", anim);
+  m.anim = parse_anim(anim);
+
+  // Two ring frames is the floor, and it has to be: at one frame the phase
+  // advances by exactly 1.0 and floor() puts it straight back to zero, so
+  // the ring FREEZES instead of strobing. kMinPeriodMs is derived from the
+  // ring's frame time in mood_model.h so the two cannot drift apart.
+  get_int(it, "period_ms", m.period_ms, kMinPeriodMs, 600000);
+  get_float(it, "floor", m.floor, 0.0f, 1.0f);
+  get_bool(it, "spread", m.spread);
+
+  // Only the two documented values mean anything; anything else keeps the
+  // default AND says so, because a typo here renders a wrong direction with
+  // no other symptom.
+  std::string dir;
+  get_string(it, "dir", dir);
+  if (dir == "ccw") m.dir = -1;
+  else if (!dir.empty() && dir != "cw") m.unknown_dir = true;
+
+  const cJSON* colors = cJSON_GetObjectItemCaseSensitive(it, "colors");
+  if (cJSON_IsArray(colors)) {
+    for (const cJSON* c = colors->child; c; c = c->next) {
+      if (m.colors.size() >= kMaxColors) break;
+      Rgb rgb;
+      if (cJSON_IsString(c) && parse_hex_color(c->valuestring, rgb))
+        m.colors.push_back(rgb);
+    }
+  }
+}
+
 // { "<name>": { "eye": {...}, "blink_ms": N, "color": "#rrggbb",
-//               "mood": "..." }, ... }
+//               "mood": "...", ... }, ... }   -- docs/pack-format.md has them all
 // `problems`, if given, gets a line for each face left out for its name.
 inline bool parse_expressions(const char* json, std::vector<Emotion>& out,
                               std::vector<std::string>* problems = nullptr) {
@@ -262,28 +357,7 @@ inline bool parse_expressions(const char* json, std::vector<Emotion>& out,
       continue;
     }
 
-    const cJSON* eye = cJSON_GetObjectItemCaseSensitive(it, "eye");
-    if (cJSON_IsObject(eye)) {
-      // Bounds are the renderer's, not the format's: the panel is 240 px and
-      // openness is a percentage. A pack asking for a 9000 px eye gets 120.
-      get_int(eye, "width", e.eye.width, 1, 120);
-      get_int(eye, "height", e.eye.height, 1, 120);
-      // Floor of 1, not 0: the renderer divides by height * openness to place
-      // the lift, so a zero here is a division by zero that turns into an
-      // infinite offset and blanks BOTH eyes -- a fully black panel from a
-      // field that was individually inside its range.
-      get_int(eye, "openness", e.eye.openness, 1, 100);
-      get_int(eye, "lift", e.eye.lift, 0, 60);
-      get_int(eye, "brow", e.eye.brow, -1, 1);
-    }
-    get_int(it, "blink_ms", e.blink_period_ms, 200, 60000);
-    get_string(it, "mood", e.mood);
-
-    const cJSON* col = cJSON_GetObjectItemCaseSensitive(it, "color");
-    if (cJSON_IsString(col)) {
-      Rgb c;
-      if (parse_hex_color(col->valuestring, c)) { e.r = c.r; e.g = c.g; e.b = c.b; }
-    }
+    parse_face(it, e);
     out.push_back(std::move(e));
   }
   cJSON_Delete(root);
@@ -319,34 +393,7 @@ inline bool parse_moods(const char* json, std::vector<Mood>& out,
     m.name = it->string;
     if (!name_ok(m.name)) continue;
 
-    std::string anim;
-    get_string(it, "anim", anim);
-    m.anim = parse_anim(anim);
-
-    // Two ring frames is the floor, and it has to be: at one frame the phase
-    // advances by exactly 1.0 and floor() puts it straight back to zero, so
-    // the ring FREEZES instead of strobing. kMinPeriodMs is derived from the
-    // ring's frame time in mood_model.h so the two cannot drift apart.
-    get_int(it, "period_ms", m.period_ms, kMinPeriodMs, 600000);
-    get_float(it, "floor", m.floor, 0.0f, 1.0f);
-
-    // Only the two documented values mean anything; anything else keeps the
-    // default AND says so, because a typo here renders a wrong direction with
-    // no other symptom.
-    std::string dir;
-    get_string(it, "dir", dir);
-    if (dir == "ccw") m.dir = -1;
-    else if (!dir.empty() && dir != "cw") m.unknown_dir = true;
-
-    const cJSON* colors = cJSON_GetObjectItemCaseSensitive(it, "colors");
-    if (cJSON_IsArray(colors)) {
-      for (const cJSON* c = colors->child; c; c = c->next) {
-        if (m.colors.size() >= kMaxColors) break;
-        Rgb rgb;
-        if (cJSON_IsString(c) && parse_hex_color(c->valuestring, rgb))
-          m.colors.push_back(rgb);
-      }
-    }
+    parse_mood(it, m);
     out.push_back(std::move(m));
   }
   cJSON_Delete(root);

@@ -180,8 +180,8 @@ void load_config() {
 
 std::vector<std::string> face_names() {
   std::vector<std::string> names;
-  for (int i = 0; i < buddy::emotion_count(); i++)
-    names.push_back(buddy::emotions()[i].name);
+  const buddy::Emotions faces = buddy::emotions();
+  for (const buddy::Emotion &e : *faces) names.push_back(e.name);
   return names;
 }
 
@@ -223,11 +223,9 @@ extern "C" void app_main() {
   });
 #endif
 
-  // Flash and the pack come before the face, and that ordering is not
-  // cosmetic. The pack REPLACES the expression and mood tables, and the render
-  // task reads those tables every frame — swapping them under a running
-  // renderer is a use-after-free, not a style question. Only the first boot of
-  // a board pays for a format, and only one with a new packs/zero for writing it.
+  // Flash and the pack come before the face, so that the first one it shows is
+  // the pack's. Only the first boot of a board pays for a format, and only one
+  // with a new packs/zero for writing it.
   mount_flash();
   buddy::pack_start(buddy::config_get().pack_active, [](const std::string &id) {
     buddy::ConfigChange change;
@@ -272,8 +270,8 @@ extern "C" void app_main() {
       // the ring spinning. Fall back to mood 0, which always exists (set_moods
       // refuses an empty table) and therefore always resolves.
       const char* rest = "calm";
-      if (buddy::mood_index("calm") < 0 && buddy::mood_count() > 0)
-        rest = buddy::moods()[0].name.c_str();
+      const buddy::Moods moods = buddy::moods();   // `rest` points into it
+      if (buddy::mood_index(moods, "calm") < 0) rest = moods->front().name.c_str();
       buddy::bus().publish("led.mood", rest);
     });
   }
@@ -305,12 +303,13 @@ extern "C" void app_main() {
     // Validated here, not downstream: the registry documents face.emotion as
     // a name from the table, and packs subscribe to the bus. A contract has to
     // hold at the publisher.
+    const buddy::Emotions faces = buddy::emotions();
     const int ei =
         cJSON_IsString(emotion)
-            ? buddy::emotion_index_any_case(emotion->valuestring)
+            ? buddy::emotion_index_any_case(faces, emotion->valuestring)
             : -1;
     if (ei >= 0)
-      buddy::bus().publish("face.emotion", buddy::emotions()[ei].name);
+      buddy::bus().publish("face.emotion", (*faces)[ei].name);
     else if (cJSON_IsString(emotion))
       ESP_LOGW(TAG, "brain returned an unknown emotion: %.32s",
                emotion->valuestring);
@@ -326,7 +325,7 @@ extern "C" void app_main() {
     // brain.idle, or the resting mood would overwrite the reply's own.
     bool ends_spin = false;
     if (ei >= 0) {
-      const buddy::Emotion& e = buddy::emotions()[ei];
+      const buddy::Emotion& e = (*faces)[ei];
       ends_spin = !e.mood.empty() && buddy::mood_index(e.mood.c_str()) >= 0;
     }
     if (!ends_spin) buddy::bus().publish("brain.idle");
@@ -387,7 +386,7 @@ extern "C" void app_main() {
         const std::string character = buddy::pack_system_prompt();
         return character.empty() ? std::string(kBuiltInCharacter) : character;
       },
-      .faces = face_names(),
+      .faces = face_names,
       .online = buddy::wifi_online,
   });
 

@@ -1,6 +1,7 @@
 #include "face_model.h"
 
 #include <cstring>
+#include <mutex>
 #include <utility>
 
 namespace buddy {
@@ -23,8 +24,9 @@ const std::vector<Emotion>& builtins() {
   return v;
 }
 
-std::vector<Emotion>& table() {
-  static std::vector<Emotion> t = builtins();
+std::mutex s_mu;
+Emotions& table() {
+  static Emotions t = std::make_shared<const std::vector<Emotion>>(builtins());
   return t;
 }
 
@@ -40,50 +42,46 @@ std::string lower(const std::string& s) {
   return out;
 }
 
-// Set once the render task exists. From then on the table's storage is being
-// read every frame and must not move.
-bool s_frozen = false;
-
 }  // namespace
 
-const Emotion* emotions() { return table().data(); }
-int emotion_count() { return static_cast<int>(table().size()); }
+Emotions emotions() {
+  std::lock_guard<std::mutex> lock(s_mu);
+  return table();
+}
 
-int emotion_index(const char* name) {
-  const std::vector<Emotion>& t = table();
+int emotion_index(const Emotions& table, const char* name) {
+  const std::vector<Emotion>& t = *table;
   for (size_t i = 0; i < t.size(); i++)
     if (t[i].name == name) return static_cast<int>(i);
   return -1;
 }
 
-int emotion_index_any_case(const char* name) {
-  const int exact = emotion_index(name);
+int emotion_index_any_case(const Emotions& table, const char* name) {
+  const int exact = emotion_index(table, name);
   if (exact >= 0) return exact;
   const std::string wanted = lower(name);
-  const std::vector<Emotion>& t = table();
+  const std::vector<Emotion>& t = *table;
   for (size_t i = 0; i < t.size(); i++)
     if (lower(t[i].name) == wanted) return static_cast<int>(i);
   return -1;
 }
 
-void freeze_emotions() { s_frozen = true; }
-bool emotions_frozen() { return s_frozen; }
-
 bool set_emotions(std::vector<Emotion> v) {
-  if (s_frozen) return false;   // a swap here would free the table mid-frame
-  if (v.empty()) return false;
-  // "neutral" is required AND canonised to slot 0. The render task starts at
-  // s_emotion == 0 and holds there until the first face.emotion event, which
-  // does not arrive until after the network is up. Without this, a pack that
-  // lists another expression first would show it for the whole splash; requiring
-  // neutral only guarantees it exists somewhere, not that it is what boots.
+  // "neutral" is required AND canonised to slot 0: it is what the renderer shows
+  // until the first face.emotion, and when the expression it had is gone.
   size_t idx = v.size();
   for (size_t i = 0; i < v.size(); i++)
     if (v[i].name == "neutral") { idx = i; break; }
   if (idx == v.size()) return false;
   if (idx != 0) std::swap(v[0], v[idx]);
-  table() = std::move(v);
+  set_emotions(std::make_shared<const std::vector<Emotion>>(std::move(v)));
   return true;
+}
+
+void set_emotions(Emotions next) {
+  // Swapped and not assigned: the old table is freed after letting go of the lock.
+  std::lock_guard<std::mutex> lock(s_mu);
+  table().swap(next);
 }
 
 }  // namespace buddy

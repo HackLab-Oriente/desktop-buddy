@@ -24,7 +24,7 @@ export const FACES = [
   ['sorprendida', 'surprised'], ['enojada', 'angry'], ['triste', 'sad'],
   ['desconfiada', 'suspicious'], ['huraña', 'huraño'],
 ];
-const LIGHTS = [
+export const LIGHTS = [
   ['tranquila', 'calm'], ['emocionada', 'excited'], ['pensando', 'thinking'],
   ['apagada', 'off'], ['intensa', 'intense'],
 ];
