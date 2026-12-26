@@ -98,10 +98,16 @@ void apply(const std::string& json) {
 }
 
 void test_modes() {
-  const Config factory = {"buddy", "model", "", "pin", "", "zero"};
+  Config factory;
+  factory.auth_mode = "pin";
   config_start(factory);
 
-  const auto mode = [](const char* m, const char* p) { return access_mode({"", "", "", m, p}); };
+  const auto mode = [](const char* m, const char* p) {
+    Config config;
+    config.auth_mode = m;
+    config.auth_password = p;
+    return access_mode(config);
+  };
   check(mode("none", "") == AccessMode::kNone && mode("password", "12345678") == AccessMode::kPassword, "the modes");
   check(mode("", "") == AccessMode::kPin && mode("nonesuch", "") == AccessMode::kPin && mode("password", "") == AccessMode::kPin,
         "whatever is not clear asks for the PIN");

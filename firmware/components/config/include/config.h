@@ -22,6 +22,14 @@ struct Config {
   std::string auth_mode;       // none, pin or password; ask access_mode() instead
   std::string auth_password;   // write-only too
   std::string pack_active;     // the directory under /flash/packs
+  std::string stt;             // who turns voice into text: elevenlabs or openai
+  std::string tts;             // who turns text into voice, from the same list
+  // By provider and not by use, so that changing who speaks never sends one the
+  // key of the other. Both keys are write-only.
+  std::string elevenlabs_key;
+  std::string elevenlabs_voice;
+  std::string openai_key;
+  std::string openai_voice;
 };
 
 struct NetworkChange {
@@ -38,6 +46,12 @@ struct ConfigChange {
   std::optional<std::string> auth_mode;
   std::optional<std::string> auth_password;
   std::optional<std::string> pack_active;   // not from a request: pack.h decides
+  std::optional<std::string> stt;
+  std::optional<std::string> tts;
+  std::optional<std::string> elevenlabs_key;
+  std::optional<std::string> elevenlabs_voice;
+  std::optional<std::string> openai_key;
+  std::optional<std::string> openai_voice;
   std::optional<NetworkChange> wifi;
 };
 

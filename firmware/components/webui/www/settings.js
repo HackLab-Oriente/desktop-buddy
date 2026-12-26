@@ -1,4 +1,4 @@
-import { PROTECTION, address, config, el, loadConfig, restarting, saveConfig } from './buddy.js';
+import { PROTECTION, SPEECH, address, config, el, loadConfig, restarting, saveConfig } from './buddy.js';
 import { drawBoard, drawPiece } from './board.js';
 import './terminal.js';   // before the keys below, so that it gets Escape first
 
@@ -81,8 +81,52 @@ const PARTS = [
   },
   { id: 'leds', side: 'right', piece: 'Anillo', title: 'Personalidad', href: '/personality', value: () => 'Su carácter y sus frases' },
   { id: 'reflexes', side: 'right', piece: 'Pad táctil', title: 'Reflejos', href: '/', value: () => 'Cómo reacciona' },
-  { id: 'voice', side: 'right', piece: 'Parlante', title: 'Voz', missing: true, value: () => 'Todavía no habla' },
+  {
+    id: 'voice', side: 'right', piece: 'Parlante', title: 'Voz',
+    missing: () => !config.voice,   // built without a microphone or a speaker
+    value: () => {
+      const { voice } = config;
+      if (!voice) return 'Todavía no habla';
+      const names = [...new Set([voice.stt, voice.tts])];
+      const without = names.filter((p) => !voice[p].api_key_set);
+      return without.length ? 'Falta la clave de ' + without.map((p) => SPEECH[p]).join(' y la de ')
+        : names.map((p) => SPEECH[p]).join(' y ');
+    },
+    fields: [
+      { id: 'stt', label: 'Entiende lo que dices con', value: () => config.voice.stt, options: Object.entries(SPEECH),
+        hint: () => 'Tu grabación se le envía a ese servicio.' },
+      { id: 'tts', label: 'Habla con', value: () => config.voice.tts, options: Object.entries(SPEECH),
+        hint: () => '' },
+      ...Object.entries(SPEECH).flatMap(([id, name]) => [
+        { id: id + '_key', label: 'Clave de ' + name, max: 256, secret: true, trim: true,
+          when: ({ stt, tts }) => stt === id || tts === id,
+          hint: () => (config.voice[id].api_key_set
+            ? 'Ya hay una. Escribe otra solo si quieres cambiarla.'
+            : 'Se crea en ' + { elevenlabs: 'elevenlabs.io', openai: 'platform.openai.com' }[id] + '.') },
+        { id: id + '_voice', label: 'Voz de ' + name, max: 64, trim: true, value: () => config.voice[id].voice,
+          when: ({ tts }) => tts === id,
+          hint: () => ({ elevenlabs: 'El «voice ID» de la voz, no su nombre.', openai: 'Por ejemplo marin o cedar.' })[id] +
+            ' Vacío vuelve a la de fábrica.' },
+      ]),
+    ],
+    action: 'Guardar',
+    change: (typed) => {
+      const voice = {};
+      if (typed.stt !== config.voice.stt) voice.stt = typed.stt;
+      if (typed.tts !== config.voice.tts) voice.tts = typed.tts;
+      for (const id of Object.keys(SPEECH)) {
+        const provider = {};
+        if (typed[id + '_key']) provider.api_key = typed[id + '_key'];
+        if (typed[id + '_voice'] !== config.voice[id].voice) provider.voice = typed[id + '_voice'];
+        if (Object.keys(provider).length) voice[id] = provider;
+      }
+      return { voice };
+    },
+  },
 ];
+
+// Something this buddy was built without: its row is there and does nothing.
+const isMissing = (part) => Boolean(config && part.missing && part.missing());
 
 let openId = null;
 let busy = false;
@@ -175,6 +219,7 @@ function buildForm(part) {
 // One open at a time. Not while saving: the answer would have nowhere to go.
 function open(id) {
   if (busy || restarting || config === null) return;
+  if (id !== null && isMissing(PARTS.find((p) => p.id === id))) return;
   openId = id;
   for (const part of PARTS) {
     if (!part.fields) continue;
@@ -201,7 +246,7 @@ function buildPart(part) {
       ? el('a', { className: 'row', href: part.href }, ...row)
       : el('div', { className: 'row' }, ...row);
   }
-  part.node = el('div', { className: 'part' + (part.missing ? ' missing' : ''), id: 'part-' + part.id },
+  part.node = el('div', { className: 'part', id: 'part-' + part.id },
     drawPiece(part.id), part.button);
   part.node.addEventListener('mouseenter', () => light(part.id));
   part.node.addEventListener('mouseleave', () => light(openId));
@@ -213,8 +258,10 @@ function render() {
   board.classList.toggle('asleep', restarting);
   for (const part of PARTS) {
     part.valueNode.textContent = config || !(part.fields) ? part.value() : '…';
-    part.actionNode.textContent = part.href ? 'Abrir' : !part.fields ? '' : openId === part.id ? 'Cerrar' : 'Cambiar';
-    if (part.fields) part.button.disabled = config === null || restarting;
+    const missing = isMissing(part);
+    part.node.classList.toggle('missing', missing);
+    part.actionNode.textContent = missing ? '' : part.href ? 'Abrir' : !part.fields ? '' : openId === part.id ? 'Cerrar' : 'Cambiar';
+    if (part.fields) part.button.disabled = config === null || restarting || missing;
     if (part.form) part.refresh();
   }
   drawWires();
@@ -265,7 +312,7 @@ document.addEventListener('keydown', (ev) => {
   if (ev.key === 'Escape') closePart();
   if ((ev.key !== 'ArrowDown' && ev.key !== 'ArrowUp') || ev.target.closest('input, select')) return;
   // In the order they are seen, which on a phone is not the one in the page.
-  const rows = PARTS.filter((p) => p.fields || p.href).map((p) => p.button);
+  const rows = PARTS.filter((p) => (p.fields && !isMissing(p)) || p.href).map((p) => p.button);
   if (phone.matches) rows.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
   const part = document.activeElement.closest('.part');
   const at = part ? rows.findIndex((r) => part.contains(r)) : -1;

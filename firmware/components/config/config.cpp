@@ -32,6 +32,12 @@ constexpr Stored kStored[] = {
     {"auth.mode", "auth", &Config::auth_mode, &ConfigChange::auth_mode},
     {"auth.pass", "auth", &Config::auth_password, &ConfigChange::auth_password},
     {"pack.active", "pack", &Config::pack_active, &ConfigChange::pack_active},
+    {"voice.stt", "voice", &Config::stt, &ConfigChange::stt},
+    {"voice.tts", "voice", &Config::tts, &ConfigChange::tts},
+    {"eleven.key", "voice", &Config::elevenlabs_key, &ConfigChange::elevenlabs_key},
+    {"eleven.voice", "voice", &Config::elevenlabs_voice, &ConfigChange::elevenlabs_voice},
+    {"openai.key", "voice", &Config::openai_key, &ConfigChange::openai_key},
+    {"openai.voice", "voice", &Config::openai_voice, &ConfigChange::openai_voice},
 };
 
 std::mutex s_mu;
@@ -53,6 +59,18 @@ bool model_ok(const std::string& s) {
   if (s.size() > 64) return false;
   for (const char c : s)
     if (!isalnum(static_cast<unsigned char>(c)) && !strchr("-._:", c)) return false;
+  return true;
+}
+
+bool provider_ok(const std::string& s) {
+  return s.empty() || s == "elevenlabs" || s == "openai";
+}
+
+// It goes into a URL.
+bool voice_ok(const std::string& s) {
+  if (s.size() > 64) return false;
+  for (const char c : s)
+    if (!isalnum(static_cast<unsigned char>(c)) && c != '-' && c != '_') return false;
   return true;
 }
 
@@ -145,6 +163,47 @@ struct Reader {
     return true;
   }
 
+  bool speech_provider(const cJSON* section, const char* key_name, const char* voice_name,
+                       const char* section_name, std::optional<std::string>* api_key,
+                       std::optional<std::string>* voice) {
+    if (!cJSON_IsObject(section)) return fail(section_name);
+    const cJSON* item;
+    cJSON_ArrayForEach(item, section) {
+      if (strcmp(item->string, "api_key") == 0) {
+        if (!text(item, key_name, api_key_ok, api_key)) return false;
+      } else if (strcmp(item->string, "voice") == 0) {
+        if (!text(item, voice_name, voice_ok, voice)) return false;
+      } else {
+        return fail(section_name);
+      }
+    }
+    return true;
+  }
+
+  bool voice(const cJSON* section) {
+    if (!cJSON_IsObject(section)) return fail("voice");
+    const cJSON* item;
+    cJSON_ArrayForEach(item, section) {
+      const std::string key = item->string;
+      if (key == "stt") {
+        if (!text(item, "voice.stt", provider_ok, &change.stt)) return false;
+      } else if (key == "tts") {
+        if (!text(item, "voice.tts", provider_ok, &change.tts)) return false;
+      } else if (key == "elevenlabs") {
+        if (!speech_provider(item, "voice.elevenlabs.api_key", "voice.elevenlabs.voice",
+                             "voice.elevenlabs", &change.elevenlabs_key, &change.elevenlabs_voice))
+          return false;
+      } else if (key == "openai") {
+        if (!speech_provider(item, "voice.openai.api_key", "voice.openai.voice", "voice.openai",
+                             &change.openai_key, &change.openai_voice))
+          return false;
+      } else {
+        return fail("voice");
+      }
+    }
+    return true;
+  }
+
   // Not inline: its copy of the settings would be on the stack while cJSON
   // recurses, and httpd's has little to spare.
   [[gnu::noinline]] bool auth(const cJSON* section) {
@@ -182,6 +241,8 @@ struct Reader {
         if (!wifi(item)) return false;
       } else if (key == "auth") {
         if (!auth(item)) return false;
+      } else if (key == "voice") {
+        if (!voice(item)) return false;
       } else {
         // Said and not ignored, or a typo looks like a change that was saved.
         return fail("json");
@@ -232,8 +293,7 @@ esp_err_t save(const ConfigChange& change) {
 }
 
 // cJSON recurses before anyone looks at the keys, and httpd's stack has under
-// 1 KB to spare. Nothing here goes deeper than {"brain":{"model":...}}; one more
-// level lets Reader name the field that should not have been an object.
+// 1 KB to spare. Nothing here goes deeper than {"voice":{"openai":{"voice":...}}}.
 bool too_deep(std::string_view body) {
   constexpr int kMaxDepth = 3;
   int depth = 0;

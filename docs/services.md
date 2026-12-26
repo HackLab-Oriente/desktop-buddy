@@ -1,6 +1,6 @@
 # Servicios de terceros: qué necesitamos y recomendaciones
 
-Precios verificados el 2026-07-13; los de Anthropic, el 2026-12-26. El contrato de Brain mantiene todo esto
+Precios verificados el 2026-07-13; los de Anthropic y los de voz, el 2026-12-26. El contrato de Brain mantiene todo esto
 intercambiable — son valores por defecto, no compromisos. Las claves
 nunca van en packs. La de Anthropic vive en la NVS y se pone en la página de ajustes del buddy.
 Si además se compila como valor de fábrica, **el binario la contiene**.
@@ -33,51 +33,45 @@ cacheable de Claude Haiku 5.5 son **512 tokens** y el system prompt de
 personalidad ronda los 200, así que un `cache_control` se ignoraría en silencio. El
 ahorro llega el día que un pack lo empuje más allá de ese mínimo, no antes.
 
-## STT — de voz a texto
+## Voz: ElevenLabs de fábrica, OpenAI como alternativa
 
-La clave: **push-to-talk elimina la necesidad de STT en streaming en v1.**
-Soltar el botón = fin de la frase, así que el dispositivo puede hacer un POST
-HTTPS con el clip completo (unos segundos de WAV) y recibir el texto. Eso es
-radicalmente más simple en el ESP32 que un WebSocket de streaming — un POST
-multipart con `esp_http_client` y ya.
+**Decidido el 2026-12-26.** Escuchar y hablar se eligen aparte en los ajustes del
+buddy, cada proveedor con su clave ([config-api.md](config-api.md)). El código de
+cada uno está en `firmware/components/voice`.
 
-| Proveedor | Precio | Modo | Encaje en ESP32 |
-|---|---|---|---|
-| **OpenAI gpt-4o-mini-transcribe** ⭐ | ~$0.003/min ($0.18/hora) | POST por lotes (existe variante realtime) | **Mismo host que el TTS**: una clave, un certificado, una conexión TLS reutilizable. Ver abajo. |
-| Groq Whisper large-v3-turbo | $0.04/hora, **facturación mínima de 10 s por petición** | POST por lotes, ~217× tiempo real (un clip de 5 s se transcribe en decenas de ms) | Inferencia mucho más rápida y capa gratuita real (2.000 peticiones/día). Un host TLS más, y 20 req/min **por organización**. |
-| Deepgram Nova-3 | $0.0048/min streaming | Streaming por WebSocket | Ver fila de abajo. |
+| | ElevenLabs ⭐ | OpenAI |
+|---|---|---|
+| Voz a texto | `scribe_v3`, $0,20 por hora | `gpt-transcribe`, $0,0045 por minuto ($0,27 por hora) |
+| Desde que sueltas el botón hasta el texto* | **0,22 a 0,28 s** | 1,1 a 1,3 s |
+| Texto a voz | `eleven_v4_turbo`, $0,04 por 1.000 caracteres | `gpt-realtime-2.1-mini`, ~$0,0027 por respuesta |
+| Primer sonido, conexión incluida* | **~0,35 s** | ~1,5 s |
+| Cómo habla | un POST que devuelve PCM | WebSocket: es un modelo que conversa, con la orden de leer el texto |
+| Cuota | plan Starter, 6 dólares al mes, para usar voces por API | ninguna |
 
-### Por qué el STT cambió de Groq a OpenAI
+\* Medido desde una computadora con una frase corta. En el ESP32 hay que sumar la conexión.
 
-La primera versión de este documento elegía Groq por precio. El análisis no
-estaba mal; el precio resultó ser el eje **menos** importante a nuestra escala.
+**Por qué ElevenLabs:** contesta antes, tiene más voces con carácter, y con las dos
+mitades en el mismo host basta una conexión TLS además de la del cerebro.
 
-**El precio no decide.** El titular de Groq es $0,04/h contra $0,18/h — 4,5×
-más barato. Pero Groq **factura un mínimo de 10 s por petición**, y un buddy
-push-to-talk manda clips de 2–5 s. Por debajo de **2,2 s OpenAI sale más
-barato**, y en la duración típica la diferencia se queda en 1,4×. Un taller
-entero —15 personas, 4 sesiones, ~30 interacciones cada una— son **1.800
-transcripciones: $0,20 con Groq contra $0,27 con OpenAI. Siete centavos.**
+**El plan gratuito de ElevenLabs no alcanza para hablar.** Por API solo deja usar las
+voces por defecto, y todas se retiran el 2026-12-31. Con una de la biblioteca
+contesta `402 paid_plan_required`. Escuchar sí funciona gratis.
 
-**Lo que sí decide: un host TLS menos.** Cada turno de voz habla con STT →
-Claude → TTS. Con Groq son **tres hosts distintos**; con OpenAI haciendo STT y
-TTS son **dos**, y esa conexión se puede mantener viva a través de la llamada
-al cerebro. Importa porque un handshake mbedTLS en el ESP32 se mide en cientos
-de milisegundos contra un presupuesto total de 1,5–3 s. Groq gana en inferencia (decenas de ms contra unos cientos), pero ese
-ahorro es más pequeño que un handshake entero.
+**Por qué OpenAI habla por WebSocket:** sus modelos para un POST normal
+(`gpt-4o-mini-tts`, `tts-1`) se apagan el 2027-01-06, y no hay reemplazo que use esa
+misma llamada.
 
-> **Esto último está sin medir.** Es la única cifra que podría darle la vuelta
-> a la decisión: si el handshake resulta barato con reanudación de sesión,
-> Groq gana por velocidad. Medirlo es tarea del track de voz.
+### Cómo se gana tiempo
 
-**La trampa de la capa gratuita.** Groq regala 2.000 peticiones/día sin
-tarjeta, que para un hacklab vale. Pero el límite son **20 peticiones/minuto
-por organización**, y varias claves no lo multiplican: 15 personas pulsando
-cada 30 s son 30 req/min, **por encima del límite**. Solo funciona si cada uno
-se hace su propia cuenta, que es un paso más de instalación por quince.
+- **La grabación se envía mientras hablas.** El POST se abre al pulsar, con el
+  cuerpo en trozos, así que la conexión y la subida ya están hechas cuando sueltas.
+  Soltar el botón es el fin de la frase: no hace falta detectar silencios.
+- **La conexión se queda abierta** entre un turno y el siguiente.
+- **Empieza a sonar con 0,2 s de audio**, mientras llega el resto.
 
-**Qué haría cambiar la decisión:** transcripción larga (grabar una reunión, no
-una frase), donde el 4,5× de Groq sí es dinero; o un handshake medido barato.
+> **Mira siempre el mínimo de facturación antes que la tarifa.** Un buddy habla a
+> ráfagas de una frase. Cualquier proveedor nuevo se evalúa con el coste de *una
+> respuesta nuestra*, no con el precio por hora o por millón.
 
 ## ¿Y hacer todo el flujo con un solo proveedor?
 
@@ -93,84 +87,27 @@ proyecto dice estar vendiendo. Por precio tampoco conviene: con
 Haiku 5.5 el cerebro sale más barato. Y mantener la opción abierta ya está pagado: el contrato de cerebro es
 un adaptador con backends intercambiables.
 
-## TTS — de texto a voz
-
-Restricción: el ESP32 quiere **PCM o MP3 en streaming de vuelta** (decodificar
-MP3 con libhelix/minimp3 es barato; PCM crudo a 16k/22k es aún más fácil).
-Los tres de abajo pueden dar ambos.
-
-| Proveedor | Precio | Por qué sí / por qué no |
-|---|---|---|
-| **OpenAI gpt-4o-mini-tts** ⭐ | ~$0.015/min de audio ($0.60/MTok texto de entrada, $12/MTok audio de salida) | Barato, buena calidad, ~13 voces, admite "instrucciones" de voz (tono/carácter — útil para packs de personalidad). |
-| Groq PlayAI Dialog / Orpheus | $50 / $22 por millón de caracteres | Orpheus sale barato, pero devuelve el tercer host TLS y sus variantes publicadas son inglés y árabe — **para un buddy que habla español hay que verificarlo antes de considerarlo**. |
-| ElevenLabs Flash v2.5 | $0.05/1k caracteres, **con mínimo de facturación de 1.000 caracteres** | Las mejores voces con carácter + clonado, y 75 ms de latencia. Pero una respuesta de 150 caracteres factura como 1.000: **$0,05 por respuesta, 20× OpenAI** (ver abajo). |
-| Deepgram Aura-2 | ~$0.03–0.05/1k caracteres | Baja latencia, API simple; atractivo de bundle si ya estás en Deepgram para STT. |
-
-### El TTS es donde está el dinero — y el mínimo de ElevenLabs
-
-Una respuesta hablada del buddy son ~150 caracteres (~10 s de audio). Con eso:
-
-| TTS | por respuesta | taller (1.800) | ×OpenAI |
-|---|---|---|---|
-| **OpenAI gpt-4o-mini-tts** ⭐ | $0,0025 | **$4,50** | 1× |
-| Groq Orpheus (inglés) | $0,0033 | $5,94 | 1× |
-| Groq PlayAI Dialog | $0,0075 | $13,50 | 3× |
-| ElevenLabs Flash v2.5 | $0,0500 | **$90,00** | **20×** |
-
-Dos cosas que corregir de la versión anterior de este documento:
-
-1. **ElevenLabs decía «≈$0,0075 por respuesta»: era 6,7× optimista.** Dividía la
-   tarifa y no veía el **mínimo de 1.000 caracteres por petición**. Nuestras
-   respuestas son de 150.
-2. **El TTS cuesta ~17× lo que el STT.** Toda la discusión de Groq contra
-   OpenAI para transcribir se peleaba por siete centavos mientras el gasto real
-   estaba en la fila de abajo.
-
-> **Regla, no anécdota: mira siempre el mínimo de facturación antes que la
-> tarifa.** Nos ha pasado dos veces —los 10 s de Groq en STT, los 1.000
-> caracteres de ElevenLabs en TTS— y las dos veces el titular mentía. Un buddy
-> habla a ráfagas de una frase; a esa escala **el mínimo manda sobre la
-> tarifa**. Cualquier proveedor nuevo se evalúa con el coste de *una respuesta
-> nuestra*, no con el precio por hora o por millón.
-
-**ElevenLabs no está descartado: está aplazado.** $90 por taller es asequible
-si el grupo decide que una voz propia *es* el producto — eso es una decisión de
-personalidad, no un problema de presupuesto. La razón para esperar es otra:
-**todavía nadie sabe cómo debe sonar el buddy.** Mientras tanto, el parámetro
-`instructions` de OpenAI deja que cada pack ajuste el tono. Se revisa cuando
-[#24](https://github.com/HackLab-Oriente/desktop-buddy/issues/24) y las
-decisiones de personalidad hayan producido un carácter concreto.
-
 ## Coste por interacción (el número que importa)
 
-Un intercambio PTT ≈ 8 s de voz del usuario + respuesta hablada de ~150
-caracteres:
+Un intercambio ≈ 8 s de voz del usuario + respuesta hablada de unos 90 caracteres,
+que es lo que el firmware le pide al cerebro:
 
-| Pieza | Stack recomendado | Coste |
+| Pieza | Con ElevenLabs | Con OpenAI |
 |---|---|---|
-| STT (OpenAI mini-transcribe) | 8 s a $0.003/min | ~$0.0004 |
-| LLM (Haiku 5.5) | ~300 in / 150 out | ~$0.0001 |
-| TTS (OpenAI mini-tts) | ~10 s de audio | ~$0.0025 |
+| Voz a texto | ~$0,0004 | ~$0,0006 |
+| LLM (Haiku 5.5) | ~$0,0001 | ~$0,0001 |
+| Texto a voz | ~$0,0036 | ~$0,0027 |
+| **Total** | **~$0,004** | **~$0,003** |
 
-El TTS es la partida más grande de las tres — y con ElevenLabs sería **$0,05**,
-veinte veces el total actual.
-| **Total** | | **≈ medio centavo** |
-
-Con un uso intenso de 50 interacciones/día: **~$7/mes por buddy**. Las
-interacciones solo-chirp (reflejos, gestos) no cuestan nada; el chat de texto
-por web solo paga la parte del LLM.
+Con 50 al día son unos 4 a 6 dólares al mes por buddy. Las interacciones que no pasan por
+la nube no cuestan nada. **Cada `buddy.say()` también se pronuncia y se paga**; para
+algo que solo deba verse está `buddy.hint()`.
 
 ## Stacks recomendados
 
-- **Recomendado:** Claude Haiku 5.5 (cerebro) + OpenAI para **voz entera**
-  (mini-transcribe + mini-tts). **Dos cuentas y dos hosts TLS**, no tres. La
-  diferencia de coste contra meter Groq es de centavos; la de fontanería, no.
-- **Menos cuentas (para amigos):** solo OpenAI — gpt-4o-mini (cerebro) +
-  gpt-4o-mini-transcribe + gpt-4o-mini-tts. Una sola clave que pegar en la
-  web UI. La web debería soportar ambos presets; el contrato de Brain hace
-  que el proveedor sea un desplegable, no un fork.
-- **Mejora de voz con carácter:** cambia el TTS a ElevenLabs Flash v2.5
-  cuando un pack quiera una voz distintiva.
+- **De fábrica:** Claude Haiku 5.5 (cerebro) + ElevenLabs para la voz entera. Dos
+  cuentas y dos hosts TLS.
+- **Sin cuota mensual:** Claude Haiku 5.5 + OpenAI para la voz entera.
 
 ## Notas de implementación
 
@@ -187,8 +124,6 @@ por web solo paga la parte del LLM.
 
 ### Fuentes
 
-- [Precios de Deepgram](https://deepgram.com/pricing) · [Desglose de tarifas Nova-3](https://brasstranscripts.com/blog/deepgram-pricing-per-minute-2025-real-time-vs-batch)
-- [Groq Whisper large-v3-turbo](https://groq.com/blog/whisper-large-v3-turbo-now-available-on-groq-combining-speed-quality-for-speech-recognition) · [Guía de precios de Groq](https://www.eesel.ai/blog/groq-pricing)
-- [Precios de transcripción de OpenAI](https://costgoat.com/pricing/openai-transcription) · [Precios de gpt-4o-mini-tts](https://tokenmix.ai/blog/gpt-4o-mini-tts-cheapest-tts-api-2026)
-- [Precios de la API de ElevenLabs](https://elevenlabs.io/pricing/api)
+- [Precios de la API de ElevenLabs](https://elevenlabs.io/pricing/api) · [Voces por defecto y su retirada](https://elevenlabs.io/docs/help-center/product/voices/my-voices/what-are-default-voices)
+- [gpt-transcribe](https://developers.openai.com/api/docs/models/gpt-transcribe) · [Retiradas de OpenAI](https://developers.openai.com/api/docs/deprecations)
 - [Precios de modelos Anthropic](https://platform.claude.com/docs/en/about-claude/pricing) (Haiku 5.5 $0.10/$0.50, Sonnet 5.6 $2/$10 por MTok)

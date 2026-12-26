@@ -1,8 +1,7 @@
 # API de configuración
 
 > **Existen el [portal SoftAP](#portal-softap), `GET /config`, `POST /config` y
-> la página `/settings`**, con `device.name`, `wifi`, `brain` y `auth`. Falta
-> `voice`. `pack.active` se puede leer, pero no cambiar con `POST /config`. El
+> la página `/settings`**, con `device.name`, `wifi`, `brain`, `voice` y `auth`. `pack.active` se puede leer, pero no cambiar con `POST /config`. El
 > firmware rechaza los campos que todavía no conoce. El pack se lee y se cambia
 > aparte, con [`/pack`](#leer-y-cambiar-el-pack).
 >
@@ -43,7 +42,7 @@ máximo:
 | 401 `pin` o `password` | falta entrar, y con qué. Ver [cómo se entra](#cómo-se-entra) |
 | 500 `not saved` | falló la memoria. Puede haberse guardado una parte |
 
-Un campo vacío en `device.name`, `brain.model`, `brain.api_key` o `auth` vuelve
+Un campo vacío en `device.name`, `brain.model`, `brain.api_key`, `voice` o `auth` vuelve
 al valor de fábrica. La excepción: en modo `password` no se puede borrar solo la
 contraseña. En `wifi` van siempre `ssid` y `psk`; vacía significa red abierta.
 
@@ -109,8 +108,10 @@ imposible de retrofitear después.
     "api_key": "(solo escritura)"
   },
   "voice": {
-    "stt": { "provider": "openai", "model": "whisper-1", "api_key": "(solo escritura)" },
-    "tts": { "provider": "openai", "voice": "nova",      "api_key": "(solo escritura)" }
+    "stt": "elevenlabs",
+    "tts": "elevenlabs",
+    "elevenlabs": { "voice": "(voice ID)", "api_key": "(solo escritura)" },
+    "openai":     { "voice": "marin",      "api_key": "(solo escritura)" }
   },
   "pack": { "active": "zero" },
   "auth": { "mode": "pin", "password": "(solo escritura)" }
@@ -119,11 +120,13 @@ imposible de retrofitear después.
 
 Tres decisiones dentro de ese JSON que no son obvias:
 
-**STT y TTS tienen claves separadas aunque hoy sean la misma de OpenAI.**
+**Las claves de voz son por proveedor, y escuchar y hablar se eligen aparte.**
 Es justo el punto de [#26](https://github.com/HackLab-Oriente/desktop-buddy/issues/26):
-los proveedores son intercambiables, y Groq para STT + OpenAI para TTS es una
-combinación razonable. Un solo campo `api_key` compartido codifica la
-suposición de que un proveedor hace las dos cosas.
+los proveedores son intercambiables, y se puede escuchar con uno y hablar con
+otro. Con una clave por uso, cambiar de proveedor mandaría a uno la clave del
+otro, y usar el mismo para las dos cosas pediría pegarla dos veces. Los modelos
+no se eligen: van con el firmware, que es el que sabe hablar con ellos. `voice`
+no sale en `GET /config` si el firmware se compiló sin voz.
 
 **Los proveedores se validan contra una lista, no son texto libre.** Una errata
 en `"opanai"` no debe descubrirse como un 401 raro tres capas más abajo; se
@@ -132,17 +135,17 @@ y se prueba en el host, igual que `ndef.h` y `latin1.h`.
 
 **El formato de la API y el de almacenamiento no son el mismo**, y la razón es
 concreta: **las claves de NVS no pueden pasar de 15 caracteres.**
-`voice.stt.api_key` son 17. Así que el JSON va anidado y el almacenamiento es
+`voice.openai.api_key` son 20. Así que el JSON va anidado y el almacenamiento es
 plano, con una tabla de traducción:
 
 | ruta JSON | clave NVS | | ruta JSON | clave NVS |
 |---|---|---|---|---|
-| `schema` | (no se guarda) | | `voice.stt.provider` | `stt.prov` |
-| `device.name` | `dev.name` | | `voice.stt.model` | `stt.model` |
-| `wifi.ssid` | (driver de WiFi) | | `voice.stt.api_key` | `stt.key` |
-| `wifi.psk` | (driver de WiFi) | | `voice.tts.provider` | `tts.prov` |
-| `brain.provider` | (solo hay uno) | | `voice.tts.voice` | `tts.voice` |
-| `brain.model` | `brain.model` | | `voice.tts.api_key` | `tts.key` |
+| `schema` | (no se guarda) | | `voice.stt` | `voice.stt` |
+| `device.name` | `dev.name` | | `voice.tts` | `voice.tts` |
+| `wifi.ssid` | (driver de WiFi) | | `voice.elevenlabs.api_key` | `eleven.key` |
+| `wifi.psk` | (driver de WiFi) | | `voice.elevenlabs.voice` | `eleven.voice` |
+| `brain.provider` | (solo hay uno) | | `voice.openai.api_key` | `openai.key` |
+| `brain.model` | `brain.model` | | `voice.openai.voice` | `openai.voice` |
 | `brain.api_key` | `brain.key` | | `pack.active` | `pack.active` |
 | `auth.mode` | `auth.mode` | | `auth.password` | `auth.pass` |
 
@@ -193,7 +196,7 @@ Qué necesita reinicio y qué no, para que la UI pueda decirlo con honestidad:
 
 | sección | efecto |
 |---|---|
-| `brain`, `voice` | en caliente: el cerebro lee la configuración en cada pregunta, sin depender del evento, que se puede perder con la cola llena |
+| `brain`, `voice` | en caliente: el cerebro y la voz leen la configuración en cada pregunta, sin depender del evento, que se puede perder con la cola llena |
 | `pack.active` | en caliente, con `POST /packs` o con `buddy.pack_load()`. El pack nuevo se lee entero y sus reflejos corren en otra VM antes de soltar el anterior: si algo falla, sigue el que estaba. No se cambia por `POST /config` |
 | `wifi` | reinicia. Si la red nueva no conecta en 30 s, el portal se abre |
 | `auth` | en caliente. Todos los navegadores tienen que volver a entrar, también el que hizo el cambio |

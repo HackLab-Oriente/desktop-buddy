@@ -1,7 +1,7 @@
 // The settings, as commands. Opens with "/" on every page, over what is there.
 // It goes through saveConfig() like the forms do, so the buddy checks the same.
 
-import { PROTECTION, address, config, el, loadConfig, restarting, saveConfig } from './buddy.js';
+import { PROTECTION, SPEECH, address, config, el, loadConfig, restarting, saveConfig } from './buddy.js';
 
 const COMMANDS = [
   { name: 'estado', does: 'cómo está el buddy', run: printStatus },
@@ -11,6 +11,8 @@ const COMMANDS = [
   { name: 'clave', does: 'guarda una clave de API', secret: true, run: changeKey },
   { name: 'modelo', args: '<modelo>', does: 'cambia con qué piensa',
     run: (model) => (model.trim() ? save({ brain: { model: model.trim() } }) : print(config.brain.model)) },
+  { name: 'voz', args: '<elevenlabs u openai>', does: 'cambia quién escucha y habla por él', run: changeSpeech },
+  { name: 'clavevoz', does: 'guarda la clave de ese servicio', secret: true, run: changeSpeechKey },
   { name: 'proteccion', args: '<pin, contraseña o nada>', does: 'qué pide antes de cambiar algo', run: changeProtection },
   { name: 'fabrica', args: '<ajuste>', does: 'vuelve al valor de fábrica', run: reset },
   { name: 'personalidad', does: 'abre sus packs, sus caras y sus frases', run: () => go('/personality') },
@@ -61,6 +63,7 @@ function printStatus() {
     ['red', config.wifi.ssid],
     ['protección', PROTECTION[config.auth.mode].toLowerCase()],
     ['cerebro', config.brain.api_key_set ? config.brain.model : 'sin clave: solo reacciona'],
+    ['voz', config.voice ? speechNow() : 'todavía no habla'],
   ]);
 }
 
@@ -109,6 +112,31 @@ async function changeKey(typed) {
   await save({ brain: { api_key: key.trim() } });
 }
 
+function speechNow() {
+  const { voice } = config;
+  const one = (id) => SPEECH[id] + (voice[id].api_key_set ? '' : ' (sin clave)');
+  return voice.stt === voice.tts ? one(voice.tts) : 'escucha con ' + one(voice.stt) + ' y habla con ' + one(voice.tts);
+}
+
+async function changeSpeech(typed) {
+  if (!config.voice) return print('Este buddy se hizo sin micrófono ni parlante.', 'error');
+  if (!typed.trim()) return print(speechNow());
+  const id = plain(typed);
+  if (!Object.keys(SPEECH).includes(id)) return print('Di cuál: elevenlabs u openai.', 'error');
+  await save({ voice: { stt: id, tts: id } });
+}
+
+async function changeSpeechKey(typed) {
+  if (!config.voice) return print('Este buddy se hizo sin micrófono ni parlante.', 'error');
+  if (typed.trim()) return print('Escribe solo /clavevoz. La pido aparte para que no quede a la vista.', 'error');
+  // The one that speaks. With another one listening, the settings page has both.
+  const id = config.voice.tts;
+  const key = await ask('pega la clave de ' + SPEECH[id], true);
+  if (key === null) return;
+  if (!key.trim()) return print('No cambié nada. Para borrar todo lo de la voz: /fabrica voz');
+  await save({ voice: { [id]: { api_key: key.trim() } } });
+}
+
 async function changeProtection(typed) {
   if (!typed.trim()) return print(PROTECTION[config.auth.mode]);
   const mode = { pin: 'pin', contrasena: 'password', nada: 'none' }[plain(typed)];
@@ -134,8 +162,9 @@ async function reset(what) {
     modelo: { brain: { model: '' } },
     clave: { brain: { api_key: '' } },
     proteccion: { auth: { mode: '', password: '' } },
+    voz: { voice: { stt: '', tts: '', elevenlabs: { api_key: '', voice: '' }, openai: { api_key: '', voice: '' } } },
   }[plain(what)];
-  if (!change) return print('Di cuál: nombre, modelo, clave o protección.', 'error');
+  if (!change) return print('Di cuál: nombre, modelo, clave, voz o protección.', 'error');
   await save(change);
 }
 

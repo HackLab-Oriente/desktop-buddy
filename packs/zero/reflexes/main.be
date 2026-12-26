@@ -5,7 +5,8 @@
 #      buddy.face.emotion(neutral|happy|curious|sleepy|surprised|angry|sad)
 #      buddy.led.mood(name)  → any mood this pack declares in pack.json;
 #                            omit it and the expression's own mood is used
-#      buddy.say(text)   → these exact words appear on screen
+#      buddy.say(text)   → these exact words, on screen and out loud
+#      buddy.hint(text)  → on screen only
 #      buddy.line(name)  → one of the pack's own sentences for that expression
 #                          (lines/<name>.txt). Works with no internet
 #      buddy.ask(prompt) → ask the Brain; IT decides what the buddy says
@@ -116,6 +117,29 @@ buddy.on("brain.error", def (ev)
   else
     buddy.face.emotion("sad")
     buddy.say("No pude pensar eso.")
+  end
+end)
+
+# --- Voz -------------------------------------------------------------------
+# Lo que te dicen va solo al cerebro. Aquí se decide qué pasa alrededor.
+
+buddy.on("voice.listening", def (ev)
+  petted = false                  # lo próximo que conteste es para quien habla
+end)
+
+buddy.on("voice.error", def (ev)
+  if ev['payload'] == "no_key"
+    buddy.face.emotion("sleepy")
+    buddy.say("Todavía no sé escuchar.")
+  elif ev['payload'] == "auth"
+    buddy.face.emotion("sad")
+    buddy.say("Mi clave de voz no sirve.")
+  elif ev['payload'] == "unheard"
+    buddy.face.emotion("curious")
+    buddy.say("No te oí bien.")
+  else
+    buddy.face.emotion("sad")
+    buddy.say("No pude escucharte.")
   end
 end)
 

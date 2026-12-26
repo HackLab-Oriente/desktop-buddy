@@ -117,6 +117,42 @@ config BUDDY_RC522_RST
     default 38
 endmenu
 
+config BUDDY_VOICE_ENABLED
+    bool "Enable voice (INMP441 microphone + MAX98357A amplifier)"
+    default n
+    help
+      Hold the button and talk; let go and the buddy answers out loud. Wiring
+      in hardware/buddy-s3-audio.md. The provider and its key are set in the
+      settings page. Without the amplifier it still listens.
+
+menu "Voice pins (I2S)"
+    depends on BUDDY_VOICE_ENABLED
+config BUDDY_VOICE_BCLK
+    int "BCLK (microphone SCK and amplifier BCLK)"
+    range 0 48
+    default 15
+config BUDDY_VOICE_WS
+    int "WS (microphone WS and amplifier LRC)"
+    range 0 48
+    default 16
+config BUDDY_VOICE_DIN
+    int "Microphone SD"
+    range 0 48
+    default 17
+config BUDDY_VOICE_DOUT
+    int "Amplifier DIN"
+    range 0 48
+    default 18
+config BUDDY_VOICE_AMP_SD
+    int "Amplifier SD (mute)"
+    range 0 48
+    default 2
+config BUDDY_VOICE_PTT
+    int "Push-to-talk button, active low"
+    range 0 48
+    default 5
+endmenu
+
 config BUDDY_DEBUG
     bool "Verbose debug logging (event bus trace, brain HTTP, touch values)"
     default n

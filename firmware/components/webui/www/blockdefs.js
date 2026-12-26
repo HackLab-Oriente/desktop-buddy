@@ -15,6 +15,9 @@ const EVENTS = [
   ['empiece a pensar', 'brain.thinking'],
   ['termine de pensar sin poner cara', 'brain.idle'],
   ['no pueda pensar', 'brain.error'],
+  ['empiecen a hablarme', 'voice.listening'],
+  ['terminen de hablarme', 'voice.thinking'],
+  ['no entienda lo que me dicen', 'voice.error'],
 ];
 
 // Those of packs/zero. Another pack can have more: their names fit in a text
@@ -53,7 +56,7 @@ export function defineBlocks() {
 
     action('face', 'poner cara %1', [text('X')], 'Cambia la cara y también la luz que la acompaña.'),
     action('light', 'poner luz %1', [text('X')], 'Va después de «poner cara», porque la cara trae su propia luz.'),
-    action('say', 'decir %1', [text('X')], 'Muestra estas palabras exactas.'),
+    action('say', 'decir %1', [text('X')], 'Estas palabras exactas, en la pantalla y en voz alta.'),
     action('line', 'decir una frase de cara %1', [text('X')],
       'El buddy elige una de sus frases para esa cara. Funciona sin internet.'),
     action('ask', 'pedirle al cerebro %1', [text('X')], 'La IA decide qué responder. Necesita internet y una clave.'),

@@ -3,7 +3,7 @@
 // Everything talks through the event bus; nothing here calls a driver directly.
 //
 // Consumes: brain.reply  (the {emotion, utterance} contract, fanned out)
-//           speech.say   (routed to face.say until voice subscribes too)
+//           speech.say   (routed to face.say; voice says it out loud)
 //           speech.line  (a sentence of the pack's, out through speech.say)
 //           face.emotion (which face a speech.line with no name is for)
 //           brain.thinking · brain.idle  (only on a board with NO reflexes, to
@@ -34,6 +34,7 @@
 #include "net.h"
 #include "pack.h"
 #include "senses.h"
+#include "voice.h"
 #include "webui.h"
 
 #include "cJSON.h"
@@ -91,6 +92,11 @@ constexpr bool boot_pin_is_free(int pin) {
                    CONFIG_BUDDY_RC522_SCK, CONFIG_BUDDY_RC522_MISO,
                    CONFIG_BUDDY_RC522_MOSI, CONFIG_BUDDY_RC522_CS,
                    CONFIG_BUDDY_RC522_RST,
+#endif
+#if CONFIG_BUDDY_VOICE_ENABLED
+                   CONFIG_BUDDY_VOICE_BCLK, CONFIG_BUDDY_VOICE_WS,
+                   CONFIG_BUDDY_VOICE_DIN, CONFIG_BUDDY_VOICE_DOUT,
+                   CONFIG_BUDDY_VOICE_AMP_SD, CONFIG_BUDDY_VOICE_PTT,
 #endif
                   })
     if (pin == used) return false;
@@ -175,8 +181,25 @@ void load_config() {
 #endif
       .auth_password = "",
       .pack_active = buddy::kFactoryPack,
+      .stt = "elevenlabs",
+      .tts = "elevenlabs",
+      .elevenlabs_key = "",
+      // "Jade", one of the few that ElevenLabs promises not to retire. A free
+      // account cannot use it: https://elevenlabs.io/pricing/api
+      .elevenlabs_voice = "g7LVvkPWALzPxOQbF6OE",
+      .openai_key = "",
+      .openai_voice = "marin",
   });
 }
+
+#if CONFIG_BUDDY_VOICE_ENABLED
+buddy::SpeechAccess speech_access(std::string buddy::Config::*provider) {
+  const buddy::Config config = buddy::config_get();
+  if (config.*provider == "openai")
+    return {buddy::SpeechProvider::kOpenAi, config.openai_key, config.openai_voice};
+  return {buddy::SpeechProvider::kElevenLabs, config.elevenlabs_key, config.elevenlabs_voice};
+}
+#endif
 
 std::vector<std::string> face_names() {
   std::vector<std::string> names;
@@ -324,7 +347,7 @@ extern "C" void app_main() {
                emotion->valuestring);
     if (cJSON_IsString(utterance)) {
       ESP_LOGI(TAG, "buddy says: %.120s", utterance->valuestring);
-      buddy::bus().publish("face.say", utterance->valuestring);
+      buddy::bus().publish("speech.say", utterance->valuestring);
     }
     // What ends the thinking spin is a face.emotion whose expression RESOLVES to
     // a mood: led_ring adopts it, but only calls select_mood for a mood the pack
@@ -346,9 +369,8 @@ extern "C" void app_main() {
   });
 
   // speech.say is "these exact words come out", through every channel the
-  // buddy has. Today that is the screen; when voice lands, TTS subscribes here
-  // too and no reflex changes. face.say stays what it always was — screen
-  // only, which is what buddy.hint() publishes.
+  // buddy has: the screen here, and the speaker in voice. face.say stays what
+  // it always was — screen only, which is what buddy.hint() publishes.
   buddy::bus().subscribe("speech.say", [](const buddy::Event &ev) {
     buddy::bus().publish("face.say", ev.payload);
   });
@@ -398,6 +420,21 @@ extern "C" void app_main() {
       .faces = face_names,
       .online = buddy::wifi_online,
   });
+
+#if CONFIG_BUDDY_VOICE_ENABLED
+  // After the brain, which has to be there for the first thing it hears.
+  buddy::voice_start({
+      .pins = {.bclk = CONFIG_BUDDY_VOICE_BCLK,
+               .ws = CONFIG_BUDDY_VOICE_WS,
+               .din = CONFIG_BUDDY_VOICE_DIN,
+               .dout = CONFIG_BUDDY_VOICE_DOUT,
+               .amp_sd = CONFIG_BUDDY_VOICE_AMP_SD,
+               .ptt = CONFIG_BUDDY_VOICE_PTT},
+      .hearing = [] { return speech_access(&buddy::Config::stt); },
+      .speaking = [] { return speech_access(&buddy::Config::tts); },
+      .online = buddy::wifi_online,
+  });
+#endif
 
   buddy::bus().publish("face.emotion", "neutral");
   // No led.mood here: face.emotion "neutral" makes the ring adopt the neutral

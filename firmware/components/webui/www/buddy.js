@@ -82,6 +82,10 @@ function renderFrame() {
 const WRONG = {
   'brain.api_key': 'La clave no puede tener espacios ni tildes. Cópiala completa y pégala otra vez.',
   'brain.model': 'El nombre del modelo solo lleva letras, números, puntos y guiones.',
+  'voice.elevenlabs.api_key': 'La clave de ElevenLabs no puede tener espacios ni tildes. Cópiala completa y pégala otra vez.',
+  'voice.elevenlabs.voice': 'La voz es un código de letras y números, el «voice ID» de ElevenLabs.',
+  'voice.openai.api_key': 'La clave de OpenAI no puede tener espacios ni tildes. Cópiala completa y pégala otra vez.',
+  'voice.openai.voice': 'La voz de OpenAI es una sola palabra, como marin.',
   'wifi.ssid': 'Escribe el nombre de la red, de 32 letras como máximo.',
   'wifi.psk': 'La contraseña debe tener entre 8 y 63 caracteres.',
   'auth.password': 'La contraseña debe tener entre 8 y 64 caracteres. Las tildes y la ñ cuentan doble.',
@@ -114,6 +118,9 @@ export const PROTECTION = {
   none: 'No pide nada',
 };
 
+// Who can listen and speak for the buddy, as the owner reads it.
+export const SPEECH = { elevenlabs: 'ElevenLabs', openai: 'OpenAI' };
+
 function savedText(change) {
   const { device, brain, auth } = config;
   if (change.auth) {
@@ -132,6 +139,7 @@ function savedText(change) {
       ? 'Se borró la clave guardada aquí. Queda la que se puso al compilar.'
       : 'Clave borrada. El buddy ya no responde con IA.';
   }
+  if (change.voice) return 'Guardado. El buddy lo usa desde la próxima vez que le hables.';
   return 'Guardado. El buddy lo usa desde la próxima pregunta.';
 }
 

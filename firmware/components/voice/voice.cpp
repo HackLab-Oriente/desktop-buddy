@@ -1,0 +1,432 @@
+// Push-to-talk on an INMP441 microphone and a MAX98357A amplifier. The audio
+// numbers come from spike/i2s-mic, where they were measured and chosen by ear.
+//
+// Two tasks. voice_task owns the button and the I2S port; speech_task owns the
+// connections, where everything blocks. What crosses between them: the
+// recording, which one writes while the other uploads it, and s_stream, the
+// other way round.
+#include "voice.h"
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <utility>
+
+#include "bus.h"
+#include "driver/gpio.h"
+#include "driver/i2s_std.h"
+#include "esp_heap_caps.h"
+#include "esp_log.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/idf_additions.h"
+#include "freertos/stream_buffer.h"
+#include "freertos/task.h"
+#include "speech_net.h"
+#include "speech_wire.h"
+
+namespace buddy {
+namespace {
+
+constexpr char TAG[] = "voice";
+
+constexpr size_t kChunk = 512;                 // 32 ms
+constexpr size_t kMaxFrames = kMicRate * 30;   // 960 KB of PSRAM
+constexpr size_t kMinFrames = kMicRate / 10;   // anything shorter is a tap
+
+// A button bounces, and so does a wire held against GND by hand.
+constexpr int kPressMs = 30;
+constexpr size_t kReleaseChunks = 3;
+
+// Speech arrives close to full scale, and at that level this speaker buzzes.
+constexpr float kSpeechGain = 0.5f;
+constexpr float kHighpassHz = 400.0f;   // it cannot play what is below
+
+// The driver queues six buffers of 240 frames, 90 ms at 16 kHz. Muting before
+// they are out cuts the last word.
+constexpr int kDrainMs = 100;
+
+constexpr size_t kStreamBytes = 96 * 1024;   // 2 s at the higher rate
+constexpr int kPrebufferMs = 200;
+
+VoiceConfig s_cfg;
+i2s_chan_handle_t s_rx = nullptr;
+i2s_chan_handle_t s_tx = nullptr;
+int32_t* s_chunk = nullptr;
+TaskHandle_t s_speech = nullptr;
+
+// The recording. s_turn moves on when a new one takes its place.
+int16_t* s_clip = nullptr;
+int16_t* s_start = nullptr;   // its first kMinFrames, until it is not a tap
+std::atomic<uint32_t> s_turn{0};
+std::atomic<size_t> s_frames{0};
+std::atomic<bool> s_recorded{true};
+
+// What speech_task has to do. The last sentence wins: nobody wants to hear an
+// old one after a new one.
+std::mutex s_mu;
+bool s_hear = false;
+std::string s_say;
+
+// The sentence that is sounding. speech_task leaves kSilent, and only then
+// touches the stream from the start; voice_task goes back to it, at the end or
+// because the owner cut in.
+enum class Playback { kSilent, kFilling, kFilled };
+std::atomic<Playback> s_playback{Playback::kSilent};
+std::atomic<int> s_rate{0};
+StreamBufferHandle_t s_stream = nullptr;
+
+int ms_since(int64_t start_us) {
+  return static_cast<int>((esp_timer_get_time() - start_us) / 1000);
+}
+
+// ===== audio =====
+
+void amp(bool on) {
+  gpio_set_level(static_cast<gpio_num_t>(s_cfg.pins.amp_sd), on);
+}
+
+bool ptt_held() {
+  return gpio_get_level(static_cast<gpio_num_t>(s_cfg.pins.ptt)) == 0;
+}
+
+void close(i2s_chan_handle_t& channel) {
+  if (!channel) return;
+  i2s_channel_disable(channel);
+  i2s_del_channel(channel);
+  channel = nullptr;
+}
+
+// Never ESP_ERROR_CHECK: this runs on every turn and needs up to 11.5 KB of
+// internal RAM, which something else can be holding.
+bool open(i2s_chan_handle_t& channel, int rate, bool mic) {
+  const VoicePins& pins = s_cfg.pins;
+  i2s_chan_config_t port = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
+  port.auto_clear_after_cb = true;  // silence, not a repeat, once drained
+  esp_err_t err = mic ? i2s_new_channel(&port, nullptr, &channel)
+                      : i2s_new_channel(&port, &channel, nullptr);
+  if (err == ESP_OK) {
+    i2s_std_config_t cfg = {};
+    cfg.clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(static_cast<uint32_t>(rate));
+    cfg.slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(
+        I2S_DATA_BIT_WIDTH_32BIT, mic ? I2S_SLOT_MODE_MONO : I2S_SLOT_MODE_STEREO);
+    if (mic) cfg.slot_cfg.slot_mask = I2S_STD_SLOT_LEFT;  // L/R tied to GND
+    cfg.gpio_cfg.mclk = I2S_GPIO_UNUSED;
+    cfg.gpio_cfg.bclk = static_cast<gpio_num_t>(pins.bclk);
+    cfg.gpio_cfg.ws = static_cast<gpio_num_t>(pins.ws);
+    cfg.gpio_cfg.din = mic ? static_cast<gpio_num_t>(pins.din) : I2S_GPIO_UNUSED;
+    cfg.gpio_cfg.dout = mic ? I2S_GPIO_UNUSED : static_cast<gpio_num_t>(pins.dout);
+    err = i2s_channel_init_std_mode(channel, &cfg);
+    if (err == ESP_OK) err = i2s_channel_enable(channel);
+    if (err != ESP_OK) {
+      i2s_del_channel(channel);
+      channel = nullptr;
+    }
+  }
+  if (err != ESP_OK)
+    ESP_LOGE(TAG, "cannot open the %s: %s", mic ? "microphone" : "amplifier",
+             esp_err_to_name(err));
+  return err == ESP_OK;
+}
+
+// Raises `peak` to the loudest sample.
+size_t read_mic(int16_t* out, size_t room, int& peak) {
+  size_t got = 0;
+  if (i2s_channel_read(s_rx, s_chunk, kChunk * sizeof(int32_t), &got, 200) != ESP_OK) return 0;
+  const size_t n = std::min(got / sizeof(int32_t), room);
+  for (size_t i = 0; i < n; i++) {
+    out[i] = static_cast<int16_t>(s_chunk[i] >> 16);
+    peak = std::max(peak, std::abs(static_cast<int>(out[i])));
+  }
+  return n;
+}
+
+void log_level(size_t frames, int peak) {
+  if (peak == 0)
+    ESP_LOGW(TAG, "%u ms of nothing: check the microphone's SD, and L/R to GND",
+             static_cast<unsigned>(frames * 1000 / kMicRate));
+  else
+    ESP_LOGI(TAG, "recorded %u ms, peak %.0f dBFS", static_cast<unsigned>(frames * 1000 / kMicRate),
+             20.0f * std::log10(static_cast<float>(peak) / 32768.0f));
+}
+
+// From here on what is recorded is a turn, and whatever was going on is over.
+void begin_turn() {
+  {
+    std::lock_guard<std::mutex> lock(s_mu);
+    s_turn++;   // before the recording it had is overwritten
+    s_frames = 0;
+    s_recorded = false;
+    s_hear = true;
+    s_say.clear();
+  }
+  memcpy(s_clip, s_start, kMinFrames * sizeof(int16_t));
+  s_frames = kMinFrames;
+  xTaskNotifyGive(s_speech);
+  bus().publish("voice.listening");
+}
+
+void record() {
+  int peak = 0;
+  size_t frames = 0, released = 0;
+  while (released < kReleaseChunks && frames < kMinFrames) {
+    frames += read_mic(s_start + frames, kMinFrames - frames, peak);
+    released = ptt_held() ? 0 : released + 1;
+  }
+  if (frames < kMinFrames) return;
+  begin_turn();
+  int misses = 0;   // a microphone that stopped must not hold the turn for ever
+  while (released < kReleaseChunks && frames < kMaxFrames && misses < 10) {
+    const size_t n = read_mic(s_clip + frames, kMaxFrames - frames, peak);
+    misses = n ? 0 : misses + 1;
+    s_frames = frames += n;
+    released = ptt_held() ? 0 : released + 1;
+  }
+  log_level(frames, peak);
+  // In this order: what comes after the recording ends the thinking.
+  bus().publish("voice.thinking");
+  s_recorded = true;
+  while (ptt_held()) vTaskDelay(pdMS_TO_TICKS(20));   // it hit the 30 s limit
+}
+
+class Highpass {
+ public:
+  explicit Highpass(int rate) {
+    const float rc = 1.0f / (2.0f * 3.14159265f * kHighpassHz);
+    a_ = rc / (rc + 1.0f / static_cast<float>(rate));
+  }
+  float operator()(float x) {
+    y_ = a_ * (y_ + x - x_);
+    x_ = x;
+    return y_;
+  }
+
+ private:
+  float a_, x_ = 0, y_ = 0;
+};
+
+// Until the sentence ends or the button goes down: you want to talk over it.
+void play() {
+  const int rate = s_rate;
+  close(s_rx);
+  if (open(s_tx, rate, false)) {
+    amp(true);
+    vTaskDelay(pdMS_TO_TICKS(20));
+    Highpass filter(rate);
+    int16_t in[128];
+    bool cut = false;
+    while (!(cut = ptt_held())) {
+      // Asked before reading, or the last piece could arrive in between.
+      const bool filled = s_playback == Playback::kFilled;
+      const size_t n = xStreamBufferReceive(s_stream, in, sizeof in, pdMS_TO_TICKS(20)) / sizeof(int16_t);
+      if (n == 0 && filled) break;
+      for (size_t i = 0; i < n; i++) {
+        const float v = std::clamp(filter(in[i]) * kSpeechGain, -32768.0f, 32767.0f);
+        s_chunk[i * 2] = s_chunk[i * 2 + 1] = static_cast<int32_t>(v) * 65536;
+      }
+      size_t wrote = 0;
+      if (n) i2s_channel_write(s_tx, s_chunk, n * 2 * sizeof(int32_t), &wrote, 1000);
+    }
+    if (!cut) vTaskDelay(pdMS_TO_TICKS(kDrainMs));
+    amp(false);
+    close(s_tx);
+  }
+  s_playback = Playback::kSilent;
+}
+
+bool ready_to_play() {
+  const Playback now = s_playback;
+  if (now == Playback::kSilent) return false;
+  return now == Playback::kFilled ||
+         xStreamBufferBytesAvailable(s_stream) >= static_cast<size_t>(s_rate * 2 / 1000 * kPrebufferMs);
+}
+
+void voice_task(void*) {
+  for (;;) {
+    // Open all the time and not only on a press: the INMP441 takes a quarter of
+    // a second to give sound after its clock starts.
+    if (!s_rx && !open(s_rx, kMicRate, true)) {
+      vTaskDelay(pdMS_TO_TICKS(1000));
+      continue;
+    }
+    if (ptt_held()) {
+      vTaskDelay(pdMS_TO_TICKS(kPressMs));
+      if (!ptt_held()) continue;
+      s_playback = Playback::kSilent;
+      record();
+    } else if (ready_to_play()) {
+      play();
+    } else {
+      vTaskDelay(pdMS_TO_TICKS(10));
+    }
+  }
+}
+
+// ===== speech =====
+
+void give_up(const char* reason) {
+  ESP_LOGW(TAG, "nothing to ask: %s", reason);
+  bus().publish("voice.idle");
+  bus().publish("voice.error", reason);
+}
+
+void hear_turn(uint32_t turn) {
+  const auto stale = [turn] { return s_turn != turn; };
+  const SpeechAccess access = s_cfg.hearing();
+  const char* reason = nullptr;
+  std::optional<std::string> text;
+  if (access.api_key.empty()) reason = voice_error::kNoKey;
+  else if (!s_cfg.online()) reason = voice_error::kOffline;
+  else text = hear(access, {s_clip, [](bool* done) {
+                              *done = s_recorded;   // before the count, or the end is cut
+                              return s_frames.load();
+                            }, stale}, &reason);
+  // It can fail while the owner still talks. The turn ends when they are done.
+  while (!s_recorded && !stale()) vTaskDelay(pdMS_TO_TICKS(20));
+  if (stale()) return;
+  if (text && text->empty()) reason = voice_error::kUnheard;
+  if (reason || !text) return give_up(reason ? reason : voice_error::kTimeout);
+  ESP_LOGI(TAG, "heard: %.200s", text->c_str());
+  bus().publish("brain.ask", *text);
+}
+
+bool interrupted() {
+  std::lock_guard<std::mutex> lock(s_mu);
+  return s_hear;
+}
+
+void say(const std::string& text) {
+  const SpeechAccess access = s_cfg.speaking();
+  if (access.api_key.empty() || access.voice.empty() || !s_cfg.online()) return;   // it is on the screen
+  while (s_playback != Playback::kSilent) {   // the one before
+    if (interrupted()) return;
+    vTaskDelay(pdMS_TO_TICKS(20));
+  }
+  xStreamBufferReset(s_stream);
+  s_rate = speech_rate(access.provider);
+  s_playback = Playback::kFilling;
+
+  const int64_t start_us = esp_timer_get_time();
+  bool first = true;
+  uint8_t odd = 0;
+  bool has_odd = false;   // a piece can end in the middle of a sample
+  const auto give = [](const uint8_t* data, size_t len) {
+    while (len > 0) {
+      if (s_playback != Playback::kFilling) return false;
+      const size_t n = xStreamBufferSend(s_stream, data, len, pdMS_TO_TICKS(50));
+      data += n;
+      len -= n;
+    }
+    return true;
+  };
+  const char* reason = speak(access, text, [&](const uint8_t* data, size_t len) {
+    if (len == 0) return true;
+    if (first) ESP_LOGI(TAG, "first sound after %d ms", ms_since(start_us));
+    first = false;
+    if (has_odd) {
+      const uint8_t sample[2] = {odd, data[0]};
+      if (!give(sample, 2)) return false;
+      data++;
+      len--;
+    }
+    has_odd = len % 2;
+    if (has_odd) odd = data[len - 1];
+    return give(data, len - has_odd);
+  });
+  // Only if nobody cut in.
+  Playback filling = Playback::kFilling;
+  s_playback.compare_exchange_strong(filling, Playback::kFilled);
+  if (reason) ESP_LOGE(TAG, "not said: %s", reason);
+}
+
+void speech_task(void*) {
+  for (;;) {
+    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    for (;;) {
+      bool hear = false;
+      uint32_t turn = 0;
+      std::string text;
+      {
+        std::lock_guard<std::mutex> lock(s_mu);
+        hear = std::exchange(s_hear, false);
+        turn = s_turn;
+        if (!hear) text = std::exchange(s_say, {});
+      }
+      if (hear) hear_turn(turn);
+      else if (!text.empty()) say(text);
+      else break;
+    }
+  }
+}
+
+bool setup() {
+  gpio_config_t out = {};
+  out.pin_bit_mask = 1ULL << s_cfg.pins.amp_sd;
+  out.mode = GPIO_MODE_OUTPUT;
+  gpio_config_t in = {};
+  in.pin_bit_mask = 1ULL << s_cfg.pins.ptt;
+  in.mode = GPIO_MODE_INPUT;
+  in.pull_up_en = GPIO_PULLUP_ENABLE;
+  if (gpio_config(&out) != ESP_OK || gpio_config(&in) != ESP_OK) {
+    ESP_LOGE(TAG, "bad amplifier or button pin");
+    return false;
+  }
+  amp(false);
+
+  const auto psram = [](size_t bytes) { return heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM); };
+  s_clip = static_cast<int16_t*>(psram(kMaxFrames * sizeof(int16_t)));
+  s_start = static_cast<int16_t*>(psram(kMinFrames * sizeof(int16_t)));
+  s_chunk = static_cast<int32_t*>(psram(kChunk * sizeof(int32_t)));
+  s_stream = xStreamBufferCreateWithCaps(kStreamBytes, 1, MALLOC_CAP_SPIRAM);
+  if (!s_clip || !s_start || !s_chunk || !s_stream) {
+    ESP_LOGE(TAG, "no PSRAM for the recording");
+    return false;
+  }
+  return open(s_rx, kMicRate, true);
+}
+
+void undo() {
+  close(s_rx);
+  heap_caps_free(s_clip);
+  heap_caps_free(s_start);
+  heap_caps_free(s_chunk);
+  if (s_stream) vStreamBufferDeleteWithCaps(s_stream);
+  if (s_speech) vTaskDeleteWithCaps(s_speech);
+  s_clip = s_start = nullptr;
+  s_chunk = nullptr;
+  s_stream = nullptr;
+  s_speech = nullptr;
+}
+
+}  // namespace
+
+bool voice_start(const VoiceConfig& cfg) {
+  s_cfg = cfg;
+  // Both stacks are in PSRAM because internal RAM is what this board runs out
+  // of, so nothing on these tasks may write to flash.
+  if (!setup() ||
+      xTaskCreatePinnedToCoreWithCaps(speech_task, "speech", 10240, nullptr, 4, &s_speech, 0,
+                                      MALLOC_CAP_SPIRAM) != pdPASS ||
+      xTaskCreatePinnedToCoreWithCaps(voice_task, "voice", 6144, nullptr, 5, nullptr, 1,
+                                      MALLOC_CAP_SPIRAM) != pdPASS) {
+    undo();
+    ESP_LOGE(TAG, "no audio");
+    return false;
+  }
+  bus().subscribe("speech.say", [](const Event& ev) {
+    if (!s_recorded) return;   // it is on the screen; the owner is talking
+    {
+      std::lock_guard<std::mutex> lock(s_mu);
+      s_say = ev.payload;
+    }
+    xTaskNotifyGive(s_speech);
+  });
+  return true;
+}
+
+}  // namespace buddy
