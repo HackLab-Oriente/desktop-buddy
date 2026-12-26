@@ -182,6 +182,29 @@ void a_first_portal_that_fails_is_tried_again() {
   assert(!w.portal && w.closed == 1);
 }
 
+// #63: a wrong password was a loop of attempts for the life of the buddy. The
+// first fix backed off at once, so a hotspot that came back 20 s after the
+// restart was missed and the portal opened again, and a network that needs seven
+// attempts took even longer: they stay back to back for two minutes.
+void failed_attempts_slow_down() {
+  constexpr int64_t kFails = 3000;   // how long one takes
+  buddy::JoinBackoff backoff;
+  int64_t last = 0;
+  int later = 0;
+  for (int64_t now = 0; now < 60 * kMin; now += 200) {
+    if ((now > 0 && now < last + kFails) || !backoff.ready(now)) continue;
+    backoff.tried(now);
+    if (now < buddy::JoinBackoff::kEagerMs) assert(now - last <= kFails);
+    else later++;
+    last = now;
+  }
+  assert(last > 59 * kMin);   // slower, but never given up
+  assert(later <= 60 * 60 / 15 + 2);
+  // A network lost after being online is looked for at once.
+  backoff.reset();
+  assert(backoff.ready(0));
+}
+
 }  // namespace
 
 int main() {
@@ -198,5 +221,6 @@ int main() {
   a_refused_close_is_asked_again();
   a_portal_that_cannot_open_goes_back_to_the_station();
   a_first_portal_that_fails_is_tried_again();
+  failed_attempts_slow_down();
   std::cout << "All net_policy tests passed!" << std::endl;
 }

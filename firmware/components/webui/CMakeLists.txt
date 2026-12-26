@@ -2,7 +2,7 @@ idf_component_register(
   SRCS "webui.cpp"
   INCLUDE_DIRS "include"
   EMBED_FILES www/setup.html
-  REQUIRES berry_host bus config bootloader_support esp_http_server esp_wifi esp_timer nvs_flash lwip mdns
+  PRIV_REQUIRES net berry_host config esp_http_server lwip
 )
 
 # The pages, compressed: see send_gzip(). Not setup.html, which some phones open

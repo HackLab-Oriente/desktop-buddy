@@ -1,4 +1,4 @@
-#include "../components/webui/include/dns_parser.h"
+#include "../components/net/dns_parser.h"
 #include <algorithm>
 #include <cassert>
 #include <iostream>

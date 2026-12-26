@@ -253,7 +253,9 @@
               <tr><td class="name">expressions/led_ring</td><td>Expression</td><td class="m">—</td><td class="m">face.emotion · led.mood</td></tr>
               <tr><td class="name">brain/brain_cloud</td><td>Brain</td><td class="m">brain.thinking · brain.reasoned · brain.reply · brain.error · brain.idle</td><td class="m">brain.ask</td></tr>
               <tr><td class="name">berry_host</td><td>Reflexes</td><td class="m">system.reload · (lo que emitan los scripts)</td><td class="m">*</td></tr>
-              <tr><td class="name">webui</td><td>núcleo</td><td class="m">time.synced · config.* · boot.status</td><td class="m">touch.hold</td></tr>
+              <tr><td class="name">config</td><td>núcleo</td><td class="m">config.changed</td><td class="m">—</td></tr>
+              <tr><td class="name">net</td><td>núcleo</td><td class="m">time.synced · config.setup · config.closed · boot.status</td><td class="m">touch.hold</td></tr>
+              <tr><td class="name">webui</td><td>núcleo</td><td class="m">—</td><td class="m">—</td></tr>
               <tr><td class="name">main</td><td>cableado</td><td class="m">face.emotion · face.say · speech.say · brain.idle · brain.error · boot.*</td><td class="m">brain.reply · face.emotion · speech.say · speech.line · *(traza)</td></tr>
             </tbody>
           </table>
@@ -261,8 +263,8 @@
         <p style="margin-top:.9rem">Fíjate en lo que <code>main</code> es: no un objeto-dios, solo
           cableado más el único reflejo propiedad del framework, el que convierte una respuesta del
           Brain en expresiones. Todo lo demás es un componente que se podría borrar sin romper a sus
-          vecinos, con una excepción: <code>webui</code> llama a <code>berry_host</code> para cambiar
-          los reflejos, porque es una orden que necesita respuesta. Los ajustes también se piden por
+          vecinos, con dos excepciones: <code>webui</code> llama a <code>berry_host</code> para cambiar los
+          reflejos y a <code>net</code> para la red, porque son órdenes que necesitan respuesta. Los ajustes también se piden por
           llamada, a <code>config</code>, porque los eventos nunca llevan sus valores. El contrato completo — con dueños por prefijo — está en
           <code>docs/event-registry.md</code>.</p>
       </div>

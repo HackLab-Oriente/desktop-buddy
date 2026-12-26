@@ -199,13 +199,13 @@ Con eso, cada transporte es fino:
 
 | puerta | cuándo | tamaño |
 |---|---|---|
-| **Portal SoftAP** | no hay red guardada, alguien mantiene BOOT 3 s, o la red nueva nunca conectó | `webui` (recibe un formulario; valida con `network_error()` y escribe la red igual que `POST /config`) |
+| **Portal SoftAP** | no hay red guardada, alguien mantiene BOOT 3 s, o la red nueva nunca conectó | `webui` (recibe un formulario; valida con `network_error()` y guarda la red con `wifi_save()`, igual que `POST /config`) |
 | **Página `/settings`** | ya está en la red | el `webui` que ya existe |
 | **Terminal** (`/` en cualquier página) | igual, para quien prefiere escribir | `terminal.js`: usa `POST /config`, como los formularios |
 
 Que el núcleo esté separado no se justifica por tener muchas puertas: se
 justifica porque la validación, la escritura y el evento ocurren en un solo
-sitio. La red es la excepción: la escribe `webui`, porque la guarda el driver y
+sitio. La red es la excepción: la escribe `net`, porque la guarda el driver y
 termina en un reinicio. Una consola serie de depuración, o lo que venga después, son veinte
 líneas en vez de una segunda implementación con sus propios fallos.
 
