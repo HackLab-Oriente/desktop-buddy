@@ -13,14 +13,15 @@
 
 namespace buddy {
 
-// How long the station waits between attempts to join. For the first half
-// minute, nothing: a network that is slow to appear has to be caught before the
-// portal opens (kUnprovenMs). After that a wrong password or a router that is
+// How long the station waits between attempts to join. For the first two
+// minutes, nothing: a network that is slow to appear has to be caught before the
+// portal opens (kUnprovenMs), and a real one was measured taking 5 to 9 attempts,
+// up to 45 s and more. After that a wrong password or a router that is
 // down gets four attempts a minute, and not the radio busy for as long as the
 // buddy is plugged in.
 class JoinBackoff {
  public:
-  static constexpr int64_t kEagerMs = 30 * 1000;
+  static constexpr int64_t kEagerMs = 2 * 60 * 1000;
   static constexpr int64_t kMinMs = 4 * 1000;   // an attempt takes about 3 s to fail
   static constexpr int64_t kMaxMs = 15 * 1000;
 
