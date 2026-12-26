@@ -549,10 +549,11 @@ async function addFiles(files) {
 const nameOf = (id) => (packs.find((p) => p.id === id) || { name: id }).name;
 
 async function listPacks() {
+  let failed = '';
   try {
     const res = await request('/packs', { cache: 'no-store' });
     if (!res.ok) throw new Error('HTTP ' + res.status);
-    ({ packs } = JSON.parse(res.text));
+    ({ packs, failed } = JSON.parse(res.text));
   } catch (err) {
     console.error(err);
     return show('No se pudo leer la lista de packs. Revisa que el buddy esté encendido y en tu misma red.', 'error');
@@ -562,7 +563,7 @@ async function listPacks() {
   $('packs-list').replaceChildren(...packs.map((pack) => {
     const active = pack.id === saved.id;
     const row = el('li', { className: active ? 'active' : '' }, el('span', { className: 'name' }, pack.name + ' ',
-      el('small', {}, [pack.id, active && 'en uso', pack.id === 'zero' && 'el original'].filter(Boolean).join(', '))));
+      el('small', {}, [pack.id, active && 'en uso', pack.id === 'zero' && 'el original', pack.id === failed && 'reinició el buddy, que volvió al anterior'].filter(Boolean).join(', '))));
     if (!active) row.append(action('Usar', pack, () => usePack(pack.id)));
     row.append(action('Descargar', pack, () => download(pack.id)));
     if (pack.id !== 'zero') row.append(action('Renombrar', pack, () => renamePack(pack)));

@@ -56,7 +56,7 @@ porque son del pack, no de este buddy: ver el límite, abajo.
 |---|---|
 | `GET /pack` | el pack activo: `id`, `manifest` (`pack.json`) y `expressions` (el mapa de expresiones), los dos como texto, y `lines`, con las frases de cada expresión. `?id=zero` da el que vino con el firmware |
 | `POST /pack` | un cambio: `{"system_prompt": "…"}`, o `{"expression": "happy", "lines": "Una.\nDos.", "use_markov": true}`, donde `lines` y `use_markov` pueden ir por separado. Las frases reemplazan a las que había. `face` y `lights` cambian la cara entera y le dan luces propias, con [los campos del pack](pack-format.md#los-campos-de-una-cara). Un nombre que no existe crea la cara. `{"expression": "x", "remove": true}` la borra |
-| `GET /packs` | los packs guardados: `{"active": "zero", "packs": [{"id": "zero", "name": "Desktop Buddy"}]}` |
+| `GET /packs` | los packs guardados: `{"active": "zero", "failed": "", "packs": [{"id": "zero", "name": "Desktop Buddy"}]}`. `failed` es el que reinició la placa al elegirlo, si el buddy volvió por eso al anterior |
 | `POST /packs` | una orden: `{"use": id}` lo activa, `{"copy": id, "name": "Mi gato"}` crea otro igual sin activarlo, `{"rename": id, "name": "…"}` cambia solo el nombre visible y `{"remove": id}` lo borra |
 | `GET /packs/file?id=…` | el pack entero en un solo cuerpo: por cada archivo, su ruta, un salto de línea, su tamaño, otro salto y sus bytes. Es el formato de [pack_image.py](../firmware/components/pack/pack_image.py). El `.zip` lo hace y lo abre la página |
 | `POST /packs/file` | sube un pack en ese formato, hasta 256 KB y 80 archivos. Queda en la lista **sin activar**: sus reflejos son código y no corren hasta que alguien lo elige, o hasta que lo pide un reflejo del pack activo con `buddy.pack_load()` |

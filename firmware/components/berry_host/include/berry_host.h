@@ -29,6 +29,16 @@
 
 namespace buddy {
 
+// How the last boot ended, as far as the reflexes can tell. The same answer every
+// time it is asked. With kReflexesFailed, berry_host_start() leaves main.be out;
+// kNewPackFailed is for whoever calls it, who has to give it another main.be.
+enum class LastBoot : uint8_t {
+  kFine,
+  kReflexesFailed,   // main.be crashed or hung the board
+  kNewPackFailed,    // the same, right after reflexes_switch()
+};
+LastBoot reflexes_last_boot();
+
 // Returns false when Berry isn't compiled in (submodule missing) — main.cpp
 // falls back to C reflexes so PoCs still run.
 //

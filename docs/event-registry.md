@@ -48,14 +48,34 @@ publican y escuchan cada evento: [event-registry.html](event-registry.html).
 2. **Para entradas, nombra hechos, no órdenes.** `touch.pet` es algo que
    pasó. Las salidas pueden ser imperativas (`face.emotion`, `led.mood`)
    porque son peticiones a un subsistema.
-3. **El payload es un string.** Texto plano donde se pueda; JSON solo donde
-   la estructura sea inevitable (hoy: `brain.reply`). Si necesitas un segundo
-   campo, eso es señal de consultar antes con el dueño del contrato.
+3. **El payload es un string, sin esquema.** Texto plano donde se pueda; JSON
+   solo donde la estructura sea inevitable (hoy: `brain.reply`). Qué lleva cada
+   uno lo dice su fila. Ver [Por qué no hay esquema](#por-qué-el-payload-no-tiene-esquema).
 4. **Nunca bloquees en un handler.** El pump es monohilo; un handler lento
    atasca a todos los demás suscriptores.
 5. **Aditivo por defecto.** Añadir un evento es barato; renombrarlo rompe
    todos los packs que existan. Elige el nombre como si no pudieras
    cambiarlo.
+
+### Por qué el payload no tiene esquema
+
+Decidido el 2026-12-26 ([#6](https://github.com/HackLab-Oriente/desktop-buddy/issues/6)),
+con tres payloads que llevan más de un dato: `brain.reply` (JSON),
+`config.changed` (`"device,brain"`) y `face.look` (`"40,-80"`). El bus se queda
+con un string, porque cada evento lo publica un solo sitio del firmware y un
+esquema no evitaría ningún error que hayamos tenido. Las reglas:
+
+- **Un dato, texto plano.** Varios datos cortos, separados por coma y siempre en
+  el mismo orden. JSON solo si ya viene así de fuera, como la respuesta del modelo.
+- **Quien publica, valida.** Quien escucha comprueba igual lo que use: un reflejo
+  puede publicar casi cualquier evento.
+- **Todo lo que pasa por el bus lo lee cualquier pack.** No hay eventos marcados
+  como privados: lo que un pack no debe ver no se publica. Se publica que cambió
+  (`config.changed` lleva nombres de sección) y quien puede saber el valor lo pide
+  con una llamada, como `config_get()` o `access_pin()`.
+
+Se vuelve a mirar si algo de fuera del firmware consume eventos, como una página
+web que los reciba en vivo, o si un evento necesita datos dentro de otros datos.
 
 ## Eventos actuales
 
@@ -119,7 +139,7 @@ no-ops por no declarar `calm` o `thinking`.
 |---|---|---|---|
 | `face.emotion` | nombre de expresión, **el que declare el pack** | round_face, led_ring, main | el anillo copia el color de la cara **y adopta el mood que esa expresión declare**, salvo que llegue un `led.mood` explícito después |
 | `face.say` | texto | round_face | palabras **en pantalla**. Es lo que publica `buddy.hint()` |
-| `face.look` | objetivo de mirada | round_face | **suscrito, nunca publicado** — ver agujeros |
+| `face.look` | `"x,y"`, de −100 a 100: `x` hacia la derecha, `y` hacia abajo | round_face | los ojos van ahí durante 1,5 s y vuelven a lo suyo. Lo publican los reflejos, con `buddy.face.look(x, y)` |
 | `led.mood` | nombre de mood, **abierto: lo define el pack** | led_ring | estilo de animación, no color. Ya **no** es una lista cerrada: un pack declara los suyos sobre primitivas cerradas del firmware (`breathe`, `spin`, `flow`, `pulse`, `solid`, `off`). Un nombre desconocido deja el mood actual y avisa |
 
 ### Habla
@@ -146,7 +166,7 @@ reflejo diría las cosas dos veces.
 | `config.setup` | SSID del AP (`"buddy-a3f2"`) | net | se abrió el portal, al arrancar o después; la cara enseña el QR. Cuándo se abre: [config-api.md](config-api.md). **Nunca lleva la clave del AP**: los packs están suscritos al bus, así que la cara la lee con `esp_wifi_get_config` |
 | `config.closed` | — | net | el portal se cerró, con `touch.hold` o por tiempo, y el AP ya está apagado; la cara quita el QR. Al guardar una red desde el portal no suele salir, porque el buddy se reinicia; sí sale si alguien lo cierra antes |
 | `pack.changed` | id del pack nuevo | pack | el pack terminó de cargarse: cara, luces, frases, carácter y reflejos. Antes sale `face.emotion` con `neutral`. **Es un hecho, no una orden**: el cambio se pide con `buddy.pack_load()`, un método, para que ningún reflejo pueda escuchar la orden y republicarla en bucle. No sale al editar el pack activo |
-| `pack.failed` | id que se pidió | main | un `buddy.pack_load()` no se pudo cumplir: el pack no existe, está mal escrito, sus reflejos no cargan o falló la memoria. Sigue el que estaba, y el log dice por qué. **No sale** si se pide en los 3 s que siguen a otro cambio, a propósito: un reflejo que lo escuchara y volviera a pedir no pararía nunca. Tampoco si el pack ya está en uso |
+| `pack.failed` | id que se pidió | main | un `buddy.pack_load()` no se pudo cumplir, o el pack recién elegido reinició la placa y volvió el anterior (sale después de `boot.ready`). En el primer caso: el pack no existe, está mal escrito, sus reflejos no cargan o falló la memoria. Sigue el que estaba, y el log dice por qué. **No sale** si se pide en los 3 s que siguen a otro cambio, a propósito: un reflejo que lo escuchara y volviera a pedir no pararía nunca. Tampoco si el pack ya está en uso |
 
 ## Eventos propuestos
 
@@ -208,26 +228,17 @@ Inconsistencias reales, listadas para que nadie las redescubra.
 suelto: viven arriba, en [Eventos propuestos](#eventos-propuestos), con dueño
 y estado.*
 
-1. **Nadie escucha `pack.failed`.** Una tarjeta que pide un pack que no está
-   no hace nada visible: `packs/zero` podría decirlo con una frase, como hace
-   con `brain.error`. Qué diría lo decide el grupo.
-1. **`face.look` está muerto.** `round_face.cpp` se suscribe; nadie lo
-   publica. Resto del experimento del logo flotante. O se conecta a la
-   mirada o se borra el suscriptor.
-2. **El payload no tiene esquema.** `brain.reply` ya lleva JSON dentro del
-   string. Tolerable hoy; dolerá cuando la web consuma eventos. Si aparece
-   un segundo payload estructurado, revisar antes de que haya un tercero.
-3. ~~**El vocabulario de emociones está duplicado.**~~ **Cerrado** (#19,
+1. ~~**El vocabulario de emociones está duplicado.**~~ **Cerrado** (#19,
    sesión 1). Ya no hay dos listas cerradas: el pack declara sus expresiones y
    sus moods, y el firmware solo aporta las primitivas de animación. Un
    `led.mood` desconocido deja el mood actual en vez de fallar.
-4. ~~**`brain.error` no tiene suscriptor.**~~ **Cerrado.** Lo escuchan los
+2. ~~**`brain.error` no tiene suscriptor.**~~ **Cerrado.** Lo escuchan los
    reflejos del pack semilla, así que la garantía sobrevive. Y ahora se publica
    en todas las rutas, incluidas las dos que antes retornaban en silencio.
 
-5. **`time.synced` no tiene suscriptor.** Inofensivo hoy, pero significa que
+3. **`time.synced` no tiene suscriptor.** Inofensivo hoy, pero significa que
    nada espera al reloj; cualquier cosa basada en la hora lo necesitará.
-6. **`config.changed` tampoco.** El cerebro pide la configuración en cada
+4. **`config.changed` tampoco.** El cerebro pide la configuración en cada
    pregunta, a propósito: un evento se puede perder con la cola llena.
 
 ## Añadir un evento — checklist

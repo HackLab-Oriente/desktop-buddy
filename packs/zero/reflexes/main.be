@@ -3,6 +3,8 @@
 #
 # API: buddy.on(pattern, fn)
 #      buddy.face.emotion(neutral|happy|curious|sleepy|surprised|angry|sad)
+#      buddy.face.look(x, y) → the eyes go there for 1.5 s; each is -100..100,
+#                            x to the right and y down
 #      buddy.led.mood(name)  → any mood this pack declares in pack.json;
 #                            omit it and the expression's own mood is used
 #      buddy.say(text)   → these exact words appear on screen
@@ -90,6 +92,7 @@ buddy.on("brain.thinking", def (ev)
   # El cerebro empezó a pensar. El firmware ya no fija el mood: lo decide este
   # archivo, así el pack elige con qué se ve "pensando".
   buddy.led.mood("thinking")
+  buddy.face.look(40, -80)        # mira arriba, como quien busca la palabra
 end)
 
 buddy.on("brain.idle", def (ev)
@@ -117,6 +120,12 @@ buddy.on("brain.error", def (ev)
     buddy.face.emotion("sad")
     buddy.say("No pude pensar eso.")
   end
+end)
+
+buddy.on("pack.failed", def (ev)
+  # Pidieron otro pack y no se pudo, o el nuevo reinició la placa y volvió este.
+  buddy.face.emotion("sad")
+  buddy.say("No pude con ese pack.")
 end)
 
 buddy.on("nfc.gone", def (ev)

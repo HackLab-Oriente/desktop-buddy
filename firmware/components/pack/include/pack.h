@@ -22,8 +22,13 @@ constexpr char kOwnPackName[] = "Mi buddy";
 
 // Once, on the main task, with /flash mounted and before face_start().
 // `active` is the id saved the last time; `save_active` keeps a new one, and
-// says whether it could.
-void pack_start(const std::string& active, bool (*save_active)(const std::string& id));
+// says whether it could. `go_back`: that pack had just been chosen and took the
+// board down, so the one before it is used instead.
+void pack_start(const std::string& active, bool (*save_active)(const std::string& id),
+                bool go_back = false);
+
+// The pack that pack_start() went back from, or empty. From any task.
+std::string pack_failed();
 
 // Where the active pack is, with no slash at the end. From any task.
 std::string pack_root();
@@ -32,6 +37,10 @@ std::string pack_active();
 // Who the pack says the buddy is, for the brain. Empty if it does not say.
 // From any task.
 std::string pack_system_prompt();
+
+// The face the pack wants for it, one that exists. From any task.
+enum class Moment { kThinking, kListening };
+std::string pack_moment(Moment moment);
 
 // Makes the active pack one that can be written to, copying zero if that is the
 // one. On the bus task only.
@@ -69,7 +78,7 @@ PackChange pack_install(const char* image, size_t size);
 size_t pack_upload_limit();
 // The same image of one that is here. Empty if there is no such pack or it is too big.
 std::string pack_file(const std::string& id);
-// {"active": id, "packs": [{"id", "name"}]}
+// {"active": id, "failed": the one of pack_failed(), "packs": [{"id", "name"}]}
 std::string pack_list();
 
 // {"expression", "text"}: that face with that sentence on the screen, and nothing

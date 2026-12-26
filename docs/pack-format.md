@@ -169,6 +169,27 @@ todo, color `#00beff`, un parpadeo cada 3800 ms, y sin boca, mejillas ni pupila.
 La pupila sigue la mirada. `cross` y `arc` son trazos: no llevan párpados ni
 pupila.
 
+### Los momentos: qué cara pone mientras escucha y piensa
+
+Entre que sueltas el dedo y el buddy contesta pasan de 1,5 a 3 segundos. Sin una
+cara que lo cuente, parece colgado. `moments`, en `pack.json`, dice cuál de las
+expresiones del pack usar ([#74](https://github.com/HackLab-Oriente/desktop-buddy/issues/74)):
+
+```json
+"moments": { "listening": "surprised", "thinking": "curious" }
+```
+
+- `listening`: mientras graba (`voice.listening`). `thinking`: desde que sueltas
+  hasta que responde (`voice.thinking`).
+- Es opcional. Si falta uno, o nombra una expresión que no existe, se usa
+  `neutral`, y lo segundo sale en el log.
+- La cara de la respuesta la reemplaza. Si no llega ninguna, el buddy vuelve a la
+  que tenía antes.
+- **Un reflejo manda más**: el que escuche el mismo evento y cambie la cara, gana.
+
+Vale solo para lo que se le dice al buddy de viva voz. Cuando la pregunta sale de
+un reflejo, la cara la pone el reflejo, como hasta ahora.
+
 ### El registro: por qué se pospone
 
 El registro —una *manera de hablar*: seco, cálido, urgente— tenía un solo
@@ -761,6 +782,7 @@ buddy.asset.json(rel)             # small JSON → Berry map (≤4 KB), nil if m
 buddy.asset.exists(rel)           # cheap existence probe
 
 buddy.face.emotion(name)          # ✅ la expresión que declare el pack
+buddy.face.look(x, y)             # ✅ los ojos miran ahí 1,5 s; de -100 a 100, x a la derecha, y abajo
 buddy.face.play(anim)             # by name from faces/
 buddy.screen.show(rel)            # image from pack, C++ decodes/blits
 buddy.sound.play(rel, done_cb)    # streamed by C++; callback on sound.done
@@ -811,6 +833,14 @@ Tres reglas que hacen que esto no muerda:
    desde fuera se ve como un cuelgue. Un cambio por dispatch, y ninguno en los
    3 s que siguen al anterior. Tampoco vale mientras `main.be` se carga: solo
    dentro de un handler.
+
+**Si el pack nuevo reinicia la placa** en los 10 s que siguen al cambio, el
+siguiente arranque vuelve al que había antes, con sus reflejos, y sale
+`pack.failed`. Vale también para los que se eligen desde la web. Hasta que se
+reinicie otra vez, `buddy.pack_load()` no vuelve a cargar ese pack; el dueño sí
+puede insistir desde «Personalidad», donde sale marcado. Si lo que reinicia la
+placa son unos reflejos que se acaban de subir, el pack se queda y arranca sin
+ellos, para poder corregirlos.
 
 Por qué hace falta diferir, y no es estilo: `dispatch()` ejecuta el handler
 **dentro** de la VM, así que recargar el pack desde el reflejo sería liberar el
@@ -953,8 +983,6 @@ m5stack-avatar) vs sprite-sheet, o ambos.
 - Semántica del cambio de pack: hoy se pierden las variables de los reflejos y
 la cara vuelve a `neutral`; los ajustes del buddy se quedan. Falta decidir qué
 pasa con lo que aún no existe, como el volumen o el idioma.
-- Si un pack recién elegido tumba la placa, el siguiente arranque lo deja puesto
-pero sin sus reflejos, y se cambia desde la web. ¿Debería volver al anterior?
 - Formato de las animaciones de entrada/salida: GIF es la recomendación, sin
 medir. Pendiente del spike de decodificación en el S3.
 - Multi-pack: una personalidad activa + "packs de contenido" pasivos, ¿o
