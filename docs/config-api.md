@@ -362,6 +362,11 @@ ser lo que pasa por inercia y pasa a ser algo que alguien eligió.
   complica el flasheo lo bastante como para estorbar en un taller. Se acepta,
   **y consta como decisión y no como olvido**.
 
+- **Se aceptan redes WPA**, no solo WPA2, porque hay sitios donde no se puede
+  cambiar el router. En ellas el cifrado es débil, y un router que ofrezca las
+  dos probablemente se puede forzar a WPA desde cerca. El web UI va sin TLS: en
+  una red así no conviene escribir claves. WEP se sigue rechazando.
+
 ### Lo que reduce el problema
 
 Si el AP de aprovisionamiento va con WPA2 y la contraseña se enseña como QR en

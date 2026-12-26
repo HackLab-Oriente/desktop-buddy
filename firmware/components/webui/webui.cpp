@@ -858,13 +858,21 @@ bool wifi_start(const char* ssid, const char* pass) {
     // Logged, not checked: a password the driver rejects would otherwise be a
     // boot loop. kKickSta keeps trying to start the station.
     esp_err_t err = esp_wifi_set_mode(WIFI_MODE_STA);
-    if (err == ESP_OK && !from_nvs) {
+    if (!from_nvs) {
       memcpy(cfg.sta.ssid, ssid, strnlen(ssid, sizeof(cfg.sta.ssid)));
       strlcpy(reinterpret_cast<char*>(cfg.sta.password), pass ? pass : "",
               sizeof(cfg.sta.password));
+    }
+    // Left unset, a WPA password means WPA2 or better, and a place that only has
+    // WPA looks like no network at all. Here and not where it is saved, so
+    // networks saved before this work too. Shorter is not a WPA password.
+    if (strnlen(reinterpret_cast<char*>(cfg.sta.password), sizeof(cfg.sta.password)) >= 8)
+      cfg.sta.threshold.authmode = WIFI_AUTH_WPA_PSK;
+    if (err == ESP_OK) {
       // RAM, or the factory default is saved as if it were the owner's choice
-      // and correcting it in menuconfig does nothing until a factory reset.
-      esp_wifi_set_storage(WIFI_STORAGE_RAM);
+      // and correcting it in menuconfig does nothing until a factory reset. The
+      // owner's network stays in flash: the driver caches its key there.
+      if (!from_nvs) esp_wifi_set_storage(WIFI_STORAGE_RAM);
       err = esp_wifi_set_config(WIFI_IF_STA, &cfg);
     }
     if (err == ESP_OK) err = esp_wifi_start();
