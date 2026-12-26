@@ -58,7 +58,8 @@ void config_start(const Config& factory);
 Config config_get();
 
 // Saves everything but the network, and announces the sections whose values are
-// now different. Returns false if NVS failed; what was saved before that stays.
+// now different. A change of `auth` sends every browser out, access_revoke().
+// Returns false if NVS failed; what was saved before that stays.
 bool config_apply(const ConfigChange& change);
 
 }  // namespace buddy

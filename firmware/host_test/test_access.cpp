@@ -5,7 +5,6 @@
 #include <string>
 
 #include "access.h"
-#include "bus.h"
 #include "nvs.h"
 
 std::map<std::string, std::string> g_nvs;
@@ -27,11 +26,19 @@ void test_pin() {
   AccessGate g;
   check(g.login_pin(1, "000000", "t") == Answer::kNoPin && g.login_pin(1, "", "t") == Answer::kNoPin,
         "no PIN asked for: nothing is the right one");
-  check(g.show_pin(1, 7000042) && g.pin(1) == "000042", "six digits, with its zeros");
-  check(g.show_pin(1000, 999999) && g.pin(1000) == "000042", "asking twice does not change what is being typed");
-  check(g.pin(1000 + AccessGate::kPinMs - 1) == "000042" && g.pin(1000 + AccessGate::kPinMs).empty(),
-        "good for two minutes since the last time");
-  check(g.login_pin(1000 + AccessGate::kPinMs, "000042", "t") == Answer::kNoPin, "and not later");
+  check(g.show_pin(1, 7000042) == PinAnswer::kShown && g.pin(1) == "000042", "six digits, with its zeros");
+  check(g.show_pin(1000, 999999) == PinAnswer::kShown && g.pin(1000) == "000042",
+        "asking twice does not change what is being typed");
+  const int64_t gone = 1 + AccessGate::kPinMs;
+  check(g.pin(gone - 1) == "000042" && g.pin(gone).empty(), "nor does it buy time: two minutes since the first");
+  check(g.login_pin(gone, "000042", "t") == Answer::kNoPin, "and it is no good later");
+  // POST /pin every two minutes once left the buddy without a face for good.
+  check(g.show_pin(gone, 5) == PinAnswer::kResting && g.show_pin(gone + AccessGate::kRestMs - 1, 5) == PinAnswer::kResting &&
+            g.pin(gone + 1).empty(),
+        "then the face comes back for a while");
+  check(g.show_pin(gone + AccessGate::kRestMs, 5) == PinAnswer::kShown, "whoever keeps asking");
+
+  g = AccessGate();
 
   g.show_pin(200000, 123456);
   check(g.login_pin(200000, "12345", "t") == Answer::kWrong && g.login_pin(200000, "1234567", "t") == Answer::kWrong &&
@@ -40,6 +47,7 @@ void test_pin() {
   check(!g.session(200000, "t"), "a wrong one opens nothing");
   check(g.login_pin(200000, "123456", "t") == Answer::kIn && g.session(200000, "t"), "the right one");
   check(g.pin(200000).empty() && g.login_pin(200000, "123456", "u") == Answer::kNoPin, "only once");
+  check(g.show_pin(200000, 1) == PinAnswer::kShown, "after one that was used there is no wait");
   check(!g.session(200000, "u") && !g.session(200000, "") && !g.session(200000, "tt"), "other tokens are not in");
 }
 
@@ -48,17 +56,17 @@ void test_guessing() {
   int64_t now = 1;
   // A new PIN every time does not buy more guesses.
   for (int i = 1; i <= AccessGate::kTries; i++) {
-    now += AccessGate::kPinMs;
+    now += AccessGate::kPinMs + AccessGate::kRestMs;
     g.show_pin(now, 111111);
     check(g.login_pin(now, "222222", "t") == (i < AccessGate::kTries ? Answer::kWrong : Answer::kLocked),
           "wrong guess " + std::to_string(i));
   }
-  check(g.pin(now).empty() && !g.show_pin(now, 1), "locked: the PIN is gone and there is no other");
+  check(g.pin(now).empty() && g.show_pin(now, 1) == PinAnswer::kLocked, "locked: the PIN is gone and there is no other");
   check(g.login_pin(now, "111111", "t") == Answer::kLocked &&
             g.login_password(now, "12345678", "12345678", "t") == Answer::kLocked,
         "nor is the right one any good");
   now += AccessGate::kLockMs;
-  check(g.show_pin(now, 111111) && g.login_pin(now, "111111", "t") == Answer::kIn, "a minute later it is");
+  check(g.show_pin(now, 111111) == PinAnswer::kShown && g.login_pin(now, "111111", "t") == Answer::kIn, "a minute later it is");
 
   g.revoke();
   for (int i = 1; i < AccessGate::kTries; i++) g.login_password(now, "no", "12345678", "t");
@@ -83,8 +91,6 @@ void test_sessions() {
   check(!g.session(now, "a") && !g.session(now, "e"), "revoked");
 }
 
-std::string g_events;
-
 void apply(const std::string& json) {
   ConfigChange change;
   std::string field;
@@ -94,7 +100,6 @@ void apply(const std::string& json) {
 void test_modes() {
   const Config factory = {"buddy", "model", "", "pin", ""};
   config_start(factory);
-  bus().subscribe("*", [](const Event& ev) { g_events += ev.name + "=" + ev.payload + ";"; });
 
   const auto mode = [](const char* m, const char* p) { return access_mode({"", "", "", m, p}); };
   check(mode("none", "") == AccessMode::kNone && mode("password", "12345678") == AccessMode::kPassword, "the modes");
@@ -103,19 +108,14 @@ void test_modes() {
 
   std::string token;
   check(!access_granted("") && !access_granted("anything"), "from the factory, a stranger is out");
-  check(access_show_pin(), "a PIN");
-  const std::string pin = access_pin().digits;
-  check(pin == "000004" && access_pin().ms_left == AccessGate::kPinMs, "for the face");
-  bus().pump();
-  check(g_events == "config.pin=;", "the bus hears that there is one, and not which");
+  check(access_show_pin() == PinAnswer::kShown, "a PIN");
+  const std::string pin = access_pin();
+  check(pin == "000004", "for the face");
   check(access_login("999999", &token) == Answer::kWrong && token.empty(), "no token for a wrong one");
-  g_events.clear();
   check(access_login(pin, &token) == Answer::kIn && token.size() == 32 && access_granted(token), "in");
-  bus().pump();
-  check(g_events == "config.pin=;" && access_pin().digits.empty(), "and the face can have its place back");
+  check(access_pin().empty(), "and the face can have its place back");
 
   apply(R"({"auth":{"mode":"password","password":"una clave"}})");
-  access_revoke();
   check(!access_granted(token), "a change of mode: everyone comes in again");
   check(access_login(pin, &token) == Answer::kWrong && access_login("una clave", &token) == Answer::kIn, "with the password");
 

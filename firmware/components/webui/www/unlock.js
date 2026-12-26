@@ -5,7 +5,10 @@ const WRONG = {
   pin: 'Ese no es el PIN. Míralo otra vez en la pantalla del buddy.',
   password: 'Esa no es la contraseña.',
 };
-const LOCKED = 'Demasiados intentos. Espera un minuto y vuelve a probar.';
+const WAIT = {
+  locked: 'Demasiados intentos. Espera un minuto y vuelve a probar.',
+  wait: 'Ese PIN se venció. Puedes pedir otro en medio minuto.',
+};
 const NO_ANSWER = 'El buddy no responde. Revisa que esté encendido y en tu misma red.';
 
 const dialog = document.createElement('dialog');
@@ -19,7 +22,7 @@ dialog.innerHTML = `
     <p class="message error" role="alert"></p>
     <div class="buttons">
       <button type="submit">Continuar</button>
-      <button type="button" class="again">Otro PIN</button>
+      <button type="button" class="again">Mostrar PIN</button>
       <button type="button" class="cancel">Cancelar</button>
     </div>
   </form>`;
@@ -37,7 +40,7 @@ export function unlock(mode, post) {
   const pin = mode === 'pin';
   $('h2').textContent = pin ? 'Escribe el PIN del buddy' : 'Escribe la contraseña del buddy';
   $('#unlock-help').textContent = pin
-    ? 'Son los seis números que tiene ahora en la pantalla.'
+    ? 'Son los seis números que tiene ahora en la pantalla. Duran dos minutos.'
     : 'Si la olvidaste, mantén BOOT 10 s en la placa: borra todos los ajustes, también la red.';
   $('.again').hidden = !pin;
   input.type = pin ? 'text' : 'password';
@@ -68,7 +71,7 @@ export function unlock(mode, post) {
       busy = false;
       if (!open) return;
       if (res === null) say(NO_ANSWER);
-      else if (res.status === 429) say(LOCKED);
+      else if (res.status === 429) say(WAIT[res.text]);
       else then(res);
     };
     const showPin = () => send('/pin', '', (res) => {
@@ -78,7 +81,8 @@ export function unlock(mode, post) {
     const close = (result) => {
       open = false;
       input.value = '';
-      dialog.close();
+      if (dialog.close) dialog.close();
+      else dialog.removeAttribute('open');
       done(result);
     };
 
@@ -88,7 +92,7 @@ export function unlock(mode, post) {
       if (!typed) return input.focus();
       send('/login', typed, (res) => {
         if (res.ok) close(true);
-        else if (res.text === 'no pin') say('Ese PIN ya no sirve. Pide otro.');
+        else if (res.text === 'no pin') say('Ese PIN ya no sirve. Pide otro con «Mostrar PIN».');
         else say(res.text === 'wrong' ? WRONG[mode] : 'El buddy no pudo comprobarlo (error ' + res.status + ').');
       });
     };
@@ -98,7 +102,9 @@ export function unlock(mode, post) {
       ev.preventDefault();
       close(false);
     };
-    dialog.showModal();
+    // iOS 15 before 15.4 has no dialogs. The style is enough to see it there.
+    if (dialog.showModal) dialog.showModal();
+    else dialog.setAttribute('open', '');
     input.value = '';
     input.focus();
     if (pin) showPin();

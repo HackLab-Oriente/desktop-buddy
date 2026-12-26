@@ -2,7 +2,6 @@
 
 #include <mutex>
 
-#include "bus.h"
 #include "esp_log.h"
 #include "esp_random.h"
 #include "esp_timer.h"
@@ -42,53 +41,43 @@ bool access_granted(const std::string& token) {
   return s_gate.session(now_ms(), token);
 }
 
-bool access_show_pin() {
+PinAnswer access_show_pin() {
   std::string pin;
   {
     std::lock_guard<std::mutex> lock(s_mu);
-    if (!s_gate.show_pin(now_ms(), esp_random())) return false;
-    pin = s_gate.pin(now_ms());
+    const int64_t now = now_ms();
+    const PinAnswer answer = s_gate.show_pin(now, esp_random());
+    if (answer != PinAnswer::kShown) return answer;
+    pin = s_gate.pin(now);
   }
   // Whoever reads this has the cable in, and could erase the flash just as well.
   ESP_LOGI(TAG, "web PIN: %s", pin.c_str());
-  bus().publish("config.pin");
-  return true;
+  return PinAnswer::kShown;
 }
 
-ScreenPin access_pin() {
+std::string access_pin() {
   std::lock_guard<std::mutex> lock(s_mu);
-  const int64_t now = now_ms();
-  return {s_gate.pin(now), s_gate.pin_ms_left(now)};
+  return s_gate.pin(now_ms());
 }
 
 LoginAnswer access_login(const std::string& typed, std::string* token) {
   const Config config = config_get();
   const std::string fresh = new_token();
   LoginAnswer answer;
-  bool pin_gone = false;
   {
     std::lock_guard<std::mutex> lock(s_mu);
-    const int64_t now = now_ms();
-    if (access_mode(config) == AccessMode::kPassword) {
-      answer = s_gate.login_password(now, typed, config.auth_password, fresh);
-    } else {
-      const bool had_pin = !s_gate.pin(now).empty();
-      answer = s_gate.login_pin(now, typed, fresh);
-      pin_gone = had_pin && s_gate.pin(now).empty();
-    }
+    answer = access_mode(config) == AccessMode::kPassword
+                 ? s_gate.login_password(now_ms(), typed, config.auth_password, fresh)
+                 : s_gate.login_pin(now_ms(), typed, fresh);
   }
-  if (pin_gone) bus().publish("config.pin");
   if (answer == LoginAnswer::kIn) *token = fresh;
   else ESP_LOGW(TAG, "web login refused");
   return answer;
 }
 
 void access_revoke() {
-  {
-    std::lock_guard<std::mutex> lock(s_mu);
-    s_gate.revoke();
-  }
-  bus().publish("config.pin");
+  std::lock_guard<std::mutex> lock(s_mu);
+  s_gate.revoke();
 }
 
 }  // namespace buddy

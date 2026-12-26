@@ -348,10 +348,9 @@ void draw_text(const char* text) {
 
 // Whoever changes the buddy from a browser types this there.
 void draw_pin(const std::string& pin) {
-  const Emotion& em = emotions()[s_emotion];
   render_frame([&] {
-    spr.fillScreen(TFT_BLACK);
-    spr.setTextColor(spr.color565(em.r, em.g, em.b));
+    // Not the expression's colour: a pack can make that one black.
+    spr.setTextColor(TFT_WHITE);
     spr.setFont(&FontLatin);
     spr.setTextDatum(middle_center);
     spr.drawString("PIN", CX, 66);
@@ -527,16 +526,6 @@ volatile bool s_ap_mode = false;
 char s_ap_qr[128] = {0};
 std::mutex s_qr_mu;
 
-// ===== web pin =====
-std::mutex s_pin_mu;
-ScreenPin s_pin;
-int64_t s_pin_until = 0;
-
-std::string pin_to_show(int64_t now) {
-  std::lock_guard<std::mutex> lock(s_pin_mu);
-  return now < s_pin_until ? s_pin.digits : std::string();
-}
-
 // face.look sets a target; while active the eyes follow it instead of doing
 // idle saccades. Any Sense or reflex can drive it. The target expires so the
 // buddy always drifts back to being itself.
@@ -556,11 +545,16 @@ void face_task(void*) {
 
     // Before speech: somebody is waiting to type it, and a pack that talks all
     // the time would hide it. After the portal, where there is nothing to unlock.
-    const std::string pin = s_ap_mode ? std::string() : pin_to_show(now);
+    // Asked for here and not announced on the bus: see access.h.
+    const std::string pin = s_ap_mode ? std::string() : access_pin();
     if (pin != drew_pin) {
       drew_pin = pin;
-      if (pin.empty()) s_dirty = s_say_dirty = true;   // whatever it was covering
-      else draw_pin(pin);
+      if (pin.empty()) {   // whatever it was covering
+        s_dirty = true;
+        s_say_dirty = true;
+      } else {
+        draw_pin(pin);
+      }
     }
     if (!pin.empty()) {
       vTaskDelay(pdMS_TO_TICKS(100));
@@ -736,13 +730,6 @@ void face_start() {
     s_say_until = 0;   // the QR is the cue to let go of BOOT; it cannot wait 8 s
     s_ap_mode = true;
     s_dirty = true;
-  });
-
-  bus().subscribe("config.pin", [](const Event&) {
-    ScreenPin pin = access_pin();
-    std::lock_guard<std::mutex> lock(s_pin_mu);
-    s_pin_until = esp_log_timestamp() + pin.ms_left;
-    s_pin = std::move(pin);
   });
 
   // The QR leaves when the AP is really down, not when someone asks for it:

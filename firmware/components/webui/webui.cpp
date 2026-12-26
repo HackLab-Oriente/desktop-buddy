@@ -358,14 +358,19 @@ esp_err_t send_text(httpd_req_t* req, const char* status, const char* text) {
 
 constexpr char kTooMany[] = "429 Too Many Requests";
 
-// The content type here is so that a page from elsewhere cannot keep a PIN
-// where the face should be.
+// The content type here is so that a page from elsewhere cannot put a PIN where
+// the face should be.
 esp_err_t post_pin(httpd_req_t* req) {
   if (!owner_only(req)) return ESP_OK;
   if (!content_type_ok(req))
     return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "send content-type: application/json");
   if (access_mode(config_get()) != AccessMode::kPin) return send_text(req, "409 Conflict", "no pin here");
-  return access_show_pin() ? send_text(req, "200 OK", "shown") : send_text(req, kTooMany, "locked");
+  switch (access_show_pin()) {
+    case PinAnswer::kLocked: return send_text(req, kTooMany, "locked");
+    case PinAnswer::kResting: return send_text(req, kTooMany, "wait");
+    case PinAnswer::kShown: break;
+  }
+  return send_text(req, "200 OK", "shown");
 }
 
 // The body is the PIN or the password as it was typed, and nothing else.
@@ -522,10 +527,7 @@ esp_err_t post_config(httpd_req_t* req) {
       return httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "Not in provisioning mode");
   }
 
-  const bool saved = config_apply(change);
-  // Saved or not: half of it may have been.
-  if (change.auth_mode || change.auth_password) access_revoke();
-  if (!saved)
+  if (!config_apply(change))
     return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "not saved");
   if (change.device_name) wifi_announce();
   if (!change.wifi) return httpd_resp_sendstr(req, "saved");

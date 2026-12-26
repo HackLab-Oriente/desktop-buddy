@@ -259,13 +259,21 @@ form select {
 
 /* What the buddy asks for before a change */
 .unlock {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
   width: min(92vw, 400px);
+  height: fit-content;
   margin: auto;
   padding: 20px;
   background: var(--paper);
   color: var(--ink);
   border: 1.5px solid var(--ink);
   border-radius: 3px;
+}
+
+.unlock:not([open]) {
+  display: none;
 }
 
 .unlock::backdrop {

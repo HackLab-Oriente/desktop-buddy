@@ -5,6 +5,7 @@
 #include <mutex>
 #include <string_view>
 
+#include "access.h"
 #include "bus.h"
 #include "cJSON.h"
 #include "esp_log.h"
@@ -143,7 +144,9 @@ struct Reader {
     return true;
   }
 
-  bool auth(const cJSON* section) {
+  // Not inline: its copy of the settings would be on the stack while cJSON
+  // recurses, and httpd's has little to spare.
+  [[gnu::noinline]] bool auth(const cJSON* section) {
     if (!cJSON_IsObject(section)) return fail("auth");
     const cJSON* item;
     cJSON_ArrayForEach(item, section) {
@@ -301,6 +304,8 @@ bool config_apply(const ConfigChange& change) {
     }
     s_now = std::move(now);
   }
+  // Saved or not: half of it may have been.
+  if (change.auth_mode || change.auth_password) access_revoke();
   if (err != ESP_OK) ESP_LOGE(TAG, "not saved: %s", esp_err_to_name(err));
   if (!changed.empty()) bus().publish("config.changed", changed);
   return err == ESP_OK;

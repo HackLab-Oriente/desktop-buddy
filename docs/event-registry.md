@@ -141,7 +141,6 @@ reflejo diría las cosas dos veces.
 | `config.changed` | secciones, separadas por coma (`"device,brain"`) | config | se guardaron ajustes y esas secciones cambiaron de verdad. **Nunca lleva valores**: los packs están suscritos al bus. `wifi` nunca aparece, porque cambiar la red reinicia |
 | `config.setup` | SSID del AP (`"buddy-a3f2"`) | net | se abrió el portal, al arrancar o después; la cara enseña el QR. Cuándo se abre: [config-api.md](config-api.md). **Nunca lleva la clave del AP**: los packs están suscritos al bus, así que la cara la lee con `esp_wifi_get_config` |
 | `config.closed` | — | net | el portal se cerró, con `touch.hold` o por tiempo, y el AP ya está apagado; la cara quita el QR. No sale al guardar credenciales, porque eso reinicia |
-| `config.pin` | — | config | el PIN del web UI apareció, o dejó de valer; la cara lo enseña o lo quita. **Nunca lleva el PIN**: los packs están suscritos al bus, así que la cara lo pide con `access_pin()` |
 
 ## Eventos propuestos
 
@@ -186,7 +185,7 @@ responsable de ese equipo.
 | `pack.*` | Firmware | **ninguno vivo**; 1 propuesto (`pack.changed`) |
 | `face.*`, `led.*` | Personalidad + Firmware | vivos |
 | `speech.*` | Firmware | `speech.say` y `speech.line` vivos |
-| `config.*` | Web UI | vivos: `config.changed`, `config.setup`, `config.closed` y `config.pin`. Contrato en [config-api.md](config-api.md) |
+| `config.*` | Web UI | vivos: `config.changed`, `config.setup` y `config.closed`. Contrato en [config-api.md](config-api.md) |
 | `time.*` | Firmware | `time.synced` vivo. Lo publica `net`, que es donde vive el SNTP |
 | `brain.*`, `boot.*`, `system.*`, `timer.*`, `storage.*` | Firmware y arquitectura | `brain.*`, `boot.*`, `system.*` vivos; `timer.*` y `storage.*` solo propuestos |
 

@@ -17,9 +17,14 @@ enum class LoginAnswer {
   kLocked,   // too many wrong ones: not even the right one counts now
 };
 
+enum class PinAnswer { kShown, kLocked, kResting };
+
 class AccessGate {
  public:
   static constexpr int64_t kPinMs = 2 * 60 * 1000;
+  // After one that nobody used. Asking needs no login, so without this anyone on
+  // the network could keep a PIN where the face should be.
+  static constexpr int64_t kRestMs = 30 * 1000;
   static constexpr int64_t kIdleMs = 60 * 60 * 1000;
   // Five guesses a minute at a million PINs is 0.7 % a day, with the PIN on the
   // screen all along. Anyone on the network can also use this up and keep the
@@ -28,22 +33,21 @@ class AccessGate {
   static constexpr int64_t kLockMs = 60 * 1000;
   static constexpr size_t kSessions = 4;
 
-  // The one in force, with its time renewed, or a new one out of `random`.
-  // False while locked.
-  bool show_pin(int64_t now, uint32_t random) {
-    if (locked(now)) return false;
-    if (pin(now).empty()) {
-      uint32_t n = random % 1000000;
-      pin_.assign(6, '0');
-      for (size_t i = 6; i-- > 0; n /= 10) pin_[i] = static_cast<char>('0' + n % 10);
-    }
+  // Puts up a new one out of `random`, or leaves the one there is with the time
+  // it has left.
+  PinAnswer show_pin(int64_t now, uint32_t random) {
+    if (locked(now)) return PinAnswer::kLocked;
+    if (now < pin_until_) return PinAnswer::kShown;
+    if (pin_until_ != 0 && now < pin_until_ + kRestMs) return PinAnswer::kResting;
+    pin_.assign(6, '0');
+    uint32_t n = random % 1000000;
+    for (size_t i = 6; i-- > 0; n /= 10) pin_[i] = static_cast<char>('0' + n % 10);
     pin_until_ = now + kPinMs;
-    return true;
+    return PinAnswer::kShown;
   }
 
   // Empty: none.
   std::string pin(int64_t now) const { return now < pin_until_ ? pin_ : std::string(); }
-  int64_t pin_ms_left(int64_t now) const { return now < pin_until_ ? pin_until_ - now : 0; }
 
   // A PIN is good for one browser. `token` is what that one will show from now on.
   LoginAnswer login_pin(int64_t now, const std::string& typed, const std::string& token) {
@@ -113,7 +117,7 @@ class AccessGate {
   }
 
   std::string pin_;
-  int64_t pin_until_ = 0;
+  int64_t pin_until_ = 0;   // 0: none, or one that was used
   int wrong_ = 0;
   int64_t locked_until_ = 0;
   std::array<Session, kSessions> sessions_;

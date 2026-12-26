@@ -42,7 +42,8 @@ máximo:
 | 500 `not saved` | falló la memoria. Puede haberse guardado una parte |
 
 Un campo vacío en `device.name`, `brain.model`, `brain.api_key` o `auth` vuelve
-al valor de fábrica. En `wifi` van siempre `ssid` y `psk`; vacía significa red abierta.
+al valor de fábrica. La excepción: en modo `password` no se puede borrar solo la
+contraseña. En `wifi` van siempre `ssid` y `psk`; vacía significa red abierta.
 
 ## El límite: qué es config y qué es pack
 
@@ -149,7 +150,6 @@ hacerlo — y dejar constancia de que fue una decisión, no un olvido.
 config.changed   payload: nombres de sección, separados por coma → "device,brain"
 config.setup     payload: el SSID del AP de aprovisionamiento    → "buddy-a3f2"
 config.closed    sin payload: el portal se cerró y el AP está apagado
-config.pin       sin payload: el PIN del web UI apareció o dejó de valer
 ```
 
 **El payload de `config.changed` son nombres de sección, nunca valores, y esto
@@ -360,11 +360,15 @@ envío. Las dos rutas nuevas también piden `content-type: application/json`:
 
 | ruta | qué hace | respuestas |
 |---|---|---|
-| `POST /pin` | pone un PIN en la pantalla, y en el log serie para una placa sin pantalla | 200 `shown` · 409 si el modo no es `pin` · 429 `locked` |
+| `POST /pin` | pone un PIN en la pantalla, y en el log serie para una placa sin pantalla | 200 `shown` · 409 si el modo no es `pin` · 429 `locked`, o `wait` si uno acaba de vencerse |
 | `POST /login` | el cuerpo es el PIN o la contraseña, tal cual | 200 `in` y una cookie · 403 `wrong` o `no pin` · 429 `locked` |
 
-- **El PIN** dura 2 minutos y sirve para un solo navegador. No viaja en
-  `config.pin`, porque los packs oyen el bus: la cara lo pide con `access_pin()`.
+- **El PIN** dura 2 minutos y sirve para un solo navegador. Pedirlo otra vez no
+  lo alarga, y si se vence sin usar hay que esperar 30 s para pedir otro. Así la
+  cara siempre vuelve, aunque alguien en tu red pida PIN sin parar.
+- **No hay evento para el PIN.** Los packs oyen el bus, y un reflejo que llene la
+  cola lo dejaría sin salir en la pantalla, justo cuando hace falta para
+  reemplazar ese reflejo. La cara lo pide con `access_pin()`.
 - **La sesión** dura hasta una hora sin cambios. Caben cuatro; la quinta saca a la
   que lleva más tiempo quieta. Viven en la RAM: un reinicio las cierra.
 - **Cinco intentos malos** cierran la entrada un minuto, también para el PIN o la
@@ -399,7 +403,7 @@ ser lo que pasa por inercia y pasa a ser algo que alguien eligió.
 ### Dos cosas que van decididas pase lo que pase
 
 - **`GET /config` no devuelve nunca un secreto.** Devuelve `"api_key_set":
-  true`. La regla es por nombre de campo (`api_key`, `psk`), no una lista
+  true`. La regla es por nombre de campo (`api_key`, `psk`, `password`), no una lista
   enumerada que se olvida de actualizar cuando aparece el campo siguiente.
 - **NVS no va cifrada.** Quien tenga la placa en la mano y `esptool` saca la
   clave de la flash. ESP-IDF sabe cifrar NVS sobre flash encryption, pero eso

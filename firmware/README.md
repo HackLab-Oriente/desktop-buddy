@@ -86,7 +86,9 @@ de modelo local.
 callado: no traza los eventos del bus, ni los cuerpos HTTP del cerebro, ni las
 lecturas del táctil. Está en `n` por una razón medida —el tracer bloquea el bus
 15-20 ms por gesto a 115200 baudios— que solo importa en un buddy terminado.
-Mientras desarrollas, pide `sdkconfig.defaults.dev`:
+Mientras desarrollas, pide `sdkconfig.defaults.dev`. También quita la protección
+de la página web, así que no es el que se le deja a un buddy que se va a casa de
+alguien:
 
 ```bash
 idf.py -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.esp32s3;sdkconfig.defaults.dev" set-target esp32s3
