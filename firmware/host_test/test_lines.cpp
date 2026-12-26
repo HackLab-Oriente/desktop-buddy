@@ -145,10 +145,10 @@ static int test_say() {
   CHECK(!set_lines({}, {}, {}, 1));
   CHECK(say("a") == "<mute>");
   CHECK(set_lines({{"a", "Uno.\nDos.\nTres."}, {"b", "Solo."}}, {}, {}, 0));
-  CHECK(say("nadie") == "<mute>");
+  CHECK(!lines_has("nadie") && say("nadie") != "<mute>");   // borrowed
   CHECK(say("b") == "Solo.");
   std::string s = "old";
-  CHECK(!lines_say(nullptr, s) && s.empty());
+  CHECK(lines_say(nullptr, s) && s != "old");
 
   // Useless input leaves the previous banks in place.
   CHECK(!set_lines({{"c", " \n"}}, {}, {}, 1));
@@ -158,6 +158,8 @@ static int test_say() {
   std::set<std::string> seen;
   for (int i = 0; i < 200; i++) seen.insert(say("a"));
   CHECK(seen == std::set<std::string>({"Uno.", "Dos.", "Tres."}));
+  CHECK(set_lines({{"b", "Solo."}, {"neutral", "Aqui."}}, {}, {}, 0));
+  CHECK(say("nadie") == "Aqui." && say("b") == "Solo.");
 
   // No repeats: a memory longer than the bank still leaves something to say.
   Opts opts;
@@ -289,7 +291,7 @@ static int test_pack_load(const std::string& zero) {
   put("pack.json", R"({"expressions":{"map":"otra.json"},"x":)" + std::string(30, '[') +
                        std::string(30, ']') + "}");
   CHECK(pack_load(dir.c_str()));
-  CHECK(say("rara") == "<mute>");
+  CHECK(!lines_has("rara"));
   put("pack.json", R"({"expressions":{"map":"otra.json"}})");
   CHECK(pack_load(dir.c_str()));
   CHECK(say("rara") == "Rara.");
@@ -337,18 +339,20 @@ static int test_pack_load(const std::string& zero) {
   CHECK(p.problems.empty());
   CHECK(p.banks.size() == names.size());
   CHECK(pack_load(zero.c_str()));
-  for (const std::string& n : names) CHECK(say(n.c_str()) != "<mute>");
+  for (const std::string& n : names) CHECK(lines_has(n.c_str()));
   const LineStats s = lines_stats();
   std::printf("packs/zero: %zu sentences, %zu chains, %zu bytes\n", s.lines, s.chains, s.bytes);
 
   // Too late for the face is too late for the sentences.
   freeze_emotions();
   freeze_moods();
-  const std::string before = say("angry");
   put("faces/expressions.json", R"({"neutral":{}})");
   put("lines/neutral.txt", "Tarde.\n");
   CHECK(!pack_load(dir.c_str()));
-  CHECK(say("angry") != "<mute>" && say("neutral") != "Tarde.");
+  CHECK(lines_has("angry") && say("neutral") != "Tarde.");
+  fs::remove(dir + "/faces/expressions.json");
+  fs::remove(dir + "/pack.json");
+  CHECK(!pack_load(dir.c_str()) && say("neutral") != "Tarde.");
   fs::remove_all(dir);
   return 0;
 }

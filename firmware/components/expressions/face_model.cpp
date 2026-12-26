@@ -45,6 +45,7 @@ int emotion_index(const char* name) {
 }
 
 void freeze_emotions() { s_frozen = true; }
+bool emotions_frozen() { return s_frozen; }
 
 bool set_emotions(std::vector<Emotion> v) {
   if (s_frozen) return false;   // a swap here would free the table mid-frame

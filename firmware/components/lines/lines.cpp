@@ -218,9 +218,15 @@ bool set_lines(std::vector<LineBank> in, const LinePools& pools,
   return true;
 }
 
+bool lines_has(const char* expression) {
+  return expression && find(s_banks, expression);
+}
+
 bool lines_say(const char* expression, std::string& out) {
   out.clear();
   Bank* b = expression ? find(s_banks, expression) : nullptr;
+  if (!b) b = find(s_banks, "neutral");
+  if (!b && !s_banks.empty()) b = &s_banks.front();
   if (!b) return false;
   const bool roll = next_random() % 1000 < static_cast<uint32_t>(
       b->opts.mix >= 1 ? 1000 : b->opts.mix > 0 ? b->opts.mix * 1000 : 0);

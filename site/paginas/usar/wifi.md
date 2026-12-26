@@ -27,7 +27,7 @@ Mantén el dedo **10 segundos** en el pad. El buddy vuelve a su cara y reintenta
 
 ## Qué sigue funcionando sin internet
 
-La cara, las luces y las reacciones al tacto. Lo que no puede hacer es conversar, porque para eso consulta un servicio en internet.
+La cara, las luces, las reacciones al tacto y las frases que trae escritas. Lo que no puede hacer es conversar, porque para eso consulta un servicio en internet.
 
 :::note
 Para conversar, el buddy necesita una clave de API. Se pone en la página **Ajustes**, desde un navegador en la misma red. Hazlo en una red de confianza: la página no va cifrada.

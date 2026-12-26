@@ -518,11 +518,13 @@ end)</pre>
       [0,   "berry", "system.reload", "", ["bus","berry"]],
       [500, "berry", "(vm reemplazada)",  "reflexes replaced", ["berry"], 1]
     ]},
-    offline: {hint:"La misma caricia sin red: la pregunta vuelve como brain.error y el reflejo local sigue corriendo. Nunca roto.", steps:[
+    offline: {hint:"La misma caricia sin red: la pregunta vuelve como brain.error y el reflejo pide una frase del pack. Nunca roto.", steps:[
       [0,   "touch", "touch.pet",  "pad0",   ["bus","berry","main"]],
       [420, "berry", "face.emotion","happy", ["bus","face","ring"]],
       [260, "berry", "brain.ask",  "user petted you gently", ["bus","brain"], 1],
-      [120, "brain", "brain.error","offline", ["bus","berry"], 1]
+      [120, "brain", "brain.error","offline", ["bus","berry"], 1],
+      [200, "berry", "speech.line","happy",   ["bus","main"]],
+      [120, "main",  "face.say",   "Qué bueno que volviste.", ["bus","face"]]
     ]}
   };
 

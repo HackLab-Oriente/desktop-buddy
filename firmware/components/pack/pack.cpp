@@ -120,6 +120,12 @@ bool load_lines(const std::string& base, const std::string& manifest,
 }  // namespace
 
 bool pack_load(const char* root) {
+  // The tables refuse a late swap by themselves; the sentences do not, and by now
+  // the bus task may be reading them.
+  if (emotions_frozen()) {
+    ESP_LOGW(TAG, "pack_load() ran too late — nothing changed");
+    return false;
+  }
   const std::string base = root;
 
   // Parse BOTH files before applying EITHER. Applying as it went let a pack

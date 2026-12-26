@@ -41,6 +41,7 @@ struct markov_chain {
   uint32_t  words;          // distinct words, including the two reserved ids
   int32_t*  hash;
   uint32_t  hmask;
+  uint32_t  probes_left;    // see markov_build()
   Row*      rows;
   uint32_t  n_rows;
   uint32_t  lines;
@@ -99,12 +100,11 @@ static uint32_t next_pow2(uint32_t v) {
 // silently truncating a 16-bit id corrupts the chain instead of failing it.
 static uint16_t intern(markov_chain_t* c, const char* s, uint32_t len, uint32_t word_cap) {
   uint32_t i = fnv(s, len) & c->hmask;
-  uint32_t probes = 0;
   while (c->hash[i] >= 0) {
     const char* w = c->arena + c->off[c->hash[i]];
     if (strlen(w) == len && memcmp(w, s, len) == 0) return (uint16_t)c->hash[i];
     i = (i + 1) & c->hmask;
-    if (++probes > c->hmask) return 0xFFFF;      // table full: never spin
+    if (c->probes_left-- == 0) return 0xFFFF;
   }
   if (c->words >= word_cap || c->words >= 0xFFFF) return 0xFFFF;
   uint32_t off = c->arena_len;
@@ -162,8 +162,7 @@ static int fill_part(markov_chain_t* c, const char* p, const char* end,
 
 // Always compares the full width, never just `order`. Slots beyond the order
 // hold ID_BEGIN in every row and in every lookup key, so they can never change
-// the outcome -- and comparing them
-// which keeps the comparator free of the chain.
+// the outcome -- and comparing them keeps the comparator free of the chain.
 static int key_cmp_n(const uint16_t* x, const uint16_t* y) {
   for (uint8_t i = 0; i < MARKOV_MAX_ORDER; i++)
     if (x[i] != y[i]) return x[i] < y[i] ? -1 : 1;
@@ -259,6 +258,10 @@ markov_chain_t* markov_build(const markov_corpus_t* parts, size_t n,
   c->rng       = cfg->seed ? cfg->seed : 0x9E3779B9u;
   c->bytes     = bytes;
   c->hmask     = hash_n - 1;
+  // Ordinary text needs less than one per word. Words picked to land in the same
+  // slots took 88 million out of a 62 KB bank, an estimated 30 s of dark screen at
+  // every boot, so past this there is no chain.
+  c->probes_left = 4 * ct.tokens + 1024;
 
   c->arena = mv_alloc(ct.word_bytes ? ct.word_bytes : 1);
   c->off   = mv_alloc((size_t)word_cap * sizeof *c->off);

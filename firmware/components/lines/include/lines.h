@@ -1,7 +1,7 @@
 #pragma once
 // What the buddy says without a brain: written banks, one per expression, and
 // optionally a Markov chain recombining them. The bank is the floor and Markov
-// an addition, so an expression that has a bank always has something to say.
+// an addition, so with any bank at all there is something to say.
 //
 // Knows nothing about files or JSON (that is components/pack) and does not
 // touch the bus.
@@ -57,8 +57,10 @@ size_t normalize_bank(std::string& text);
 bool set_lines(std::vector<LineBank> banks, const LinePools& pools,
                const std::map<std::string, MarkovOpts>& opts, uint32_t seed);
 
-// One sentence for `expression`. False only if it has no bank.
+// One sentence for `expression`. Without a bank of its own it borrows from
+// neutral, or from whichever there is: false only when there are none at all.
 bool lines_say(const char* expression, std::string& out);
+bool lines_has(const char* expression);
 
 // For the boot log.
 struct LineStats {

@@ -206,9 +206,9 @@ pasa por esa herramienta.
 Por eso **el nombre de la expresión puede llevar acentos y ñ, y el de su archivo
 va sin ellos**: `huraño` → `lines/hurano.txt`, `tímida` → `lines/timida.txt`. Lo
 resuelve el firmware al cargar el pack. Una expresión con un carácter que no
-tiene letra simple equivalente (`ß`, un emoji, otro alfabeto) se queda sin
-frases. Si dos expresiones acaban en el mismo archivo, las dos lo usan. En los dos
-casos sale un aviso en el arranque.
+tiene letra simple equivalente (`ß`, un emoji, otro alfabeto) no puede tener
+archivo propio. Si dos expresiones acaban en el mismo archivo, las dos lo usan.
+En los dos casos sale un aviso en el arranque.
 
 Lo demás que hay que saber:
 
@@ -478,7 +478,8 @@ no tenga ninguno.
   cercano.
 - **Nunca mudo.** Si la generación no da nada, repite o pasa de `max_words`, sale
   una frase escrita.
-- Una expresión sin `lines/<expresión>.txt` se queda sin frases.
+- Una expresión sin `lines/<expresión>.txt` usa las frases de `neutral`; si tampoco
+  las hay, las de cualquier otra.
 - Un `pool` que no existe equivale a no poner ninguno.
 - Una frase de más de 120 bytes no cabe en la pantalla y se salta. Cada banco
   puede tener hasta 64 KB, y entre todos caben 128 KB contando 4 bytes más por

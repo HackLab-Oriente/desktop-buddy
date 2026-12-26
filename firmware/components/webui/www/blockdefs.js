@@ -323,9 +323,10 @@ const cards = () => [
 ];
 // Only petting asks the brain in these programs, so an ask that failed still
 // gets an answer in character.
+const reason = (x) => block('text_is', { OP: 'is' }, { A: over(T(''), payload()), B: T(x) });
 const failed = () => when('brain.error',
-  either(block('text_is', { OP: 'is' }, { A: over(T(''), payload()), B: T('no_key') }),
-    chain(face('sleepy'), say('Todavía no tengo cerebro.')), chain(face('happy'), line('happy'))));
+  either(reason('no_key'), chain(face('sleepy'), say('Todavía no tengo cerebro.')),
+    either(reason('auth'), chain(face('sad'), say('Mi clave no sirve.')), chain(face('happy'), line('happy')))));
 const brain = () => [
   when('touch.down', light('thinking')),
   when('brain.thinking', light('thinking')),

@@ -17,7 +17,8 @@
 # Handlers receive a map: ev['name'], ev['payload']. Never block in a handler.
 
 poke_count = 0
-petted = false      # did the last question to the Brain come from a caress?
+petted = false      # did the last question to the Brain come from a caress? Only
+                    # approximate: an older question may still be on its way
 
 buddy.on("touch.down", def (ev)
   buddy.led.mood("thinking")      # instant feedback on contact
@@ -105,6 +106,10 @@ buddy.on("brain.error", def (ev)
   if ev['payload'] == "no_key"
     buddy.face.emotion("sleepy")
     buddy.say("Todavía no tengo cerebro.")
+  elif ev['payload'] == "auth"
+    # No se arregla solo, así que tampoco se disimula.
+    buddy.face.emotion("sad")
+    buddy.say("Mi clave no sirve.")
   elif petted
     buddy.face.emotion("happy")
     buddy.line("happy")

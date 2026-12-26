@@ -130,14 +130,13 @@ void boot_button_task(void *) {
 // Only the bus task touches it.
 std::string s_face = "neutral";
 
-// Never mute: an expression with no sentences borrows those of neutral.
+// Never mute, not even with a pack that has no sentences at all.
 void say_line(const buddy::Event &ev) {
   const std::string &wanted = ev.payload.empty() ? s_face : ev.payload;
   std::string line;
-  if (!buddy::lines_say(wanted.c_str(), line)) {
+  if (!buddy::lines_has(wanted.c_str()))
     ESP_LOGW(TAG, "no sentences for \"%.48s\"", wanted.c_str());
-    if (!buddy::lines_say("neutral", line)) return;
-  }
+  if (!buddy::lines_say(wanted.c_str(), line)) line = "...";
   buddy::bus().publish("speech.say", line);
 }
 

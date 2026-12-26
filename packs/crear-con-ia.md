@@ -65,7 +65,7 @@ guarda antes el que hayas editado en la web.
 | `buddy.face.emotion(nombre)` | cambia la cara. También pone el color y la animación del anillo que esa cara declara |
 | `buddy.led.mood(nombre)` | cambia la animación del anillo. Llámala **después** de `face.emotion`, o la cara la reemplaza |
 | `buddy.say(texto)` | el buddy dice estas palabras exactas. Hoy salen solo en la pantalla: no tiene voz |
-| `buddy.line(cara)` | dice una de las frases propias del buddy para esa cara (las de `lines/`). No necesita internet. No cambia la cara: para eso, `face.emotion`. Sin argumento, usa la cara que tenga puesta |
+| `buddy.line(cara)` | dice una de las frases propias del buddy para esa cara (las de `lines/`). No necesita internet. No cambia la cara: para eso, `face.emotion`. Sin argumento, usa la cara que tenga puesta. Si esa cara no tiene frases, usa las de `neutral`. No la combines con `buddy.say` en la misma función: sale una detrás de otra y solo se lee la última |
 | `buddy.hint(texto)` | texto solo para la pantalla, aunque algún día tenga voz |
 | `buddy.ask(texto)` | le pregunta al cerebro (un modelo en la nube), que elige la cara y las palabras |
 | `buddy.emit(nombre, dato)` | publica un evento, por ejemplo uno propio: `"gato.siesta"` |

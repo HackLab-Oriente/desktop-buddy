@@ -271,6 +271,31 @@ int main() {
     check(markov_build(&p4, 1, &c) == nullptr, "a vocabulary past the id space is refused");
   }
 
+  // ---- words picked to collide in the vocabulary --------------------------
+  {
+    auto corpus = [](bool collide) {
+      std::string text;
+      int found = 0;
+      for (uint32_t i = 0; found < 2000; i++) {
+        const std::string w = "p" + std::to_string(i);
+        uint32_t h = 2166136261u;
+        for (const char ch : w) h = (h ^ static_cast<uint8_t>(ch)) * 16777619u;
+        if (collide && (h & 8191) >= 64) continue;
+        text += w + (++found % 8 == 0 ? "\n" : " ");
+      }
+      return text;
+    };
+    auto c = cfg();
+    const std::string plain = corpus(false), crafted = corpus(true);
+    auto p1 = part(plain), p2 = part(crafted);
+    markov_chain_t* ch = markov_build(&p1, 1, &c);
+    check(ch != nullptr, "2000 different words build");
+    markov_free(ch);
+    ch = markov_build(&p2, 1, &c);
+    check(ch == nullptr, "2000 words in 64 slots are refused, not walked one by one at boot");
+    markov_free(ch);
+  }
+
   // ---- multi-part corpora: this is what a pool is -------------------------
   {
     std::string a = "hola que tal\nhola de nuevo\n";
