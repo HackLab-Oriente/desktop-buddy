@@ -20,17 +20,16 @@ public:
   // followed by a poke or a pet.
   static constexpr int64_t kHoldMs = 10000;
 
-  TouchGesturesFSM(uint32_t baseline, uint32_t threshold, bool touch_raises)
+  explicit TouchGesturesFSM(uint32_t baseline)
       : baseline_(baseline),
-        threshold_(threshold),
-        touch_raises_(touch_raises),
+        threshold_(threshold_for(baseline)),
         touching_(false),
         hold_fired_(false),
         confirm_(0),
         touch_start_ms_(0) {}
 
   Action update(uint32_t raw_val, int64_t current_ms) {
-    const bool raw = touch_raises_ ? (raw_val > threshold_) : (raw_val < threshold_);
+    const bool raw = raw_val > threshold_;
 
     if (raw == touching_) {
       confirm_ = 0;
@@ -42,13 +41,7 @@ public:
           baseline_ -= (baseline_ - raw_val + 63) / 64;
         }
         if (baseline_ == 0) baseline_ = 1;
-
-        // Update threshold based on touch hardware version (inferred from touch_raises)
-        if (!touch_raises_) { // HW v1
-          threshold_ = static_cast<uint32_t>(static_cast<uint64_t>(baseline_) * 9 / 10);
-        } else {              // HW v2
-          threshold_ = static_cast<uint32_t>(static_cast<uint64_t>(baseline_) * 115 / 100);
-        }
+        threshold_ = threshold_for(baseline_);
       }
     } else if (++confirm_ >= 2) {
       confirm_ = 0;
@@ -75,9 +68,14 @@ public:
   bool is_touching() const { return touching_; }
 
 private:
+  // A touch raises the reading on the S3, by 30% or more, so 15% is both
+  // sensitive and noise-safe; the two-sample confirm guards the rest.
+  static uint32_t threshold_for(uint32_t baseline) {
+    return static_cast<uint32_t>(static_cast<uint64_t>(baseline) * 115 / 100);
+  }
+
   uint32_t baseline_;
   uint32_t threshold_;
-  bool touch_raises_;
   bool touching_;
   bool hold_fired_;
   int confirm_;
