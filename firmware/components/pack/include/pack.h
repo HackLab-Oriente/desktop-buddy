@@ -13,6 +13,8 @@
 #include <functional>
 #include <string>
 
+#include "moments.h"
+
 namespace buddy {
 
 constexpr char kFactoryPack[] = "zero";
@@ -29,6 +31,9 @@ void pack_start(const std::string& active, bool (*save_active)(const std::string
 
 // The pack that pack_start() went back from, or empty. From any task.
 std::string pack_failed();
+// It went back, and nobody has chosen a pack since. A reflex may not change it
+// then: with two bad packs to ask for, the board would restart for ever.
+bool pack_went_back();
 
 // Where the active pack is, with no slash at the end. From any task.
 std::string pack_root();
@@ -39,7 +44,6 @@ std::string pack_active();
 std::string pack_system_prompt();
 
 // The face the pack wants for it, one that exists. From any task.
-enum class Moment { kThinking, kListening };
 std::string pack_moment(Moment moment);
 
 // Makes the active pack one that can be written to, copying zero if that is the

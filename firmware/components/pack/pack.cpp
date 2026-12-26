@@ -40,6 +40,7 @@ std::string s_active = kFactoryPack;
 std::string s_system_prompt;
 packparse::Moments s_moments;
 
+bool s_went_back = false;
 std::string s_failed;   // the pack that took the board down, until it is chosen again
 
 // The pack there was before the last change. Kept through a crash, and only looked
@@ -452,6 +453,11 @@ std::string pack_failed() {
   return s_failed;
 }
 
+bool pack_went_back() {
+  std::lock_guard<std::mutex> lock(s_mu);
+  return s_went_back;
+}
+
 void pack_start(const std::string& saved, bool (*save_active)(const std::string&), bool go_back) {
   s_save_active = save_active;
   mkdir(kPacks, 0755);   // there already, or there is no flash
@@ -467,6 +473,7 @@ void pack_start(const std::string& saved, bool (*save_active)(const std::string&
     if (active != saved) {
       ESP_LOGE(TAG, "%.48s took the board down — back to %s", saved.c_str(), active.c_str());
       s_failed = saved;
+      s_went_back = true;
       if (s_save_active) s_save_active(active);
     }
   }
@@ -729,6 +736,7 @@ PackChange pack_use(const std::string& id) {
     use_pack(id);
     {
       std::lock_guard<std::mutex> lock(s_mu);
+      s_went_back = false;
       if (s_failed == id) s_failed.clear();
     }
     use_tables(std::move(next));
@@ -770,8 +778,10 @@ PackChange pack_order(const std::string& body) {
     packstore::remove_tree(gone);
     if (rename(root_of(id).c_str(), gone.c_str()) != 0) return {Status::kFailed};
     packstore::remove_tree(gone);
+    // The next one with that name is another.
+    if (id.compare(0, std::string::npos, s_previous, strnlen(s_previous, sizeof s_previous)) == 0) s_previous[0] = '\0';
     std::lock_guard<std::mutex> lock(s_mu);
-    if (s_failed == id) s_failed.clear();   // the next one with that name is another
+    if (s_failed == id) s_failed.clear();
     return {Status::kSaved, "", id};
   }
   std::string manifest;

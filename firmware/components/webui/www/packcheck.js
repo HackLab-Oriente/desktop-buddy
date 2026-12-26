@@ -16,7 +16,6 @@ export const CALLS = ['on', 'emit', 'log', 'say', 'line', 'hint', 'ask', 'pack_l
 // Those of the firmware. A reflex can have others, with names of its own.
 export const EVENTS = ['touch.down', 'touch.poke', 'touch.pet', 'touch.hold', 'nfc.tag', 'nfc.text', 'nfc.gone', 'time.synced',
   'brain.ask', 'brain.thinking', 'brain.reasoned', 'brain.reply', 'brain.error', 'brain.idle',
-  'voice.listening', 'voice.thinking', 'voice.idle', 'voice.error',
   'face.emotion', 'face.say', 'face.look', 'led.mood', 'speech.say', 'speech.line', 'boot.status', 'boot.ready',
   'system.reload', 'config.changed', 'config.setup', 'config.closed', 'pack.changed', 'pack.failed'];
 const MODULES = ['string', 'math', 'json', 'time'];
@@ -29,7 +28,9 @@ const LATER = ['voice', 'senses', 'register'];
 const bytes = (text) => new TextEncoder().encode(text).length;
 const isObject = (x) => typeof x === 'object' && x !== null && !Array.isArray(x);
 const nameOk = (n) => n !== '' && bytes(n) <= LIMITS.name && !/[/\\\u0000-\u001f]|\.\./.test(n) && n !== '.';
-const quoted = (names) => names.map((n) => '«' + n + '»').join(', ');
+// Whatever it is: an object with a toString of its own cannot be put in a text.
+const show = (x) => '«' + (typeof x === 'string' ? x : JSON.stringify(x)) + '»';
+const quoted = (names) => names.map(show).join(', ');
 
 // The file of an expression's sentences, as bank_file() in pack_lines.h. '' if it
 // cannot have one.
@@ -49,6 +50,19 @@ function depthOf(text) {
   return most;
 }
 
+// What the buddy's JSON parser lets by and this one does not: tabs and line ends
+// inside a text, and anything after the object.
+function lenient(text) {
+  let depth = 0;
+  let out = '';
+  for (const [part] of text.matchAll(/"(?:\\[\s\S]|[^"\\])*"|[^"]/g)) {
+    out += part.length > 1 ? part.replace(/[\u0000-\u001f]/g, ' ') : part;
+    if (part === '{' || part === '[') depth++;
+    else if ((part === '}' || part === ']') && --depth === 0) break;
+  }
+  return out;
+}
+
 // Berry without its comments. Its strings stay, whatever they have inside.
 const withoutComments = (code) =>
   code.replace(/"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|#-[\s\S]*?-#|#[^\n]*/g, (m) => (m[0] === '#' ? ' ' : m));
@@ -62,14 +76,16 @@ export function checkPack(files) {
   const error = (file, text) => { errors.push({ file, text }); };
   const warn = (file, text) => { warnings.push({ file, text }); };
 
-  function read(path) {
+  // `must`: the buddy does not read the file otherwise.
+  function read(path, must = false) {
     if (!files.has(path)) return null;
     let text;
     try {
       text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(files.get(path));
     } catch (err) {
-      error(path, 'No está guardado en UTF-8. Vuelve a guardarlo eligiendo esa codificación.');
-      return null;
+      (must ? error : warn)(path, 'No está guardado en UTF-8. Vuelve a guardarlo eligiendo esa codificación, o las tildes saldrán mal.');
+      if (must) return null;
+      text = new TextDecoder('latin1').decode(files.get(path));
     }
     if (text.includes('\0')) {
       error(path, 'Tiene un carácter nulo, y el buddy no lee el archivo.');
@@ -80,17 +96,25 @@ export function checkPack(files) {
 
   // An object, or null once it is said why not.
   function readObject(path) {
-    const text = read(path);
+    const text = read(path, true);
     if (text === null) return null;
     let value;
+    let half = false;
+    const whole = (key, x) => { half ||= [key, x].some((s) => typeof s === 'string' && /\p{Surrogate}/u.test(s)); return x; };
     try {
       // The buddy's parser lets this mark go by.
-      value = JSON.parse(text.replace(/^\ufeff/, ''));
+      value = JSON.parse(text.replace(/^\ufeff/, ''), whole);
     } catch (err) {
-      error(path, 'No es JSON válido. En inglés: ' + err.message);
-      return null;
+      try {
+        value = JSON.parse(lenient(text.replace(/^\ufeff/, '')), whole);
+      } catch (again) {
+        error(path, 'No es JSON válido. En inglés: ' + err.message);
+        return null;
+      }
+      warn(path, 'El buddy lo lee, pero otros programas no: no es JSON válido. En inglés: ' + err.message);
     }
-    if (!isObject(value)) error(path, 'Tiene que ser un objeto: { … }.');
+    if (half) error(path, 'Tiene un «\\ud…» suelto, la mitad de un emoji, y el buddy no lee el archivo.');
+    else if (!isObject(value)) error(path, 'Tiene que ser un objeto: { … }.');
     else if (depthOf(text) > LIMITS.depth) error(path, 'Tiene demasiados niveles, uno dentro de otro.');
     else return value;
     return null;
@@ -125,7 +149,7 @@ export function checkPack(files) {
     for (const [key, value] of Object.entries(given)) {
       const range = Object.hasOwn(MARKOV, key) && MARKOV[key];
       if (key === 'pool') {
-        if (!Object.hasOwn(pools, value)) warn(file, `${where}.pool: «${value}» no está en «pools» de pack.json.`);
+        if (typeof value !== 'string' || !Object.hasOwn(pools, value)) warn(file, `${where}.pool: ${show(value)} no está en «pools» de pack.json.`);
       } else if (!range) {
         warn(file, `${where}.${key}: el buddy no conoce este campo.`);
       } else if (typeof value !== 'number' || value < range[0] || value > range[1]) {
@@ -171,10 +195,10 @@ export function checkPack(files) {
       /[\u0000-\u001f]|^ | $/.test(manifest.name)) {
     warn('pack.json', `name: falta un nombre de hasta ${LIMITS.name} letras. En la lista saldrá otro.`);
   }
-  if (manifest.id !== undefined && !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(manifest.id)) {
+  if (manifest.id !== undefined && !(typeof manifest.id === 'string' && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(manifest.id))) {
     warn('pack.json', 'id: usa minúsculas sin tildes, números y guiones, como "mi-gata".');
   }
-  if (manifest.api_level > LIMITS.api) error('pack.json', `api_level: pide la versión ${manifest.api_level} y este buddy tiene la ${LIMITS.api}.`);
+  if (typeof manifest.api_level === 'number' && manifest.api_level > LIMITS.api) error('pack.json', `api_level: pide la versión ${manifest.api_level} y este buddy tiene la ${LIMITS.api}.`);
 
   const { brain } = manifest;
   if (brain !== undefined && !isObject(brain)) {
@@ -204,7 +228,7 @@ export function checkPack(files) {
       checkFields('pack.json', `moods.${name}.`, mood, LIGHTS);
       if (!Array.isArray(mood.colors)) continue;
       if (mood.colors.length > LIMITS.colors) warn('pack.json', `moods.${name}.colors: caben ${LIMITS.colors} colores.`);
-      for (const c of mood.colors) if (!colorOf(c)) warn('pack.json', `moods.${name}.colors: «${c}» no es un color.`);
+      for (const c of mood.colors) if (typeof c !== 'string' || !colorOf(c)) warn('pack.json', `moods.${name}.colors: ${show(c)} no es un color.`);
     }
   }
 
@@ -236,8 +260,9 @@ export function checkPack(files) {
       if (face.use_markov !== undefined && typeof face.use_markov !== 'boolean') warn(mapPath, name + '.use_markov: tiene que ser true o false.');
       if (face.use_model !== undefined) warn(mapPath, name + '.use_model: el buddy todavía no lo usa.');
     }
-    if (!faces.includes('neutral')) error(mapPath, 'Falta la cara «neutral», y el buddy no usa un pack sin ella.');
     if (faces.length > LIMITS.entries) warn(mapPath, `Son ${faces.length} caras y caben ${LIMITS.entries}: las últimas no están.`);
+    faces.length = Math.min(faces.length, LIMITS.entries);
+    if (!faces.includes('neutral')) error(mapPath, 'Falta la cara «neutral», y el buddy no usa un pack sin ella.');
     if (faces.reduce((n, f) => n + bytes(f) + 3, 0) > LIMITS.names) {
       warn(mapPath, 'Son muchos nombres para el cerebro: no podrá elegir las últimas caras, aunque los reflejos sí.');
     }
@@ -247,7 +272,7 @@ export function checkPack(files) {
   if (moments !== undefined && !isObject(moments)) warn('pack.json', 'moments: tiene que ser un objeto: { … }.');
   for (const [key, face] of Object.entries(isObject(moments) ? moments : {})) {
     if (!MOMENTS.includes(key)) warn('pack.json', `moments.${key}: solo hay ${MOMENTS.join(' y ')}.`);
-    else if (!faces.includes(face)) warn('pack.json', `moments.${key}: no hay ninguna cara «${face}». El buddy usa «neutral».`);
+    else if (!faces.includes(face)) warn('pack.json', `moments.${key}: no hay ninguna cara ${show(face)}. El buddy usa «neutral».`);
   }
 
   // ===== the sentences =====
@@ -270,7 +295,12 @@ export function checkPack(files) {
     const path = 'lines/' + file;
     if (banks.has(path)) { warn(path, `Lo comparten ${quoted([banks.get(path), name])}.`); continue; }
     banks.set(path, name);
-    if (!files.has(path)) { warn(path, `Faltan las frases de «${name}»: el buddy dirá las de «neutral».`); continue; }
+    if (!files.has(path)) {
+      const own = Object.hasOwn(map, name) && map[name].use_markov === true;
+      if (own) error(path, `Faltan las frases de «${name}», y tiene use_markov, que las mezcla. Escríbelas o quita use_markov.`);
+      else warn(path, `Faltan las frases de «${name}»: el buddy dirá ${name === 'neutral' ? '«...» cuando no tenga otra' : 'las de «neutral»'}.`);
+      continue;
+    }
     if (files.get(path).length > LIMITS.file) { warn(path, 'Pasa de 64 KB, y el buddy no lo lee.'); continue; }
     const text = read(path);
     if (text === null) continue;
@@ -280,7 +310,7 @@ export function checkPack(files) {
       warn(path, `El buddy se salta ${long.length === 1 ? 'la línea' : 'las líneas'} ${long.slice(0, 5).join(', ')}${long.length > 5 ? '…' : ''}: ` +
         `pasa${long.length === 1 ? '' : 'n'} de ${LIMITS.line} bytes. Las tildes y la ñ cuentan doble.`);
     }
-    if (!lines.some((s) => s && bytes(s) <= LIMITS.line)) warn(path, `No tiene frases: el buddy dirá las de «neutral».`);
+    if (!lines.some((s) => s && bytes(s) <= LIMITS.line)) warn(path, `No tiene frases: el buddy dirá ${name === 'neutral' ? '«...»' : 'las de «neutral»'}.`);
     said += bytes(text);
   }
   if (said > LIMITS.lines) warn('lines/', `Son demasiadas frases: caben ${LIMITS.lines / 1024} KB entre todas las caras.`);
@@ -295,7 +325,11 @@ export function checkPack(files) {
     warn(script, 'Falta este archivo: el buddy no reaccionará a nada.');
     return { errors, warnings };
   }
-  if (files.get(script).length > LIMITS.script) error(script, 'Pasa de 32 KB, y el buddy no lo carga.');
+  if (files.get(script).length > LIMITS.script) {
+    // And no more about it: looking for the end of a comment is slow in a big one.
+    error(script, 'Pasa de 32 KB, y el buddy no lo carga.');
+    return { errors, warnings };
+  }
   const code = withoutComments(read(script) || '');
   const literals = (call) => {
     const found = new Set();
@@ -323,7 +357,7 @@ export function checkPack(files) {
       warn(script, `buddy.${call}() no existe, y el reflejo falla al llegar ahí.`);
     }
   }
-  for (const [, name] of bare.matchAll(/^\s*import\s+(\w+)/gm)) if (!MODULES.includes(name)) warn(script, `import ${name}: solo se pueden importar ${MODULES.join(', ')}.`);
+  for (const [, name] of bare.matchAll(/^[ \t]*import[ \t]+(\w+)/gm)) if (!MODULES.includes(name)) warn(script, `import ${name}: solo se pueden importar ${MODULES.join(', ')}.`);
   for (const name of ['open', 'bytes']) if (new RegExp('(?<![\\w.])' + name + '\\s*\\(').test(bare)) warn(script, name + '() no está disponible en los reflejos.');
   return { errors, warnings };
 }

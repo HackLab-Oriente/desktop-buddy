@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Revisa packs sin el buddy: node tools/validar-pack.mjs packs/zero mi-gata.zip
-// Sale con 1 si alguno tiene errores. Los avisos no cuentan. Hace falta Node 22.
+// Checks packs without the buddy: node tools/validar-pack.mjs packs/zero mi-gata.zip
+// Exits with 1 if any has errors. Warnings do not count. It needs Node 22.
 //
 // It is the same check as the page «Personalidad». The syntax of main.be is not in
 // it: the buddy looks at that when the pack is put in use.

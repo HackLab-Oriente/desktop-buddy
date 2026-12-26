@@ -188,7 +188,8 @@ expresiones del pack usar ([#74](https://github.com/HackLab-Oriente/desktop-budd
 - **Un reflejo manda más**: el que escuche el mismo evento y cambie la cara, gana.
 
 Vale solo para lo que se le dice al buddy de viva voz. Cuando la pregunta sale de
-un reflejo, la cara la pone el reflejo, como hasta ahora.
+un reflejo, la cara la pone el reflejo, como hasta ahora. El buddy todavía no tiene
+micrófono: nadie publica aún esos eventos.
 
 ### El registro: por qué se pospone
 
@@ -241,8 +242,8 @@ falta. Un booleano dice lo que de verdad pasa: «además, prueba el modelo». Y
 como el valor por defecto es `false`, la expresión normal no escribe nada.
 
 **Pero el nombre no es la defensa: la defensa es el validador.** El validador
-de packs exige `lines/<expresión>.txt` para **toda** expresión, use modelo o
-no. Un pack sin banco está roto de una forma que no se nota hasta que falla el
+de packs mira que esté `lines/<expresión>.txt` para **toda** expresión, use modelo
+o no: es un error si la expresión pide `use_markov`, y un aviso si no. Un pack sin banco está roto de una forma que no se nota hasta que falla el
 modelo, que es el peor momento para enterarse.
 
 ### El modelo es *el* del dispositivo. No hay opciones
@@ -836,9 +837,10 @@ Tres reglas que hacen que esto no muerda:
 
 **Si el pack nuevo reinicia la placa** en los 10 s que siguen al cambio, el
 siguiente arranque vuelve al que había antes, con sus reflejos, y sale
-`pack.failed`. Vale también para los que se eligen desde la web. Hasta que se
-reinicie otra vez, `buddy.pack_load()` no vuelve a cargar ese pack; el dueño sí
-puede insistir desde «Personalidad», donde sale marcado. Si lo que reinicia la
+`pack.failed`. Vale también para los que se eligen desde la web. Hasta que
+alguien elija un pack en «Personalidad», donde ese sale marcado, o se reinicie
+otra vez, `buddy.pack_load()` no carga ninguno: dos packs malos se turnarían
+para reiniciar la placa sin parar. Si lo que reinicia la
 placa son unos reflejos que se acaban de subir, el pack se queda y arranca sin
 ellos, para poder corregirlos.
 

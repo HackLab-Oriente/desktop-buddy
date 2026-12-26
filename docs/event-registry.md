@@ -62,11 +62,12 @@ publican y escuchan cada evento: [event-registry.html](event-registry.html).
 Decidido el 2026-12-26 ([#6](https://github.com/HackLab-Oriente/desktop-buddy/issues/6)),
 con tres payloads que llevan más de un dato: `brain.reply` (JSON),
 `config.changed` (`"device,brain"`) y `face.look` (`"40,-80"`). El bus se queda
-con un string, porque cada evento lo publica un solo sitio del firmware y un
-esquema no evitaría ningún error que hayamos tenido. Las reglas:
+con un string, porque ningún error que hayamos tenido lo habría evitado un
+esquema. Las reglas:
 
 - **Un dato, texto plano.** Varios datos cortos, separados por coma y siempre en
   el mismo orden. JSON solo si ya viene así de fuera, como la respuesta del modelo.
+  Antes de sumar un segundo dato a un evento, consúltalo con su dueño.
 - **Quien publica, valida.** Quien escucha comprueba igual lo que use: un reflejo
   puede publicar casi cualquier evento.
 - **Todo lo que pasa por el bus lo lee cualquier pack.** No hay eventos marcados

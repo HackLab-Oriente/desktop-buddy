@@ -12,7 +12,7 @@ struct Buddy {
   buddy::MomentFace face;
   std::deque<std::string> queue;
   void ask(const std::string& f) { queue.push_back(f); }
-  void begin(const std::string& f) { face.begin(f); ask(f); }
+  void begin(const std::string& f, buddy::Moment m = buddy::Moment::kThinking) { face.begin(m, f); ask(f); }
   void end() { const std::string f = face.end(); if (!f.empty()) ask(f); }
   std::string settle() {
     for (; !queue.empty(); queue.pop_front()) face.on_face(queue.front());
@@ -53,6 +53,27 @@ int main() {
   {  // the same face it had
     Buddy b;
     b.begin("neutral"); b.settle(); b.end(); CHECK(b.settle() == "neutral");
+  }
+  {  // a short press: both moments before either face went through (left it surprised)
+    Buddy b;
+    b.ask("happy"); b.settle();
+    b.begin("surprised"); b.begin("curious"); CHECK(b.settle() == "curious");
+    b.end(); CHECK(b.settle() == "happy");
+    b.begin("surprised"); b.begin("curious"); b.end(); CHECK(b.settle() == "happy");
+    b.begin("surprised"); b.end(); b.begin("curious"); CHECK(b.settle() == "curious");
+    b.end(); CHECK(b.settle() == "happy");
+  }
+  {  // the bus was full and dropped the first one
+    Buddy b;
+    b.begin("surprised"); b.queue.clear(); b.begin("curious"); b.settle(); b.ask("sad"); b.settle();
+    b.end(); CHECK(b.queue.empty() && b.face.now() == "sad");
+  }
+  {  // another question ends while it listens
+    Buddy b;
+    b.begin("surprised", buddy::Moment::kListening); b.settle();
+    CHECK(b.face.end(buddy::Moment::kThinking).empty());
+    b.begin("curious"); b.settle();
+    CHECK(b.face.end(buddy::Moment::kThinking) == "neutral" && b.face.end().empty());
   }
   std::printf(failed ? "%d FAILED\n" : "moments: all tests passed\n", failed);
   return failed != 0;

@@ -224,6 +224,16 @@ int main() {
   new_pack("a crash once it settled is not its fault", LastBoot::kFine, [] { trial_expired(nullptr); });
   new_pack("nor is the owner restarting the board", LastBoot::kFine, [] { g_reason = ESP_RST_SW; });
   new_pack("reflexes uploaded to it answer for themselves", LastBoot::kReflexesFailed, [] { upload(says("c")); });
+  // It blamed the pack in use, hours later, and went back to the one before it.
+  new_pack("one that settled and then asks for a bad one", LastBoot::kReflexesFailed, [] {
+    trial_expired(nullptr);
+    s_asked_by_script = true;
+    trial_begin_candidate();
+  });
+  new_pack("one that settled and is stuck when its reflexes are replaced", LastBoot::kReflexesFailed, [] {
+    trial_expired(nullptr);
+    trial_begin(kStuckRestartUs);
+  });
   new_pack("but not the ones it refused", LastBoot::kNewPackFailed, [] { upload("nope("); });
 
   bus().subscribe("speech.say", [](const Event& ev) { s_said += ev.payload; });
@@ -383,10 +393,10 @@ int main() {
 
   std::string look;
   bus().subscribe("face.look", [&look](const Event& ev) { look += ev.payload + ";"; });
-  check(upload("buddy.face.look(40.7, -80)\nbuddy.face.look('x', nil)\n" + says("L")).status == ReloadStatus::kLoaded,
+  check(upload("buddy.face.look(40.7, -80)\nbuddy.face.look('x', nil)\nbuddy.face.look(nil, 5)\n" + says("L")).status == ReloadStatus::kLoaded,
         "buddy.face.look");
   touched();
-  check(look == "40,-80;0,nil;" || look == "40,-80;0,0;", "whole numbers: " + look);
+  check(look == "40,-80;", "two whole numbers or nothing: " + look);
   check(upload(slurp("../../packs/zero/reflexes/main.be")).status == ReloadStatus::kLoaded, "zero again");
   check(after({{"pack.failed", "x"}}) == "sadNo pude con ese pack.", "and it says when a pack failed");
 

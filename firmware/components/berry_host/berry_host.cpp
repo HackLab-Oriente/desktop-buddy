@@ -91,7 +91,8 @@ constexpr int64_t kStuckRestartUs = 1000 * 1000;   // time for the answer to lea
 
 void trial_expired(void*) {
   if (s_settling) {
-    s_trial = 0;
+    // Both: a later trial, in this same boot, is not about that pack any more.
+    s_trial = s_new_pack = 0;
     return;
   }
   // A candidate is not main.be yet, or has just become it and has not failed:
@@ -263,7 +264,7 @@ buddy.led = module('led')
 buddy.led.mood = def (m) bz_emit('led.mood', m) end
 buddy.face = module('face')
 buddy.face.emotion = def (e) bz_emit('face.emotion', e) end
-buddy.face.look = def (x, y) bz_emit('face.look', str(int(x)) + ',' + str(int(y))) end
+buddy.face.look = def (x, y) x = int(x) y = int(y) if x != nil && y != nil bz_emit('face.look', str(x) + ',' + str(y)) end end
 buddy.say = def (text) bz_emit('speech.say', str(text)) end
 buddy.line = def (expression) bz_emit('speech.line', expression == nil ? '' : str(expression)) end
 buddy.hint = def (text) bz_emit('face.say', str(text)) end

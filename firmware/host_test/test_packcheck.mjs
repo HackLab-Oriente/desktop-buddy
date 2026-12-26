@@ -46,7 +46,8 @@ for (const moment of MOMENTS) assert(parse.includes(`get_string(moments, "${mome
 const prelude = source('components/berry_host/berry_host.cpp');
 assert.deepEqual([...prelude.matchAll(/^buddy\.([\w.]+) = def/gm)].map((m) => m[1]).sort(), [...CALLS].sort());
 const registry = source('../docs/event-registry.md').split('## Eventos actuales')[1].split('## Eventos propuestos')[0];
-for (const [, name] of registry.matchAll(/^\| `([\w.]+)`/gm)) assert(EVENTS.includes(name), name + ' is not in EVENTS');
+// Both ways: one that nobody publishes yet is one that a reflex waits for in vain.
+assert.deepEqual([...registry.matchAll(/^\| `([\w.]+)`/gm)].map((m) => m[1]).sort(), [...EVENTS].sort());
 
 // ===== the packs of the repository =====
 function folder(path) {
@@ -131,7 +132,31 @@ finds('warning', faces((f) => { f.happy.eye = 7; }), map, 'happy.eye');
 finds('warning', faces((f) => { f.happy.colour = '#fff'; }), map, 'happy.colour');
 finds('warning', faces((f) => { f.happy.color = '#fff'; }), map, '#fff');
 finds('warning', faces((f) => { f.happy.mood = 'fiesta'; }), map, 'fiesta');
-finds('warning', { 'lines/happy.txt': null }, 'lines/happy.txt', 'Faltan');
+finds('error', { 'lines/happy.txt': null }, 'lines/happy.txt', 'use_markov');
+const plain = faces((f) => { for (const face of Object.values(f)) delete face.use_markov; });
+finds('warning', { ...plain, 'lines/happy.txt': null }, 'lines/happy.txt', 'las de «neutral»');
+finds('warning', { ...plain, 'lines/neutral.txt': null }, 'lines/neutral.txt', '«...»');
+// The buddy takes these, so they must not stop an upload.
+finds('warning', { 'lines/happy.txt': Buffer.from('Ma\xf1ana.', 'latin1') }, 'lines/happy.txt', 'UTF-8');
+finds('warning', { [main]: Buffer.from('# \xf1\n', 'latin1') }, main, 'UTF-8');
+finds('warning', { [map]: zero.get(map) + ' ,' }, map, 'JSON');
+finds('warning', { [map]: String(zero.get(map)).replace('{', '{ "a\tb": {"use_markov": false},') .replace('"a\tb"', '"happy"').replace('"use_markov": false', '"mood": "ca\tlm"') }, map, 'JSON');
+// And these it does not.
+finds('error', pack((p) => { p.name = '\ud800'; }), 'pack.json', 'emoji');
+const crowd = Object.fromEntries([...Array(64).keys()].map((i) => ['f' + i, {}]));
+assert(check({ [map]: JSON.stringify({ ...crowd, neutral: {} }) }).errors.some((e) => e.text.includes('neutral')));
+// It threw, and the page blamed the connection.
+const odd = { toString: 1, valueOf: 1 };
+checkPack(new Map(Object.entries({
+  'pack.json': { name: odd, id: odd, api_level: odd, brain: odd, voice: odd, markov: { pool: odd, order: odd }, pools: { a: [odd] },
+    moods: { calm: { colors: [odd], anim: odd } }, moments: { thinking: odd }, expressions: { map: odd } },
+  [map]: { neutral: { mood: odd, color: odd, eye: { shape: odd }, markov: { pool: odd } }, happy: odd },
+}).map(([path, value]) => [path, Buffer.from(JSON.stringify(value))])));
+// 9 s of a frozen tab, and 0.5 s with the size it may have.
+const slow = performance.now();
+check(be('#-\n'.repeat(80000)));
+check(be('\n'.repeat(32 * 1024)));
+assert(performance.now() - slow < 400, 'too slow');
 finds('warning', { 'lines/happy.txt': '\n \n' }, 'lines/happy.txt', 'No tiene frases');
 finds('warning', { 'lines/happy.txt': 'Hola.\n' + 'ñ'.repeat(61) }, 'lines/happy.txt', 'línea 2');
 finds('warning', { 'lines/hapy.txt': 'Hola.' }, 'lines/hapy.txt', 'Ninguna cara');

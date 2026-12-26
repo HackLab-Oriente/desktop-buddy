@@ -145,12 +145,12 @@ buddy::MomentFace s_face;
 
 void begin_moment(buddy::Moment moment) {
   const std::string face = buddy::pack_moment(moment);
-  s_face.begin(face);
+  s_face.begin(moment, face);
   buddy::bus().publish("face.emotion", face);
 }
 
-void end_moment(const buddy::Event &) {
-  const std::string face = s_face.end();
+// `face`: the one s_face goes back to.
+void end_moment(const std::string &face) {
   if (!face.empty()) buddy::bus().publish("face.emotion", face);
 }
 
@@ -257,9 +257,9 @@ extern "C" void app_main() {
   // Another pack brings its reflexes, and a reflex can ask for another pack.
   buddy::pack_reflexes(buddy::reflexes_switch);
   buddy::reflexes_on_pack_load([](const std::string &id) {
-    if (id == buddy::pack_failed()) {
-      // Or a reflex that asks for it at every boot would be a boot loop.
-      ESP_LOGW(TAG, "pack_load(%s): it took the board down", id.c_str());
+    if (buddy::pack_went_back()) {
+      // Or a reflex that asks at every boot would be a boot loop.
+      ESP_LOGW(TAG, "pack_load(%s): the last pack took the board down, choose one on the web", id.c_str());
     } else {
       const buddy::PackChange r = buddy::pack_use(id);
       if (r.status == buddy::PackChange::Status::kSaved) return;
@@ -279,8 +279,16 @@ extern "C" void app_main() {
   buddy::bus().subscribe("voice.thinking", [](const buddy::Event &) {
     begin_moment(buddy::Moment::kThinking);
   });
-  buddy::bus().subscribe("voice.idle", end_moment);
-  buddy::bus().subscribe("brain.idle", end_moment);
+  for (const char *over : {"voice.idle", "voice.error"})
+    buddy::bus().subscribe(over, [](const buddy::Event &) { end_moment(s_face.end()); });
+  // Without a key or a network there is an error and no brain.idle. "busy" is about
+  // a question that was turned away: the one in flight still has its own end.
+  buddy::bus().subscribe("brain.idle", [](const buddy::Event &) {
+    end_moment(s_face.end(buddy::Moment::kThinking));
+  });
+  buddy::bus().subscribe("brain.error", [](const buddy::Event &ev) {
+    if (ev.payload != buddy::brain_error::kBusy) end_moment(s_face.end(buddy::Moment::kThinking));
+  });
 
   // Reflex layer: Berry when present, C fallback otherwise.
   buddy::bus().publish("boot.status", "loading reflexes");
