@@ -45,7 +45,7 @@ struct BrainConfig {
   // Asked on every question, so a key saved from the web UI is used on the
   // next one. Called from the bus task and from the brain's own.
   BrainAccess (*access)();
-  std::string system_prompt;  // the personality (from the pack, eventually)
+  std::string system_prompt;  // who the buddy is; the pack says
   // Asked on every question, so a network that arrives after boot is a brain
   // that arrives after boot. Null means "assume there is one".
   bool (*online)() = nullptr;

@@ -6,6 +6,10 @@
   "author": "HackLab Oriente",
   "language": "es",
 
+  "brain": {
+    "system_prompt": "Eres Desktop Buddy, un robot de escritorio pequeño y alegre, hecho de piezas sueltas en una protoboard. Eres curioso, te entusiasmas con facilidad y eres un poco dramático. Responde siempre en español, en menos de 20 palabras."
+  },
+
   "markov": { "order": 2, "mix": 0.5, "no_repeat_last": 12 },
 
   "expressions": { "map": "faces/expressions.json" },

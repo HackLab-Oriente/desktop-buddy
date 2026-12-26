@@ -157,6 +157,65 @@ inline bool has_object_member(const char* json, const char* key) {
   return present;
 }
 
+// Sent with every question, and held in internal RAM several times over while
+// one is in flight.
+constexpr size_t kMaxSystemPrompt = 2048;
+
+// Strict: no overlong forms, no surrogates, nothing past U+10FFFF.
+inline bool utf8_ok(const std::string& s) {
+  for (size_t i = 0; i < s.size();) {
+    const unsigned char c = s[i++];
+    if (c < 0x80) continue;
+    int more;
+    unsigned char lo = 0x80, hi = 0xBF;   // range of the second byte
+    if (c >= 0xC2 && c <= 0xDF) more = 1;
+    else if (c >= 0xE0 && c <= 0xEF) {
+      more = 2;
+      if (c == 0xE0) lo = 0xA0;
+      if (c == 0xED) hi = 0x9F;
+    } else if (c >= 0xF0 && c <= 0xF4) {
+      more = 3;
+      if (c == 0xF0) lo = 0x90;
+      if (c == 0xF4) hi = 0x8F;
+    } else return false;
+    for (; more > 0; more--, lo = 0x80, hi = 0xBF) {
+      if (i >= s.size()) return false;
+      const unsigned char d = s[i++];
+      if (d < lo || d > hi) return false;
+    }
+  }
+  return true;
+}
+
+// brain.system_prompt of the manifest, or empty. `problem` says what is wrong
+// with one that is there and cannot be used; null if nothing is.
+inline std::string parse_system_prompt(const std::string& manifest,
+                                       const char** problem) {
+  *problem = nullptr;
+  if (manifest.empty()) return "";
+  cJSON* root = depth_ok(manifest.c_str()) ? cJSON_Parse(manifest.c_str()) : nullptr;
+  if (!cJSON_IsObject(root)) {
+    cJSON_Delete(root);
+    *problem = "is not a JSON object";
+    return "";
+  }
+  std::string out;
+  const cJSON* brain = cJSON_GetObjectItemCaseSensitive(root, "brain");
+  const cJSON* p = cJSON_GetObjectItemCaseSensitive(brain, "system_prompt");
+  if (brain && !cJSON_IsObject(brain)) *problem = "brain is not an object";
+  else if (p && !cJSON_IsString(p)) *problem = "brain.system_prompt is not text";
+  else if (p) out = p->valuestring;
+  cJSON_Delete(root);
+
+  if (out.size() > kMaxSystemPrompt)
+    *problem = "brain.system_prompt is over 2048 bytes";
+  // A file saved as Latin-1 parses, and then the API refuses every question.
+  else if (!utf8_ok(out))
+    *problem = "brain.system_prompt is not UTF-8";
+  if (*problem || out.find_first_not_of(" \t\r\n") == std::string::npos) return "";
+  return out;
+}
+
 // { "<name>": { "eye": {...}, "blink_ms": N, "color": "#rrggbb",
 //               "mood": "..." }, ... }
 inline bool parse_expressions(const char* json, std::vector<Emotion>& out) {

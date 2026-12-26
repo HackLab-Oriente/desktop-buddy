@@ -51,6 +51,12 @@ static const char *TAG = "buddy";
 
 namespace {
 
+// For a pack that does not say who the buddy is. It picks no language: only a
+// pack knows its own.
+constexpr char kBuiltInCharacter[] =
+    "You are Desktop Buddy, a small, cheerful desktop robot. Answer in the "
+    "language you are spoken to, in under 20 words.";
+
 // Deliberately NOT ESP_ERROR_CHECK. This now runs before face_start(), so an
 // abort here is a black screen and a silent boot loop -- the buddy would have
 // no way to say what happened. A missing or corrupt storage partition costs
@@ -337,13 +343,9 @@ extern "C" void app_main() {
         const buddy::Config config = buddy::config_get();
         return buddy::BrainAccess{config.brain_api_key, config.brain_model};
       },
-      .system_prompt =
-          // This makes every pack answer in Spanish: nothing reads "language"
-          // from pack.json yet. The persona moves there in milestone C.
-          "Eres Desktop Buddy, un robot de escritorio pequeño y alegre, hecho "
-          "de piezas sueltas en una protoboard. Eres curioso, te entusiasmas "
-          "con facilidad y eres un poco dramático. Responde siempre en español, en "
-          "menos de 20 palabras.",
+      .system_prompt = buddy::pack_system_prompt().empty()
+                           ? kBuiltInCharacter
+                           : buddy::pack_system_prompt(),
       .online = buddy::wifi_online,
   });
 

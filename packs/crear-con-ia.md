@@ -52,8 +52,9 @@ Lee el código antes de subirlo, sobre todo si viene de alguien que no conoces.
 | Caras: ojos, parpadeo y color | `faces/expressions.json` | hay que compilar y flashear |
 | Frases propias, una por línea | `lines/<cara>.txt` | hay que compilar y flashear |
 | Animaciones del anillo de luz | `moods` en `pack.json` | hay que compilar y flashear |
+| Carácter: quién es y cómo habla | `brain.system_prompt` en `pack.json` | hay que compilar y flashear |
 
-Para los tres últimos se edita `packs/zero/` en un clon del repositorio.
+Para los cuatro últimos se edita `packs/zero/` en un clon del repositorio.
 **Flashear también reemplaza el `main.be`** por el de `packs/zero`, así que
 guarda antes el que hayas editado en la web.
 
@@ -113,8 +114,8 @@ temperatura o presencia. Un pack no puede hacer nada «cada cinco minutos» ni
 - Repartirse en varios archivos `.be`. Solo se carga `main.be`.
 - Cambiar los bancos de frases de `lines/` desde la web. Con `buddy.line` usa los
   que ya están grabados; las frases nuevas van dentro de `main.be`, con `buddy.say`.
-- Cambiar el carácter base del cerebro, que está en el firmware. Sí puede
-  describir el personaje dentro de cada `buddy.ask`.
+- Cambiar el carácter (`brain.system_prompt`) desde la web. Sí puede describir
+  otro personaje dentro de cada `buddy.ask`.
 
 ## Límites
 
