@@ -87,8 +87,7 @@ miembro del lab que cablee un S3 se topará con las mismas.
   de la cara a color corre además con 6144.
 - **El tacto lee al revés en el S3.** En el ESP32 clásico un toque *baja* la
   lectura de capacitancia; en el **S3 la sube** — polaridad opuesta. El
-  driver ramifica por versión de hardware (dispara por encima de la línea
-  base en el S3, por debajo en el clásico). Si el tacto nunca dispara, mira
+  firmware solo admite la del S3: dispara por encima de la línea base. Si el tacto nunca dispara, mira
   la línea de debug `raw=… baseline=…`: tocar debería empujar `raw` ~30% por
   *encima* de la base en el S3.
 - **Mismatch de Python `python` vs `python3`.** Si un build de CLI se queja

@@ -7,7 +7,7 @@ using namespace buddy;
 // #81 made the 10 s gesture swallow the release: no touch.pet, so the ring kept
 // the "thinking" spin a pack starts on touch.down until the next touch.
 void test_hold_then_release_is_still_a_pet() {
-    TouchGesturesFSM fsm(100, 115, true); // baseline 100, threshold 115, raises
+    TouchGesturesFSM fsm(100); // baseline 100, so threshold 115
     
     // Initial stabilization
     assert(fsm.update(100, 0) == TouchGesturesFSM::Action::NONE);
@@ -42,7 +42,7 @@ void test_hold_then_release_is_still_a_pet() {
 
 // One sample of the finger lifting at the threshold must not lose either event.
 void test_release_around_the_threshold() {
-    TouchGesturesFSM fsm(100, 115, true);
+    TouchGesturesFSM fsm(100);
     assert(fsm.update(120, 0) == TouchGesturesFSM::Action::NONE);
     assert(fsm.update(120, 25) == TouchGesturesFSM::Action::DOWN);
     assert(fsm.update(100, 10025) == TouchGesturesFSM::Action::HOLD);
@@ -50,7 +50,7 @@ void test_release_around_the_threshold() {
 }
 
 void test_poke_and_pet() {
-    TouchGesturesFSM fsm(100, 115, true); 
+    TouchGesturesFSM fsm(100); 
     
     // POKE: touch down, then release quickly (<400ms)
     assert(fsm.update(120, 10) == TouchGesturesFSM::Action::NONE);
@@ -66,7 +66,7 @@ void test_poke_and_pet() {
 }
 
 void test_debounce_noise() {
-    TouchGesturesFSM fsm(100, 115, true); 
+    TouchGesturesFSM fsm(100); 
     
     // Noise spike (only 1 sample above threshold)
     assert(fsm.update(120, 10) == TouchGesturesFSM::Action::NONE);

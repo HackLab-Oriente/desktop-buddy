@@ -39,7 +39,7 @@ máximo:
 | respuesta | qué significa |
 |---|---|
 | 200 `saved` | guardado y ya en uso |
-| 200 `restarting` | cambia la red: el buddy se reinicia para conectarse |
+| 200 `restarting` | cambia la red: el buddy se reinicia para conectarse. Se responde antes de guardarla, porque la respuesta viaja por la red que se va a cortar; si no se pudo guardar, vuelve con la anterior |
 | 422 y un nombre de campo, como `wifi.psk` | ese campo está mal y no se guardó nada. Nunca repite el valor |
 | 500 `not saved` | falló la memoria. Puede haberse guardado una parte |
 
@@ -240,6 +240,11 @@ el portal, y el buddy sigue vivo mientras reintenta la red en segundo plano.
 | BOOT mantenido 10 s | reset de fábrica: borra la partición NVS entera |
 | 10 min sin nadie unido al AP, o 30 min en total | cierra el portal y vuelve a la red guardada. Sin red guardada, el WiFi queda apagado hasta mantener BOOT 3 s o reiniciar |
 
+Mientras la red nueva no conecte, el formulario del portal dice qué falló (la
+contraseña, que no encontró la red o el tipo de seguridad) y trae puesto el
+nombre. La contraseña no vuelve nunca. Si la red no se puede guardar, el portal
+sigue abierto y lo dice, sin reiniciar.
+
 Una clave mal puesta por `menuconfig` no abre el portal sola: para el firmware es
 igual que un router apagado. Se corrige recompilando o con BOOT.
 
@@ -361,6 +366,11 @@ ser lo que pasa por inercia y pasa a ser algo que alguien eligió.
   clave de la flash. ESP-IDF sabe cifrar NVS sobre flash encryption, pero eso
   complica el flasheo lo bastante como para estorbar en un taller. Se acepta,
   **y consta como decisión y no como olvido**.
+
+- **Se aceptan redes WPA**, no solo WPA2, porque hay sitios donde no se puede
+  cambiar el router. En ellas el cifrado es débil, y un router que ofrezca las
+  dos probablemente se puede forzar a WPA desde cerca. El web UI va sin TLS: en
+  una red así no conviene escribir claves. WEP se sigue rechazando.
 
 ### Lo que reduce el problema
 
