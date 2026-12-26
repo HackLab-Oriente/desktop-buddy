@@ -54,6 +54,10 @@ Lee el código antes de subirlo, sobre todo si viene de alguien que no conoces.
 | Luces de cada cara | `moods` en `pack.json` | desde la página «Personalidad», al instante |
 | Carácter: quién es y cómo habla | `brain.system_prompt` en `pack.json` | desde la página «Personalidad», al instante |
 
+La página cambia una cara a la vez. Para escribir los archivos enteros, o unas
+luces que compartan varias caras, se edita `packs/zero/` en un clon del
+repositorio, y hay que compilar y flashear.
+
 El pack que trae el firmware, `zero`, no se modifica: el primer cambio que
 guardas desde la web crea tu propia copia, y el buddy usa esa. **Flashear no toca
 tu copia**, así que tampoco le lleva los cambios de `packs/zero`. Para volver a
@@ -226,8 +230,9 @@ end)
 
 ## Caras y luces propias
 
-Solo si la persona puede compilar y flashear. En `faces/expressions.json`, cada
-cara es una entrada. `neutral` es obligatoria. Los nombres van en UTF-8 y sin repetir.
+Desde la página «Personalidad» se hacen con controles, sin archivos: dile a la
+persona qué valor poner en cada uno. Si puede compilar y flashear, dale los
+archivos. En `faces/expressions.json`, cada cara es una entrada. `neutral` es obligatoria. Los nombres van en UTF-8 y sin repetir.
 
 ```json
 "orgulloso": {
@@ -240,12 +245,27 @@ cara es una entrada. `neutral` es obligatoria. Los nombres van en UTF-8 y sin re
 
 | Campo | Valores |
 |---|---|
-| `width`, `height` | 1 a 120 píxeles |
+| `width`, `height` | 1 a 120. Cada unidad son 2,6 píxeles; lo normal es 26 y 30 |
 | `openness` | 1 a 100: qué tan abierto está el ojo |
 | `lift` | 0 a 60: sube el párpado de abajo, como al sonreír |
+| `shape` | `round`, `heart`, `star`, `cross` o `arc` |
+| `corner` | 0 a 50: qué tan redondas son las esquinas de `round` |
+| `count` | 1 (cíclope) o 2 |
+| `gap` | 0 a 90: distancia de cada ojo al centro |
+| `y` | −60 a 60: más es más abajo |
+| `tilt` | −45 a 45 grados, en espejo: más sube las puntas de adentro |
+| `second` | 20 a 200: tamaño del segundo ojo, en % del primero |
 | `brow` | inclina el párpado de arriba: `-1` triste, `0` recto, `1` enojado |
 | `blink_ms` | 200 a 60000: cada cuánto parpadea |
+| `color`, `color2` | `"#rrggbb"`. El segundo solo cuenta con `"fill": "two"` |
+| `fill` | `shade`, `two` (dos colores) o `rainbow` |
+| `flow` | `true`: el arcoíris se mueve |
+| `mouth` | `none`, `smile`, `sad`, `flat`, `open`, `cat` o `teeth` |
+| `cheeks` | `true`: mejillas |
+| `pupil`, `pupil_size` | `none`, `round`, `slit` o `shine`; 10 a 90 |
 | `mood` | la animación del anillo que acompaña a la cara |
+
+De `width` a `brow` van dentro de `eye`; el resto, fuera.
 
 En `moods`, dentro de `pack.json`:
 
@@ -255,10 +275,11 @@ En `moods`, dentro de `pack.json`:
 
 | Campo | Valores |
 |---|---|
-| `anim` | `solid`, `breathe`, `spin`, `pulse` u `off` |
+| `anim` | `solid`, `breathe`, `spin`, `pulse`, `flow` (los colores giran) u `off` |
 | `period_ms` | 80 a 600000: lo que dura un ciclo |
 | `floor` | 0 a 1: el brillo mínimo |
-| `dir` | `cw` o `ccw`, solo para `spin` |
+| `dir` | `cw` o `ccw`, para `spin` y `flow` |
+| `spread` | `true`: todos los colores a la vez, repartidos por el anillo |
 | `colors` | hasta 8 colores. Sin ellos, usa el color de la cara |
 
 ### Frases

@@ -14,27 +14,57 @@ const REST = {
 };
 const LIGHTS = { anim: 'breathe', period_ms: 3200, floor: 0.06, dir: 'cw', spread: false, colors: [] };
 
-const isColor = (c) => /^#[0-9a-f]{6}$/i.test(c);
+// The moods of a buddy whose pack declares none.
+export const BUILT_IN = {
+  calm: {}, excited: { period_ms: 700, floor: 0.18 }, thinking: { anim: 'spin', period_ms: 480, floor: 0 }, off: { anim: 'off' },
+};
 
-// What is there and of the right type, over the defaults.
+// What the firmware does with a pack that was written by hand: pack_parse.h.
+const RANGES = {
+  width: [1, 120], height: [1, 120], openness: [1, 100], lift: [0, 60], brow: [-1, 1],
+  corner: [0, 50], count: [1, 2], gap: [0, 90], y: [-60, 60], tilt: [-45, 45], second: [20, 200],
+  blink_ms: [200, 60000], pupil_size: [10, 90], period_ms: [80, 600000], floor: [0, 1],
+};
+const WORDS = {
+  shape: ['round', 'heart', 'star', 'cross', 'arc'],
+  fill: ['shade', 'two', 'rainbow'],
+  mouth: ['none', 'smile', 'sad', 'flat', 'open', 'cat', 'teeth'],
+  pupil: ['none', 'round', 'slit', 'shine'],
+  anim: ['solid', 'breathe', 'spin', 'pulse', 'flow', 'off'],
+  dir: ['cw', 'ccw'],
+};
+const colorOf = (c) => (/^#?[0-9a-f]{6}$/i.test(c) ? '#' + c.slice(-6).toLowerCase() : null);
+
+// What is there and makes sense, over the defaults.
 function fill(defaults, given) {
   const out = { ...defaults };
   for (const key in defaults) {
-    const value = (given || {})[key];
-    if (typeof value === typeof defaults[key] && (!key.startsWith('color') || key === 'colors' || isColor(value))) out[key] = value;
+    let value = (given || {})[key];
+    if (typeof value !== typeof defaults[key]) continue;
+    if (key === 'color' || key === 'color2') value = colorOf(value);
+    if (WORDS[key] && !WORDS[key].includes(value)) continue;
+    if (RANGES[key]) {
+      value = Math.min(RANGES[key][1], Math.max(RANGES[key][0], value));
+      if (key !== 'floor') value = Math.trunc(value);
+    }
+    if (value !== null) out[key] = value;
   }
   return out;
 }
 
 // An entry of the expressions file as one flat object, and back.
-export const readFace = (entry) => ({ ...fill(EYE, (entry || {}).eye), ...fill(REST, entry) });
+export function readFace(entry) {
+  const face = { ...fill(EYE, (entry || {}).eye), ...fill(REST, entry) };
+  if (face.fill === 'two' && !colorOf(entry.color2)) face.color2 = '#000000';   // the buddy's own default
+  return face;
+}
 export function writeFace(face) {
   const pick = (keys) => Object.fromEntries(Object.keys(keys).map((k) => [k, face[k]]));
   return { eye: pick(EYE), ...pick(REST) };
 }
 export function readLights(mood) {
   const lights = fill(LIGHTS, mood);
-  return { ...lights, colors: Array.isArray(lights.colors) ? lights.colors.filter(isColor) : [] };
+  return { ...lights, colors: Array.isArray(lights.colors) ? lights.colors.map(colorOf).filter(Boolean).slice(0, 8) : [] };
 }
 
 const parts = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));

@@ -3,7 +3,7 @@
 
 import { FACES, LIGHTS } from './blockdefs.js';
 import { change, config, el, loadConfig, request } from './buddy.js';
-import { animate, drawFace, readFace, readLights, writeFace } from './face.js';
+import { animate, BUILT_IN, drawFace, readFace, readLights, writeFace } from './face.js';
 import './terminal.js';
 
 const MAX_PROMPT = 1024;
@@ -46,7 +46,7 @@ function readPack(json) {
   const manifest = JSON.parse(sent.manifest);
   let map = {};
   try { map = JSON.parse(sent.expressions); } catch (err) { console.error(err); }   // it keeps its built-in faces
-  const moods = manifest.moods || {};
+  const moods = manifest.moods || BUILT_IN;
   const faces = new Map();
   for (const [name, text] of Object.entries(sent.lines)) {
     // The buddy lists the faces of the active pack, also for another one.
@@ -262,7 +262,7 @@ function showColors(face) {
 
 function renderFields() {
   const face = now.faces.get(openName);
-  const names = Object.keys(now.moods).filter((m) => !m.startsWith('face:'));
+  const names = Object.keys(now.moods).filter((m) => m && !m.startsWith('face:'));
   const label = (m) => { const known = LIGHTS.find(([, n]) => n === m); return known ? known[0] : m; };
   const mood = face.look.mood;
   lampChoice.replaceChildren(
@@ -348,7 +348,7 @@ const WRONG = {
   'expression': 'El buddy no conoce esta cara. Vuelve a cargar la página.',
   'expression.name': 'El buddy no puede usar ese nombre: es muy largo, tiene signos raros o se parece demasiado al de otra cara.',
   'expression.many': 'Ya son 64 caras, y no caben más.',
-  'lights': 'Este pack no admite más luces propias.',
+  'lights': 'Ya son 64 luces en este pack, y no caben más.',
 };
 
 function failure(res) {

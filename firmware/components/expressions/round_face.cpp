@@ -111,8 +111,6 @@ void build_cache() {
 }
 
 // Where a moving rainbow is: once around in 14 s.
-float rainbow_turn() { return (esp_timer_get_time() / 1000 % 14400) / 14400.f; }
-
 // How long a full eye frame costs, averaged over a window. Cheap enough to
 // leave in (two timer reads per frame) and it is what catches a regression:
 // the budget is ~27.9 ms/frame at 240 MHz, of which 23.1 ms is the SPI push
@@ -143,7 +141,7 @@ void draw_eyes_inner(int open_pct, int gx, int gy) {
     // column the cache had already cut.
     render_frame([&] {
       paint_still(fb, *s_face, open_pct, gx, gy);
-      paint_live(fb, *s_face, open_pct, gx, gy, rainbow_turn());
+      paint_live(fb, *s_face, open_pct, gx, gy, rainbow_turn(esp_timer_get_time()));
     });
     return;
   }
@@ -156,7 +154,7 @@ void draw_eyes_inner(int open_pct, int gx, int gy) {
     if (abs(kLevels[i] - open_pct) < abs(kLevels[li] - open_pct)) li = i;
   render_frame([&] {
     cache[li].pushSprite(&spr, gx, gy, TFT_BLACK);  // black = transparent
-    paint_live(fb, *s_face, kLevels[li], gx, gy, rainbow_turn());
+    paint_live(fb, *s_face, kLevels[li], gx, gy, rainbow_turn(esp_timer_get_time()));
   });
 }
 
@@ -519,7 +517,9 @@ void face_task(void*) {
       draw_eyes(100, gaze_x, gaze_y);
       next_saccade = now + 800 + esp_random() % 2500;
     }
-    vTaskDelay(pdMS_TO_TICKS(40));
+    // Most of a frame is the push to the panel, which leaves nothing for the ring:
+    // a face that never stops drawing does it less often.
+    vTaskDelay(pdMS_TO_TICKS(moves(*s_face) ? 100 : 40));
   }
 }
 

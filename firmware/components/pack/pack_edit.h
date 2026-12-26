@@ -217,25 +217,43 @@ inline std::string without_member(const std::string& json, const std::string& ke
   });
 }
 
-inline std::string with_mood(const std::string& manifest, const std::string& name, const Mood* m) {
+inline bool write_mood(cJSON* moods, const std::string& name, const Mood& m) {
+  cJSON* o = cJSON_CreateObject();
+  cJSON* colors = m.colors.empty() ? nullptr : cJSON_CreateArray();
+  for (const Rgb& c : m.colors) cJSON_AddItemToArray(colors, color_json(c.r, c.g, c.b));
+  return set_member(moods, name.c_str(), o) &&
+         set_member(o, "anim", cJSON_CreateString(kAnims[static_cast<int>(m.anim)])) &&
+         set_member(o, "period_ms", cJSON_CreateNumber(m.period_ms)) &&
+         // In thousandths, or 0.06 is written with all the digits of a float.
+         set_member(o, "floor", cJSON_CreateNumber(std::round(m.floor * 1000.0) / 1000.0)) &&
+         set_or_drop(o, "dir", m.dir < 0, cJSON_CreateString("ccw")) &&
+         set_or_drop(o, "spread", m.spread, cJSON_CreateTrue()) &&
+         (!colors || set_member(o, "colors", colors));
+}
+
+// `instead` are the moods of a pack that declares none: with one of its own it
+// would lose them.
+inline std::string with_mood(const std::string& manifest, const std::string& name, const Mood& m,
+                             const std::vector<Mood>& instead) {
   return rewrite(manifest, [&](cJSON* root) {
     cJSON* moods = cJSON_GetObjectItemCaseSensitive(root, "moods");
-    if (!m) {
-      cJSON_DeleteItemFromObjectCaseSensitive(moods, name.c_str());
-      return true;
+    if (!moods) {
+      moods = cJSON_CreateObject();
+      if (!set_member(root, "moods", moods)) return false;
+      for (const Mood& b : instead)
+        if (!write_mood(moods, b.name, b)) return false;
     }
-    if (!cJSON_IsObject(moods)) return false;   // the built-in ones, which are not in the file
-    cJSON* o = cJSON_CreateObject();
-    cJSON* colors = m->colors.empty() ? nullptr : cJSON_CreateArray();
-    for (const Rgb& c : m->colors) cJSON_AddItemToArray(colors, color_json(c.r, c.g, c.b));
-    return set_member(moods, name.c_str(), o) &&
-           set_member(o, "anim", cJSON_CreateString(kAnims[static_cast<int>(m->anim)])) &&
-           set_member(o, "period_ms", cJSON_CreateNumber(m->period_ms)) &&
-           // In thousandths, or 0.06 is written with all the digits of a float.
-           set_member(o, "floor", cJSON_CreateNumber(std::round(m->floor * 1000.0) / 1000.0)) &&
-           set_or_drop(o, "dir", m->dir < 0, cJSON_CreateString("ccw")) &&
-           set_or_drop(o, "spread", m->spread, cJSON_CreateTrue()) &&
-           (!colors || set_member(o, "colors", colors));
+    return cJSON_IsObject(moods) && write_mood(moods, name, m);
+  });
+}
+
+inline std::string without_mood(const std::string& manifest, const std::string& name) {
+  return rewrite(manifest, [&](cJSON* root) {
+    cJSON* moods = cJSON_GetObjectItemCaseSensitive(root, "moods");
+    cJSON_DeleteItemFromObjectCaseSensitive(moods, name.c_str());
+    // The loader takes an empty section for a broken pack.
+    if (cJSON_IsObject(moods) && !moods->child) cJSON_DeleteItemFromObjectCaseSensitive(root, "moods");
+    return true;
   });
 }
 

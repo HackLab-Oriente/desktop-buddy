@@ -4,11 +4,10 @@
 #include <utility>
 
 namespace buddy {
-namespace {
 
 // The fallback set: exactly the four that were hard-coded before packs, so a
 // board with no pack behaves as it always did.
-const std::vector<Mood>& builtins() {
+const std::vector<Mood>& builtin_moods() {
   static const std::vector<Mood> v = {
       {"calm",     Anim::Breathe, 3200, 0.06f, 1, {}},
       {"excited",  Anim::Breathe,  700, 0.18f, 1, {}},
@@ -18,9 +17,11 @@ const std::vector<Mood>& builtins() {
   return v;
 }
 
+namespace {
+
 std::mutex s_mu;
 Moods& table() {
-  static Moods t = std::make_shared<const std::vector<Mood>>(builtins());
+  static Moods t = std::make_shared<const std::vector<Mood>>(builtin_moods());
   return t;
 }
 

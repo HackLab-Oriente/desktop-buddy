@@ -1,6 +1,7 @@
 #include "pack.h"
 
 #include <cstdio>
+#include <cstring>
 #include <algorithm>
 #include <mutex>
 #include <string>
@@ -95,7 +96,8 @@ std::string expressions_path(const std::string& json) {
   const cJSON* ex = cJSON_GetObjectItemCaseSensitive(root, "expressions");
   if (cJSON_IsObject(ex)) {
     const cJSON* map = cJSON_GetObjectItemCaseSensitive(ex, "map");
-    if (cJSON_IsString(map) && map->valuestring && rel_path_ok(map->valuestring))
+    if (cJSON_IsString(map) && map->valuestring && rel_path_ok(map->valuestring) &&
+        !std::strstr(map->valuestring, "pack.json"))   // a change writes both files
       out = map->valuestring;
   }
   cJSON_Delete(root);
@@ -175,7 +177,8 @@ bool load_lines(const std::string& base, const std::string& manifest,
 
 std::vector<std::string> face_names() {
   std::vector<std::string> names;
-  for (const Emotion& e : *emotions()) names.push_back(e.name);
+  const Emotions faces = emotions();
+  for (const Emotion& e : *faces) names.push_back(e.name);
   return names;
 }
 
@@ -183,7 +186,8 @@ std::vector<std::string> face_names() {
 // task's, like everything about a try.
 Emotions s_kept_faces;
 Moods s_kept_moods;
-std::string s_trying;      // the expression, until its own event goes by
+std::string s_trying;      // the expression
+bool s_tried = false;      // its own event went by: the next other face ends it
 
 void stop_trying() {
   if (s_kept_faces) set_emotions(s_kept_faces);
@@ -191,6 +195,7 @@ void stop_trying() {
   s_kept_faces.reset();
   s_kept_moods.reset();
   s_trying.clear();
+  s_tried = false;
 }
 
 bool save_file(const std::string& path, const std::string& text) {
@@ -268,7 +273,8 @@ bool is_pack(const std::string& id) {
 // WiFi and TLS live on what is left. For as long as this is alive, they do not.
 struct SpareInternalRam {
 #if CONFIG_SPIRAM_USE_MALLOC
-  SpareInternalRam() { heap_caps_malloc_extmem_enable(128); }
+  // 0 and not a small size: a JSON tree is hundreds of blocks of 40 bytes.
+  SpareInternalRam() { heap_caps_malloc_extmem_enable(0); }
   ~SpareInternalRam() { heap_caps_malloc_extmem_enable(CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL); }
 #else
   SpareInternalRam() {}
@@ -301,10 +307,11 @@ void pack_start(const std::string& active, bool (*save_active)(const std::string
   else ESP_LOGW(TAG, "no pack \"%.48s\" — using zero", active.c_str());
   move_old_layout();
 
-  // A face that is being tried lasts until the next one.
+  // A face that is being tried lasts until the next one. Those that were already
+  // in the queue come before it.
   static const HandlerId once = bus().subscribe("face.emotion", [](const Event& ev) {
-    if (s_trying.empty() || ev.payload != s_trying) stop_trying();
-    else s_trying.clear();
+    if (ev.payload == s_trying) s_tried = true;
+    else if (s_tried) stop_trying();
   });
   (void)once;
 
@@ -347,10 +354,17 @@ PackChange pack_change(const char* sent, size_t size) {
   const std::string map_path = expressions_path(manifest);
   read_file(from + "/" + map_path, map);
 
-  const bool to_manifest = edit.system_prompt || edit.lights || edit.remove;
+  // Its own lights go when it does, or when it takes others.
+  const bool drop_lights =
+      (edit.remove || (edit.face && !edit.lights && edit.face->mood != mood)) &&
+      mood_index(mood.c_str()) >= 0 &&
+      std::none_of(faces->begin(), faces->end(),
+                   [&](const Emotion& e) { return e.name != name && e.mood == mood; });
+  const bool to_manifest = edit.system_prompt || edit.lights || drop_lights;
   const auto edited = [&](const std::string& json) {
     if (edit.system_prompt) return packparse::with_system_prompt(json, *edit.system_prompt);
-    return packparse::with_mood(json, mood, edit.lights ? &*edit.lights : nullptr);
+    if (drop_lights) return packparse::without_mood(json, mood);
+    return packparse::with_mood(json, mood, *edit.lights, builtin_moods());
   };
   std::string prompt;
   if (to_manifest) {
@@ -378,13 +392,15 @@ PackChange pack_change(const char* sent, size_t size) {
   std::vector<Mood> new_moods;
   if (to_map && (!packparse::parse_expressions(map.c_str(), new_faces) || !has_neutral(new_faces)))
     return {Status::kFailed};
-  if (edit.lights || edit.remove) packparse::parse_moods(manifest.c_str(), new_moods);
+  if ((edit.lights || drop_lights) && !packparse::parse_moods(manifest.c_str(), new_moods))
+    new_moods = builtin_moods();   // as in the next boot
   if (edit.lights && std::none_of(new_moods.begin(), new_moods.end(),
                                   [&](const Mood& m) { return m.name == mood; }))
     return {Status::kWrong, "lights"};   // there are too many
 
   packparse::PackLines p;
-  if (!name.empty()) {
+  const bool to_lines = edit.lines || edit.use_markov || edit.remove || (!name.empty() && !known);
+  if (to_lines) {
     std::vector<std::string> names;
     if (to_map) for (const Emotion& e : new_faces) names.push_back(e.name);
     else names = face_names();
@@ -409,6 +425,8 @@ PackChange pack_change(const char* sent, size_t size) {
   if (to_manifest) files.push_back({to + "/pack.json", &manifest});
   if (edit.lines && !edit.lines->empty()) files.push_back({to + "/lines/" + bank_name, &*edit.lines});
   if (to_map) files.push_back({to + "/" + map_path, &map});
+  for (const auto& f : files)   // written here with spaces, and the next boot would not read it
+    if (f.second->size() > static_cast<size_t>(kMaxFileBytes)) return {Status::kFailed};
   for (size_t i = 0; i < files.size(); i++) {
     if (packstore::stage(files[i].first, files[i].second->data(), files[i].second->size())) continue;
     while (i > 0) packstore::unstage(files[--i].first);
@@ -416,7 +434,11 @@ PackChange pack_change(const char* sent, size_t size) {
   }
   bool ok = true;
   for (const auto& f : files) ok = packstore::commit(f.first) && ok;
-  if ((edit.lines && edit.lines->empty()) || (edit.remove && !bank_name.empty()))
+  // Two expressions of a pack made by hand can share their sentences.
+  const bool drop_bank = edit.remove && !bank_name.empty() &&
+      std::none_of(new_faces.begin(), new_faces.end(),
+                   [&](const Emotion& e) { return packparse::bank_file(e.name) == bank_name; });
+  if ((edit.lines && edit.lines->empty()) || drop_bank)
     ok = packstore::remove_tree(to + "/lines/" + bank_name) && ok;
   if (!ok) return {Status::kFailed};
 
@@ -426,11 +448,12 @@ PackChange pack_change(const char* sent, size_t size) {
   }
   if (!new_moods.empty()) set_moods(std::move(new_moods));
   if (to_map) set_emotions(std::move(new_faces));
-  if (!name.empty()) set_lines(std::move(p.banks), p.pools, p.opts, esp_random());
+  if (to_lines) set_lines(std::move(p.banks), p.pools, p.opts, esp_random());
   return {Status::kSaved};
 }
 
 const char* pack_try(const std::string& body) {
+  SpareInternalRam spare;
   packparse::PackEdit edit;
   std::string text;
   if (const char* wrong = packparse::parse_try(body, &edit, &text)) return wrong;
@@ -468,7 +491,6 @@ size_t pack_change_limit() {
 }
 
 std::string pack_export(const std::string& wanted) {
-  stop_trying();
   SpareInternalRam spare;
   const std::string id = wanted.empty() ? pack_active() : wanted;
   if (!is_pack(id)) return "";
@@ -482,7 +504,9 @@ std::string pack_export(const std::string& wanted) {
   std::string out = "{\"id\":" + text(id) + ",\"manifest\":" + text(manifest) +
                     ",\"expressions\":" + text(map) + ",\"lines\":{";
   const char* comma = "";
-  for (const std::string& name : face_names()) {
+  const Emotions faces = s_kept_faces ? s_kept_faces : emotions();   // the saved ones
+  for (const Emotion& e : *faces) {
+    const std::string& name = e.name;
     std::string bank;
     const std::string file = packparse::bank_file(name);
     if (!file.empty()) read_file(root + "/lines/" + file, bank);
@@ -493,6 +517,7 @@ std::string pack_export(const std::string& wanted) {
 }
 
 bool pack_load(const char* root) {
+  stop_trying();
   const std::string base = root;
 
   // Parse BOTH files before applying EITHER. Applying as it went let a pack

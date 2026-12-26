@@ -339,6 +339,9 @@ inline Tint rainbow(float turn) {
 // Whether it has to be painted again when nothing else changed.
 inline bool moves(const Emotion& em) { return em.fill == Fill::Rainbow && em.flow; }
 
+// Where the moving rainbow is, 0..1. The ring's goes with it.
+inline float rainbow_turn(int64_t us) { return (us / 1000 % 14400) / 14400.f; }
+
 inline void paint_live(uint16_t* fb, const Emotion& em, int open_pct, int gx, int gy, float turn) {
   if (em.fill == Fill::Rainbow) {
     Tint tint[W];
@@ -373,17 +376,24 @@ inline void paint_live(uint16_t* fb, const Emotion& em, int open_pct, int gx, in
     // It goes further than the eye does, and never out of it.
     const float mx = fmaxf(0.f, b.w / 2 - rx), my = fmaxf(0.f, b.full / 2 - ry);
     const float cx = b.cx + clampf(gx * 0.9f, -mx, mx), cy = b.cy + clampf(gy * 0.9f, -my, my);
+    // A root for each pixel of a big pupil costs more than the push to the panel,
+    // so only its edge has one.
+    const float edge = fminf(rx, ry), kx = 1.f / (rx * rx), ky = 1.f / (ry * ry);
+    const float solid = edge > 0.5f ? (1.f - 0.5f / edge) * (1.f - 0.5f / edge) : 0.f;
+    const float none = (1.f + 0.5f / edge) * (1.f + 0.5f / edge);
+    const uint16_t dark = rgb(11, 13, 14);
     const float sx = cx - q * 0.16f, sy = cy - q * 0.18f, sr = q * 0.13f;
     each_pixel(cx - rx - 1, cy - ry - 1, cx + rx + 1, cy + ry + 1, [&](int x, int y) {
       uint16_t& p = fb[y * W + x];
       if (!p) return;                               // the lids are black
       const float lx = x + 0.5f - cx, ly = y + 0.5f - cy;
-      const float in = 1.f - sqrtf(lx * lx / (rx * rx) + ly * ly / (ry * ry));
-      const float cov = clampf(in * fminf(rx, ry) + 0.5f, 0.f, 1.f);
-      if (cov <= 0.f) return;
-      p = to_store(blend565(from_store(p), rgb(11, 13, 14), cov));
+      const float far = lx * lx * kx + ly * ly * ky;
+      if (far >= none) return;
+      p = to_store(far <= solid ? dark
+                                : blend565(from_store(p), dark, clampf((1.f - sqrtf(far)) * edge + 0.5f, 0.f, 1.f)));
       if (em.pupil != Pupil::Shine) return;
       const float dx = x + 0.5f - sx, dy = y + 0.5f - sy;
+      if (fabsf(dx) > sr + 1 || fabsf(dy) > sr + 1) return;
       blend_at(fb, x, y, 0xFFFF, clampf(sr - sqrtf(dx * dx + dy * dy) + 0.5f, 0.f, 1.f));
     });
   }

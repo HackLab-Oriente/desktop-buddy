@@ -154,12 +154,18 @@ deja el valor de fábrica.
 | `pupil`, `pupil_size` | `none`, `round`, `slit`, `shine`; 10 a 90 | la pupila y cuánto del ojo ocupa, en % |
 | `eye.shape` | `round`, `heart`, `star`, `cross`, `arc` | la forma |
 | `eye.count` | 1 o 2 | uno es un cíclope |
-| `eye.width`, `eye.height` | píxeles | la mitad del ancho y del alto |
+| `eye.width`, `eye.height` | 1 a 120 | ancho y alto. Cada unidad son 2,6 píxeles: 26 es un ojo de 68 |
 | `eye.corner` | 0 a 50 | qué tan redondas son las esquinas: 0 es un rectángulo y 50 un óvalo |
 | `eye.gap`, `eye.y` | 0 a 90; −60 a 60 | distancia de cada ojo al centro, y cuánto bajan |
-| `eye.tilt` | −45 a 45 | un ojo más arriba que el otro |
+| `eye.tilt` | −45 a 45 | grados: inclina los dos ojos en espejo, y con un número positivo suben las puntas de adentro |
 | `eye.second` | 20 a 200 | tamaño del segundo ojo, en % del primero |
-| `eye.openness`, `eye.lift`, `eye.brow` | ver `packs/zero` | párpado de arriba, párpado de abajo y ceño |
+| `eye.openness` | 1 a 100 | qué tan abierto está el párpado de arriba, en % |
+| `eye.lift` | 0 a 60 | cuánto sube el párpado de abajo |
+| `eye.brow` | −1, 0 o 1 | ceño: triste, ninguno o enojado |
+
+De fábrica: dos ojos `round` de 26 × 30 con `corner` 42 y `gap` 42, abiertos del
+todo, color `#00beff`, un parpadeo cada 3800 ms, y sin boca, mejillas ni pupila.
+`color2` es negro si falta.
 
 La pupila sigue la mirada. `cross` y `arc` son trazos: no llevan párpados ni
 pupila.
@@ -670,8 +676,7 @@ conversación que la seguridad de instalar packs (#21, #24), no en esta.
 
 **Idea de la sesión 1.** Cada pack trae una animación de **salida** y una de
 **entrada**, y el cambio de pack se cuenta con ellas. Nace como una cuestión de
-presentación —tapar el tiempo que tarda la carga— pero resuelve además el único
-problema técnico serio del cambio en caliente.
+presentación: tapar el tiempo que tarda la carga.
 
 ### El orden importa, y es lo que hace que funcione
 
@@ -683,9 +688,9 @@ salida (pack viejo)  →  logo del HackLab (firmware)  →  entrada (pack nuevo)
 
 La clave es **qué se está dibujando durante el intercambio**. Si la transición
 se pinta con datos del firmware —el logo, compilado dentro— entonces mientras
-dura, la tarea de render **no lee ni una tabla del pack**. Ya no hay que
-detenerla ni hacer doble buffer: el peligro desaparece porque nadie está
-mirando lo que se reemplaza.
+dura, la tarea de render **no lee ni una tabla del pack**, y no se ve una mezcla
+de los dos. Por seguridad ya no hace falta: las tablas se cambian enteras y quien
+las esté leyendo conserva la anterior.
 
 De ahí el reparto:
 
@@ -804,9 +809,7 @@ Tres reglas que hacen que esto no muerda:
 
 Por qué hace falta diferir, y no es estilo: `dispatch()` ejecuta el handler
 **dentro** de la VM, así que recargar el pack desde el reflejo sería liberar el
-intérprete que está corriendo. Y `set_emotions()` hace `table() = std::move(v)`
-—reemplaza el vector entero— mientras la tarea de render lo lee cada frame. Por
-eso en `main.cpp` el `pack_load()` va **antes** de `face_start()`.
+intérprete que está corriendo.
 
 Ejemplo — el flujo central completo del explicador de juegos de mesa:
 

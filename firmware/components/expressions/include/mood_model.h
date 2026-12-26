@@ -52,6 +52,9 @@ Moods moods();
 int mood_index(const Moods& table, const char* name);
 inline int mood_index(const char* name) { return mood_index(moods(), name); }
 
+// The table of a buddy whose pack brings none.
+const std::vector<Mood>& builtin_moods();
+
 // Replace the table, from any task. Ignored (false) if `v` is empty.
 bool set_moods(std::vector<Mood> v);
 void set_moods(Moods table);

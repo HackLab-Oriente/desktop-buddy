@@ -21,6 +21,7 @@
 #include <string>
 
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "led_strip.h"
@@ -44,6 +45,9 @@ int s_count = 12;
 // By name, because the tables can change under them. An empty mood is the first.
 std::mutex s_mu;
 std::string s_face_name = "neutral", s_mood_name;
+// The mood is whatever the face asks for now, until a led.mood says otherwise:
+// saving the lights of the face on screen has to show without a face.emotion.
+bool s_mood_from_face = true;
 
 // Where the mood is in its cycle, 0..1. Kept across frames so changing mood
 // does not restart the phase and make the ring stutter.
@@ -103,8 +107,12 @@ float level_at(const Mood& m, int led) {
 }
 
 void ring_task(void*) {
-  float drift = 0.0f;   // of the eyes' rainbow
+  int64_t before = esp_timer_get_time();
   for (;;) {
+    // The face goes first and can hold a frame back, so a frame is not kFrameMs.
+    const int64_t now = esp_timer_get_time();
+    const float ms = static_cast<float>(now - before) / 1000.0f;
+    before = now;
     // Both tables are kept for the whole frame.
     const Emotions faces = emotions();
     const Moods all = moods();
@@ -112,16 +120,21 @@ void ring_task(void*) {
     {
       std::lock_guard<std::mutex> lock(s_mu);
       fi = emotion_index(faces, s_face_name.c_str());
-      mi = mood_index(all, s_mood_name.c_str());
+      if (fi < 0) fi = 0;
+      const std::string& wanted = (*faces)[fi].mood;
+      mi = s_mood_from_face ? mood_index(all, wanted.c_str()) : -1;
+      if (mi < 0) mi = mood_index(all, s_mood_name.c_str());
+      else if (s_mood_name != wanted) s_mood_name = wanted;
     }
-    const Emotion& face = (*faces)[fi < 0 ? 0 : fi];
+    const Emotion& face = (*faces)[fi];
     const Mood& m = (*all)[mi < 0 ? 0 : mi];
 
     if (m.period_ms > 0) {
-      s_phase += static_cast<float>(kFrameMs) / static_cast<float>(m.period_ms);
-      if (s_phase >= 1.0f) s_phase -= std::floor(s_phase);
+      // Never more than half a turn: a whole one would look like standing still.
+      s_phase += std::fmin(0.5f, ms / static_cast<float>(m.period_ms));
+      s_phase -= std::floor(s_phase);
     }
-    drift = facepaint::moves(face) ? std::fmod(drift + kFrameMs / 14400.0f, 1.0f) : 0.0f;
+    const float drift = facepaint::moves(face) ? facepaint::rainbow_turn(now) : 0.0f;
     const float moved = m.anim != Anim::Flow ? 0.0f : m.dir >= 0 ? -s_phase : s_phase;
     const bool around = m.spread || m.anim == Anim::Flow;
     for (int i = 0; i < s_count; i++) {
@@ -137,13 +150,14 @@ void ring_task(void*) {
   }
 }
 
-void select_mood(const char* name) {
+void select_mood(const char* name, bool from_face) {
   if (mood_index(name) < 0) {
     ESP_LOGW(TAG, "no mood \"%s\" in this pack — leaving the one there is", name);
     return;
   }
   std::lock_guard<std::mutex> lock(s_mu);
   s_mood_name = name;
+  s_mood_from_face = from_face;
 }
 
 }  // namespace
@@ -175,15 +189,16 @@ void led_start() {
     {
       std::lock_guard<std::mutex> lock(s_mu);
       s_face_name = name;
+      s_mood_from_face = true;   // if it asks for none, the one there is stays
     }
     const std::string& mood = (*faces)[i].mood;
-    if (!mood.empty()) select_mood(mood.c_str());
+    if (!mood.empty()) select_mood(mood.c_str(), true);
   };
   // The first face.emotion does not arrive until after the network is up (~25 s);
   // until then the ring is the pack's "neutral" too.
   follow("neutral");
   bus().subscribe("face.emotion", [follow](const Event& ev) { follow(ev.payload.c_str()); });
-  bus().subscribe("led.mood", [](const Event& ev) { select_mood(ev.payload.c_str()); });
+  bus().subscribe("led.mood", [](const Event& ev) { select_mood(ev.payload.c_str(), false); });
 
   ESP_LOGI(TAG, "WS2812 ring: %d LEDs on GPIO %d, %d moods", s_count,
            CONFIG_BUDDY_WS2812_PIN, static_cast<int>(moods()->size()));

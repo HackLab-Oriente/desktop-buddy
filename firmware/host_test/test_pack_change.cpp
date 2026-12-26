@@ -278,10 +278,81 @@ static int test_faces() {
   CHECK(emotions()->size() == before && emotion_index("gata") < 0 && mood_index("face:gata") < 0);
   CHECK(!fs::exists(pack_root() + "/lines/gata.txt") && mood_index("face:happy") >= 0);
 
+  // Back to lights that others have, its own are not left behind.
+  CHECK(change(R"({"expression":"happy","face":{"mood":"calm"}})").status == Status::kSaved);
+  CHECK(mood_index("face:happy") < 0 && moods()->size() == moods_before);
+
   // Up to 64.
   for (size_t i = before; i < packparse::kMaxEntries; i++)
     CHECK(change("{\"expression\":\"n" + std::to_string(i) + "\",\"face\":{}}").status == Status::kSaved);
   CHECK(wrong(R"({"expression":"una-mas","face":{}})", "expression.many"));
+  return 0;
+}
+
+// Packs written by hand, which the page would not have made. Each case is one that
+// answered "saved" and lost something at the next boot, found in review.
+static int test_hand_made() {
+  using Status = PackChange::Status;
+  const auto use = [](const std::string& manifest, const std::string& map) {
+    fs::remove_all(flash);
+    fs::create_directories(flash + "/packs/a/faces");
+    fs::create_directories(flash + "/packs/a/lines");
+    put(flash + "/packs/a/pack.json", manifest);
+    put(flash + "/packs/a/faces/expressions.json", map);
+    put(flash + "/packs/a/lines/neutral.txt", "Hum.\n");
+    put(flash + "/packs/a/lines/hurano.txt", "Grr.\n");
+    saved = "a";
+    boot();
+    return pack_active() == "a";
+  };
+
+  // The last mood went and left "moods": {}, which is a broken pack.
+  CHECK(use(R"({"id":"a","moods":{"face:gata":{"anim":"solid"}}})", R"({"neutral":{},"gata":{"mood":"face:gata"}})"));
+  CHECK(change(R"({"expression":"gata","remove":true})").status == Status::kSaved && mood_index("calm") >= 0);
+  boot();
+  CHECK(pack_active() == "a" && emotions()->size() == 1 && mood_index("calm") >= 0);
+
+  // Two faces with the same sentences: the other one keeps them.
+  CHECK(use(R"({"id":"a"})", R"({"neutral":{},"huraño":{},"hurano":{}})"));
+  CHECK(change(R"({"expression":"hurano","remove":true})").status == Status::kSaved);
+  boot();
+  CHECK(say("huraño") == "Grr." && emotion_index("hurano") < 0);
+
+  // A pack with no moods has the built-in ones, and keeps them with one of its own.
+  CHECK(change(R"({"expression":"huraño","lights":{"anim":"spin"}})").status == Status::kSaved);
+  boot();
+  CHECK(face("huraño").mood == "face:huraño" && mood_index("thinking") >= 0 && moods()->size() == 5);
+
+  // Lights that another face asks for by name are not deleted under it.
+  CHECK(use(R"({"id":"a","moods":{"face:x":{},"calm":{}}})", R"({"neutral":{"mood":"face:x"},"x":{"mood":"face:x"}})"));
+  CHECK(change(R"({"expression":"x","remove":true})").status == Status::kSaved && mood_index("face:x") >= 0);
+
+  // Small, and over 64 KB once written with spaces: the next boot ignored it.
+  std::string many = "0";
+  for (int i = 0; i < 6000; i++) many += ",{\"a\":0}";
+  CHECK(use(R"({"id":"a"})", R"({"neutral":{},"x":{"new":[)" + many + "]}}"));
+  CHECK(change(R"({"expression":"x","face":{"mouth":"cat"}})").status == Status::kFailed);
+  boot();
+  CHECK(emotion_index("x") >= 0 && face("x").mouth == Mouth::None);
+
+  // Both in one file: the second wrote over the first.
+  CHECK(use(R"({"id":"a","moods":{"calm":{}},"expressions":{"map":"pack.json"},"neutral":{}})", R"({"neutral":{}})"));
+  CHECK(change(R"({"expression":"neutral","lights":{}})").status == Status::kSaved);
+  boot();
+  CHECK(face("neutral").mood == "face:neutral" && mood_index("face:neutral") >= 0);
+
+  // Faces that were already on their way do not end a try before it shows, and
+  // reading the pack neither ends it nor sees it.
+  CHECK(use(R"({"id":"a"})", R"({"neutral":{},"x":{}})"));
+  bus().pump();
+  bus().publish("face.emotion", "neutral");
+  CHECK(!pack_try(R"({"expression":"x","face":{"mouth":"cat"},"lights":{}})"));
+  CHECK(!pack_try(R"({"expression":"nueva","face":{"mouth":"cat"}})"));
+  bus().pump();
+  CHECK(pack_export().find("nueva") == std::string::npos && face("nueva").mouth == Mouth::Cat);
+  bus().publish("face.emotion", "neutral");
+  bus().pump();
+  CHECK(emotions()->size() == 2 && face("x").mouth == Mouth::None);
   return 0;
 }
 
@@ -408,7 +479,8 @@ static int test_change() {
 }
 
 int main() {
-  if (test_image() || test_edit() || test_first_boot() || test_old_layout() || test_change() || test_faces()) return 1;
+  if (test_image() || test_edit() || test_first_boot() || test_old_layout() || test_change() || test_faces() ||
+      test_hand_made()) return 1;
   std::printf("pack changes: %d checks OK\n", checks);
   return 0;
 }
