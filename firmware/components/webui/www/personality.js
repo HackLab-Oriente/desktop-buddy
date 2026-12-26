@@ -4,6 +4,7 @@
 import { FACES, LIGHTS } from './blockdefs.js';
 import { change, config, el, loadConfig, request } from './buddy.js';
 import { animate, BUILT_IN, drawFace, readFace, readLights, writeFace } from './face.js';
+import { checkPack } from './packcheck.js';
 import { fromImage, fromZip, NotAPack, toImage, toZip, whatIsIn } from './packfile.js';
 import './terminal.js';
 
@@ -565,7 +566,7 @@ async function listPacks() {
     const row = el('li', { className: active ? 'active' : '' }, el('span', { className: 'name' }, pack.name + ' ',
       el('small', {}, [pack.id, active && 'en uso', pack.id === 'zero' && 'el original', pack.id === failed && 'reinició el buddy, que volvió al anterior'].filter(Boolean).join(', '))));
     if (!active) row.append(action('Usar', pack, () => usePack(pack.id)));
-    row.append(action('Descargar', pack, () => download(pack.id)));
+    row.append(action('Revisar', pack, () => checkOne(pack)), action('Descargar', pack, () => download(pack.id)));
     if (pack.id !== 'zero') row.append(action('Renombrar', pack, () => renamePack(pack)));
     if (pack.id !== 'zero' && !active) row.append(action('Borrar', pack, () => removePack(pack)));
     return row;
@@ -654,12 +655,38 @@ async function download(id) {
   show('Descargado «' + nameOf(id) + '» como ' + id + '.zip.' + (id === saved.id && dirty() ? ' Va sin los cambios que no has guardado.' : ''));
 }
 
+// What the check found, in the list under the packs. Its first words, or ''.
+function report(name, { errors, warnings }) {
+  const found = [...errors, ...warnings];
+  $('pack-report').hidden = !found.length;
+  $('pack-report-title').textContent = 'Lo que hay que revisar en ' + name;
+  $('pack-report-list').replaceChildren(...found.slice(0, 50).map(({ file, text }) =>
+    el('li', {}, ...(file ? [el('code', {}, file), ' '] : []), text)));
+  if (found.length > 50) $('pack-report-list').append(el('li', {}, 'Y ' + plural(found.length - 50, 'cosa más.', 'cosas más.')));
+  return !found.length ? '' : errors.length ? plural(errors.length, 'error', 'errores') : plural(warnings.length, 'aviso', 'avisos');
+}
+
+async function checkOne({ id, name }) {
+  const res = await ask('Revisando el pack…', () => request('/packs/file?id=' + id, { cache: 'no-store', binary: true }));
+  if (!res) return;
+  const found = report('«' + name + '»', checkPack(fromImage(res.bytes)));
+  show(found ? 'Revisado «' + name + '»: ' + found + '. Mira debajo de la lista.' : 'Revisado «' + name + '»: está todo bien.');
+}
+
 async function uploadPack(file) {
   if (busy) return;
   let files;
+  let found = '';
+  report('', { errors: [], warnings: [] });
   const res = await ask('Subiendo el pack…', async () => {
     if (file.size > 4 * 1024 * 1024) throw new NotAPack('Ese archivo es demasiado grande para ser un pack.');
     files = await fromZip(new Uint8Array(await file.arrayBuffer()));
+    const check = checkPack(files);
+    found = report('«' + file.name + '»', check);
+    if (check.errors.length) {
+      if (openName !== PACKS) open(PACKS);
+      throw new NotAPack('No se subió: el pack tiene ' + found + '. Mira debajo de la lista.');
+    }
     return change('/packs/file', toImage(files), 60000);
   });
   if (!res) return;
@@ -667,7 +694,8 @@ async function uploadPack(file) {
   await listPacks();
   const { faces, sentences: said, reflexes } = whatIsIn(files);
   show('Subido «' + nameOf(res.text) + '». Trae ' + [plural(faces, 'cara', 'caras'), plural(said, 'frase', 'frases'),
-    reflexes ? 'reflejos propios' : 'ningún reflejo'].join(', ').replace(/, ([^,]*)$/, ' y $1') + '. Pulsa «Usar» para ponerlo.');
+    reflexes ? 'reflejos propios' : 'ningún reflejo'].join(', ').replace(/, ([^,]*)$/, ' y $1') + '. Pulsa «Usar» para ponerlo.' +
+    (found ? ' Tiene ' + found + ', debajo de la lista.' : ''));
 }
 
 // What was said about the last change is not about this one.

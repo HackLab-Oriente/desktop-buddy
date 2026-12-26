@@ -73,7 +73,7 @@ const TOO_BIG = 'Ese pack es demasiado grande: caben 256 KB.';
 
 // Stops as soon as it is too much: a few KB can unpack into gigabytes.
 async function inflate(bytes, room) {
-  if (!window.DecompressionStream) throw new NotAPack('Este navegador es muy viejo para abrir un .zip. Prueba con otro.');
+  if (!globalThis.DecompressionStream) throw new NotAPack('Este navegador es muy viejo para abrir un .zip. Prueba con otro.');
   const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
   const parts = [];
   for (let size = 0;;) {

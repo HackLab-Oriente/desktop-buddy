@@ -297,7 +297,20 @@ juntando pedazos de las suyas. Con pocas frases no inventa nada: hacen falta
 decenas que compartan palabras. Todos los ajustes están en el
 [formato de los packs](../docs/pack-format.md#markov-como-segunda-fuente-de-frases).
 
+### Qué cara pone mientras escucha y piensa
+
+En `pack.json`. Los valores son nombres de caras del pack, y los dos son opcionales:
+
+```json
+"moments": { "listening": "surprised", "thinking": "curious" }
+```
+
+Son para cuando le hablen. El buddy todavía no tiene micrófono, así que hoy no se ven.
+
 ### Si algo está mal escrito
+
+El botón **Revisar** de la página «Personalidad» dice qué está mal en un pack, y
+al subir un `.zip` se revisa solo.
 
 Si el archivo tiene un error de JSON, el buddy no se rompe: usa las caras,
 las animaciones o el carácter de fábrica en lugar de los tuyos. Un error en el

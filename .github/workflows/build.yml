@@ -278,6 +278,13 @@ jobs:
         working-directory: firmware/host_test
         run: node test_blocks.mjs
 
+      - name: Pack check
+        # The page and the terminal say what is wrong with a pack before the buddy
+        # does. Its limits are compared with the firmware's, and packs/ has to pass.
+        run: |
+          node firmware/host_test/test_packcheck.mjs
+          node tools/validar-pack.mjs packs/*/
+
       - name: Latin-1 text normaliser (with sanitizers)
         # Same shape of code, same reason: it walks UTF-8 from an LLM into a
         # fixed buffer. The interesting cases are truncated sequences and a

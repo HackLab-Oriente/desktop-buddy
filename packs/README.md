@@ -15,5 +15,9 @@ puede compartir.
 - **[Crear un pack con ayuda de una IA](crear-con-ia.md)**: qué pegarle a tu IA, y
   lo que un pack puede usar hoy.
 
+- **Revisar un pack**: con el botón «Revisar» de la página «Personalidad», o con
+  `node tools/validar-pack.mjs packs/mi-pack`. Dice qué campo está mal escrito, a
+  qué cara le faltan frases y qué nombra un reflejo que el pack no tiene.
+
 Para escribir frases o diseñar caras no hace falta saber programar: el equipo
 de personalidad y contenido es la puerta de entrada más fácil al proyecto.

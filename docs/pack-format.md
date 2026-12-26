@@ -956,10 +956,21 @@ pack no cambia esto — son límites del firmware, no del vocabulario.
 
 ## Validación y autoría
 
-- La web (y un CLI para CI) valida al subir: esquema del manifiesto,
-`main.be` parsea, cada literal de `asset.*`/`sound.play`/`screen.show`
-resuelve a un archivo, el tamaño total del nivel flash dentro de
-presupuesto.
+- **El validador** dice qué está mal en un pack antes de usarlo: campos que no
+existen, números fuera de rango, caras sin frases, luces, momentos o reflejos que
+nombran algo que el pack no tiene, y archivos que el buddy no usa. La página
+«Personalidad» lo pasa al subir un `.zip`, y a cualquier pack con el botón
+**Revisar**. En una terminal, desde un clon del repositorio y con Node 22:
+
+  ```bash
+  node tools/validar-pack.mjs mi-gata/ otro.zip
+  ```
+
+  Un **error** es algo por lo que el buddy rechaza el pack o pierde una parte
+entera: con uno, la página no lo sube y la terminal sale con 1. Un **aviso** no
+impide usarlo. Si `main.be` está bien escrito lo dice el buddy, al elegir el pack.
+CI lo pasa a todo `packs/`. Cuando existan `asset.*` y `sound.play`, le toca
+comprobar que cada archivo que nombran esté en el pack.
 - **Flujo de autoría de narraciones** (packs de contenido): escribir/editar
 el guion → una llamada TTS por archivo al crear (voz buena, revisada por
 humanos) → soltar en `media/`. La web puede poner cara a esto ("generar
@@ -971,7 +982,7 @@ terminal.
 ### La regla del banco
 
 **Toda expresión necesita su `lines/<expresión>.txt`**, use modelo o no. El
-firmware avisa en el arranque de cada una que falte. El nombre del archivo va sin
+firmware avisa en el arranque de cada una que falte, y el validador también. El nombre del archivo va sin
 acentos: ver «Nombres de archivo con acentos».
 
 ## Preguntas abiertas para la spec
