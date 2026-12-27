@@ -306,6 +306,20 @@ static int test_moods() {
   return 0;
 }
 
+static int test_moments() {
+  Moments m = parse_moments(R"({"moments":{"thinking":"curious","listening":"hura\u00f1o","x":"y"}})");
+  CHECK(m.thinking == "curious" && m.listening == "hura\xC3\xB1o");
+  for (const char* none : {"", "{", "[]", "{}", R"({"moments":7})", R"({"moments":["curious"]})",
+                           R"({"moments":{"thinking":7,"listening":{"a":"b"}}})"}) {
+    m = parse_moments(none);
+    CHECK(m.thinking.empty() && m.listening.empty());
+  }
+  m = parse_moments(R"({"moments":{"thinking":")" + std::string(kMaxName + 1, 'a') + "\"}}");
+  CHECK(m.thinking.empty());
+  CHECK(parse_moments(R"({"moments":)" + std::string(5000, '[')).thinking.empty());
+  return 0;
+}
+
 static int test_system_prompt() {
   const char* problem;
   auto parse = [&](const std::string& json) { return parse_system_prompt(json, &problem); };
@@ -360,6 +374,7 @@ static int test_system_prompt() {
 int main() {
   if (test_expressions()) return 1;
   if (test_moods()) return 1;
+  if (test_moments()) return 1;
   if (test_system_prompt()) return 1;
   std::printf("pack parser: %d checks passed\n", checks);
   return 0;

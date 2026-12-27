@@ -14,6 +14,8 @@
 
   "expressions": { "map": "faces/expressions.json" },
 
+  "moments": { "thinking": "curious", "listening": "surprised" },
+
   "moods": {
     "calm":     { "anim": "breathe", "period_ms": 3200, "floor": 0.06 },
     "excited":  { "anim": "breathe", "period_ms": 700,  "floor": 0.18 },

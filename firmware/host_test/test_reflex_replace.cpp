@@ -146,6 +146,27 @@ void asked_for_it() {
   check(WIFEXITED(status) && WEXITSTATUS(status) == 0, "a pack that main.be asked for hangs: main.be is left out");
 }
 
+// How the next boot sees it: `then` runs in a child after another pack was chosen.
+void new_pack(const char* what, LastBoot expected, void (*then)()) {
+  put(kMainScript, says("old"));
+  put(BUDDY_FLASH "/b.be", says("b"));
+  fflush(stdout);
+  const pid_t pid = fork();
+  if (pid == 0) {
+    alarm(20);
+    berry_host_start(kMainScript);
+    std::string e;
+    if (!reflexes_switch(BUDDY_FLASH "/b.be", [] { return true; }, &e)) _exit(100);
+    g_reason = ESP_RST_PANIC;
+    then();
+    // reflexes_last_boot() answers once for each boot, and this process had one.
+    _exit(static_cast<int>(read_last_boot()));
+  }
+  int status = 0;
+  waitpid(pid, &status, 0);
+  check(WIFEXITED(status) && WEXITSTATUS(status) == static_cast<int>(expected), what);
+}
+
 void replaces_stuck_script(const char* what, const char* script) {
   put(kMainScript, script);
   fflush(stdout);
@@ -193,6 +214,27 @@ int main() {
   replaces_stuck_script("stuck in a deinit() run by the collector", kStuckInDeinit);
 
   asked_for_it();
+
+  new_pack("a pack that crashes right after it is chosen", LastBoot::kNewPackFailed, [] {});
+  new_pack("one that hangs", LastBoot::kNewPackFailed, [] {
+    s_settling = false;
+    trial_expired(nullptr);
+    g_reason = ESP_RST_SW;
+  });
+  new_pack("a crash once it settled is not its fault", LastBoot::kFine, [] { trial_expired(nullptr); });
+  new_pack("nor is the owner restarting the board", LastBoot::kFine, [] { g_reason = ESP_RST_SW; });
+  new_pack("reflexes uploaded to it answer for themselves", LastBoot::kReflexesFailed, [] { upload(says("c")); });
+  // It blamed the pack in use, hours later, and went back to the one before it.
+  new_pack("one that settled and then asks for a bad one", LastBoot::kReflexesFailed, [] {
+    trial_expired(nullptr);
+    s_asked_by_script = true;
+    trial_begin_candidate();
+  });
+  new_pack("one that settled and is stuck when its reflexes are replaced", LastBoot::kReflexesFailed, [] {
+    trial_expired(nullptr);
+    trial_begin(kStuckRestartUs);
+  });
+  new_pack("but not the ones it refused", LastBoot::kNewPackFailed, [] { upload("nope("); });
 
   bus().subscribe("speech.say", [](const Event& ev) { s_said += ev.payload; });
   bus().subscribe("face.emotion", [](const Event& ev) { s_face = ev.payload; });
@@ -349,6 +391,15 @@ int main() {
   unlink(BUDDY_FLASH "/none.be");
   check(reflexes_switch(BUDDY_FLASH "/none.be", [] { return true; }, &error) && touched().empty(),
         "a pack without reflexes does not keep the old ones");
+
+  std::string look;
+  bus().subscribe("face.look", [&look](const Event& ev) { look += ev.payload + ";"; });
+  check(upload("buddy.face.look(40.7, -80)\nbuddy.face.look('x', nil)\nbuddy.face.look(nil, 5)\n" + says("L")).status == ReloadStatus::kLoaded,
+        "buddy.face.look");
+  touched();
+  check(look == "40,-80;", "two whole numbers or nothing: " + look);
+  check(upload(slurp("../../packs/zero/reflexes/main.be")).status == ReloadStatus::kLoaded, "zero again");
+  check(after({{"pack.failed", "x"}}) == "sadNo pude con ese pack.", "and it says when a pack failed");
 
   // buddy.pack_load: once per event, after all of its handlers, and never in a loop.
   static std::string loads, script_of_next;

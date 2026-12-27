@@ -232,6 +232,22 @@ inline std::string parse_system_prompt(const std::string& manifest,
   return out;
 }
 
+// The faces for what the buddy is doing, by their names. Empty: the pack does not say.
+struct Moments {
+  std::string thinking;
+  std::string listening;
+};
+
+inline Moments parse_moments(const std::string& manifest) {
+  Moments out;
+  cJSON* root = depth_ok(manifest.c_str()) ? cJSON_Parse(manifest.c_str()) : nullptr;
+  const cJSON* moments = cJSON_GetObjectItemCaseSensitive(root, "moments");
+  get_string(moments, "thinking", out.thinking);
+  get_string(moments, "listening", out.listening);
+  cJSON_Delete(root);
+  return out;
+}
+
 // The words of the format, in the order of each enum. An unknown one is the first.
 constexpr const char* kShapes[] = {"round", "heart", "star", "cross", "arc"};
 constexpr const char* kFills[] = {"shade", "two", "rainbow"};

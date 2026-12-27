@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "bus.h"
+#include "esp_attr.h"
 #include "esp_heap_caps.h"
 #include "esp_littlefs.h"
 #include "esp_log.h"
@@ -37,6 +38,14 @@ constexpr char kPacks[] = BUDDY_FLASH "/packs";
 std::mutex s_mu;
 std::string s_active = kFactoryPack;
 std::string s_system_prompt;
+packparse::Moments s_moments;
+
+bool s_went_back = false;
+std::string s_failed;   // the pack that took the board down, until it is chosen again
+
+// The pack there was before the last change. Kept through a crash, and only looked
+// at after one.
+RTC_NOINIT_ATTR char s_previous[packparse::kMaxName + 1];
 
 bool (*s_save_active)(const std::string&) = nullptr;
 
@@ -300,6 +309,7 @@ struct Tables {
   std::vector<Emotion> faces;   // the built-in ones, if the pack brings none
   std::vector<Mood> moods;
   std::string prompt;
+  packparse::Moments moments;
   packparse::PackLines lines;
   bool any = false;             // there was something to read
 };
@@ -374,9 +384,13 @@ const char* read_pack(const std::string& base, Tables* out) {
   const char* problem = nullptr;
   out->prompt = packparse::parse_system_prompt(json, &problem);
   if (problem) ESP_LOGW(TAG, "pack.json: %s", problem);
+  out->moments = packparse::parse_moments(json);
   // The sentences go with the expressions the buddy ends up with.
   std::vector<std::string> names;
   for (const Emotion& e : out->faces) names.push_back(e.name);
+  for (const std::string* face : {&out->moments.thinking, &out->moments.listening})
+    if (!face->empty() && std::find(names.begin(), names.end(), *face) == names.end())
+      ESP_LOGW(TAG, "moments: no expression \"%s\" — using neutral", face->c_str());
   out->lines = read_all_lines(base, json, map_json, names);
   for (const std::string& what : out->lines.problems) ESP_LOGW(TAG, "%s", what.c_str());
   out->any |= !out->lines.banks.empty();
@@ -388,6 +402,10 @@ void use_tables(Tables t) {
   set_moods(std::move(t.moods));   // first: the faces ask for them
   set_emotions(std::move(t.faces));
   use_system_prompt(t.prompt);
+  {
+    std::lock_guard<std::mutex> lock(s_mu);
+    s_moments = std::move(t.moments);
+  }
   use_lines(std::move(t.lines));
 }
 
@@ -421,7 +439,26 @@ std::string pack_system_prompt() {
   return s_system_prompt;
 }
 
-void pack_start(const std::string& active, bool (*save_active)(const std::string&)) {
+std::string pack_moment(Moment moment) {
+  std::string face;
+  {
+    std::lock_guard<std::mutex> lock(s_mu);
+    face = moment == Moment::kThinking ? s_moments.thinking : s_moments.listening;
+  }
+  return emotion_index(face.c_str()) >= 0 ? face : "neutral";   // it may have been deleted
+}
+
+std::string pack_failed() {
+  std::lock_guard<std::mutex> lock(s_mu);
+  return s_failed;
+}
+
+bool pack_went_back() {
+  std::lock_guard<std::mutex> lock(s_mu);
+  return s_went_back;
+}
+
+void pack_start(const std::string& saved, bool (*save_active)(const std::string&), bool go_back) {
   s_save_active = save_active;
   mkdir(kPacks, 0755);   // there already, or there is no flash
   std::vector<packstore::File> zero;
@@ -429,6 +466,17 @@ void pack_start(const std::string& active, bool (*save_active)(const std::string
       !packstore::install(root_of(kFactoryPack), zero))
     ESP_LOGE(TAG, "could not put zero in flash");
 
+  std::string active = saved;
+  if (go_back) {
+    active.assign(s_previous, strnlen(s_previous, sizeof s_previous));
+    if (active == saved || !is_pack(active)) active = kFactoryPack;
+    if (active != saved) {
+      ESP_LOGE(TAG, "%.48s took the board down — back to %s", saved.c_str(), active.c_str());
+      s_failed = saved;
+      s_went_back = true;
+      if (s_save_active) s_save_active(active);
+    }
+  }
   if (is_pack(active)) use_pack(active);
   else ESP_LOGW(TAG, "no pack \"%.48s\" — using zero", active.c_str());
   move_old_layout();
@@ -684,7 +732,13 @@ PackChange pack_use(const std::string& id) {
   const auto accept = [&] {
     if (!s_save_active || !s_save_active(id)) return false;
     SpareInternalRam spare;
+    snprintf(s_previous, sizeof s_previous, "%s", pack_active().c_str());
     use_pack(id);
+    {
+      std::lock_guard<std::mutex> lock(s_mu);
+      s_went_back = false;
+      if (s_failed == id) s_failed.clear();
+    }
     use_tables(std::move(next));
     // Also when it had this face: the lights are of the new one.
     bus().publish("face.emotion", "neutral");
@@ -724,6 +778,10 @@ PackChange pack_order(const std::string& body) {
     packstore::remove_tree(gone);
     if (rename(root_of(id).c_str(), gone.c_str()) != 0) return {Status::kFailed};
     packstore::remove_tree(gone);
+    // The next one with that name is another.
+    if (id.compare(0, std::string::npos, s_previous, strnlen(s_previous, sizeof s_previous)) == 0) s_previous[0] = '\0';
+    std::lock_guard<std::mutex> lock(s_mu);
+    if (s_failed == id) s_failed.clear();
     return {Status::kSaved, "", id};
   }
   std::string manifest;
@@ -780,7 +838,7 @@ std::string pack_list() {
   SpareInternalRam spare;
   const std::string active = pack_active();
   const auto text = [](const std::string& s) { return "\"" + packparse::json_escape(s) + "\""; };
-  std::string out = "{\"active\":" + text(active) + ",\"packs\":[";
+  std::string out = "{\"active\":" + text(active) + ",\"failed\":" + text(pack_failed()) + ",\"packs\":[";
   const char* comma = "";
   for (const std::string& id : all_packs()) {
     std::string manifest;
