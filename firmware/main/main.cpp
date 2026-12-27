@@ -5,7 +5,10 @@
 // Consumes: brain.reply  (the {emotion, utterance} contract, fanned out)
 //           speech.say   (routed to face.say; voice says it out loud)
 //           speech.line  (a sentence of the pack's, out through speech.say)
-//           face.emotion (which face a speech.line with no name is for)
+//           face.emotion (which face a speech.line with no name is for, and
+//                          which one to go back to after a moment)
+//           voice.listening · voice.thinking  (the face the pack has for them)
+//           voice.idle · brain.idle  (and the one there was, if none came since)
 //           brain.thinking · brain.idle  (only on a board with NO reflexes, to
 //                          map the brain's mood intent to the built-in moods)
 // Emits:    boot.status · boot.ready · face.emotion · face.say · led.mood ·
@@ -30,6 +33,7 @@
 #include "expressions.h"
 #include "face_model.h"
 #include "lines.h"
+#include "moments.h"
 #include "mood_model.h"
 #include "net.h"
 #include "pack.h"
@@ -143,11 +147,22 @@ void boot_button_task(void *) {
 #endif
 
 // Only the bus task touches it.
-std::string s_face = "neutral";
+buddy::MomentFace s_face;
+
+void begin_moment(buddy::Moment moment) {
+  const std::string face = buddy::pack_moment(moment);
+  s_face.begin(moment, face);
+  buddy::bus().publish("face.emotion", face);
+}
+
+// `face`: the one s_face goes back to.
+void end_moment(const std::string &face) {
+  if (!face.empty()) buddy::bus().publish("face.emotion", face);
+}
 
 // Never mute, not even with a pack that has no sentences at all.
 void say_line(const buddy::Event &ev) {
-  const std::string &wanted = ev.payload.empty() ? s_face : ev.payload;
+  const std::string &wanted = ev.payload.empty() ? s_face.now() : ev.payload;
   std::string line;
   if (!buddy::lines_has(wanted.c_str()))
     ESP_LOGW(TAG, "no sentences for \"%.48s\"", wanted.c_str());
@@ -254,7 +269,7 @@ extern "C" void app_main() {
     buddy::ConfigChange change;
     change.pack_active = id;
     return buddy::config_apply(change);
-  });
+  }, buddy::reflexes_last_boot() == buddy::LastBoot::kNewPackFailed);
 
   // Now the face, so the boot splash is on screen while everything slower
   // happens behind it. Each step below announces itself on the bus, and the
@@ -265,10 +280,37 @@ extern "C" void app_main() {
   // Another pack brings its reflexes, and a reflex can ask for another pack.
   buddy::pack_reflexes(buddy::reflexes_switch);
   buddy::reflexes_on_pack_load([](const std::string &id) {
-    const buddy::PackChange r = buddy::pack_use(id);
-    if (r.status == buddy::PackChange::Status::kSaved) return;
-    ESP_LOGW(TAG, "pack_load(%s): %s %s", id.c_str(), r.field, r.detail.c_str());
+    if (buddy::pack_went_back()) {
+      // Or a reflex that asks at every boot would be a boot loop.
+      ESP_LOGW(TAG, "pack_load(%s): the last pack took the board down, choose one on the web", id.c_str());
+    } else {
+      const buddy::PackChange r = buddy::pack_use(id);
+      if (r.status == buddy::PackChange::Status::kSaved) return;
+      ESP_LOGW(TAG, "pack_load(%s): %s %s", id.c_str(), r.field, r.detail.c_str());
+    }
     buddy::bus().publish("pack.failed", id);
+  });
+
+  // Before the reflexes: a face or a mood that one of them sets for the same event
+  // has to come after these.
+  buddy::bus().subscribe("face.emotion", [](const buddy::Event &ev) {
+    if (buddy::emotion_index(ev.payload.c_str()) >= 0) s_face.on_face(ev.payload);
+  });
+  buddy::bus().subscribe("voice.listening", [](const buddy::Event &) {
+    begin_moment(buddy::Moment::kListening);
+  });
+  buddy::bus().subscribe("voice.thinking", [](const buddy::Event &) {
+    begin_moment(buddy::Moment::kThinking);
+  });
+  for (const char *over : {"voice.idle", "voice.error"})
+    buddy::bus().subscribe(over, [](const buddy::Event &) { end_moment(s_face.end()); });
+  // Without a key or a network there is an error and no brain.idle. "busy" is about
+  // a question that was turned away: the one in flight still has its own end.
+  buddy::bus().subscribe("brain.idle", [](const buddy::Event &) {
+    end_moment(s_face.end(buddy::Moment::kThinking));
+  });
+  buddy::bus().subscribe("brain.error", [](const buddy::Event &ev) {
+    if (ev.payload != buddy::brain_error::kBusy) end_moment(s_face.end(buddy::Moment::kThinking));
   });
 
   // Reflex layer: Berry when present, C fallback otherwise.
@@ -375,9 +417,6 @@ extern "C" void app_main() {
     buddy::bus().publish("face.say", ev.payload);
   });
 
-  buddy::bus().subscribe("face.emotion", [](const buddy::Event &ev) {
-    if (buddy::emotion_index(ev.payload.c_str()) >= 0) s_face = ev.payload;
-  });
   buddy::bus().subscribe("speech.line", say_line);
 
   // Senses.
@@ -442,5 +481,7 @@ extern "C" void app_main() {
   // already seeded. A hard-coded "calm" would override the pack's choice.
   // Tells the face to glitch out of the splash and become a creature.
   buddy::bus().publish("boot.ready");
+  const std::string failed = buddy::pack_failed();
+  if (!failed.empty()) buddy::bus().publish("pack.failed", failed);
   ESP_LOGI(TAG, "desktop buddy is alive");
 }
