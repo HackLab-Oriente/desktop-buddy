@@ -4,15 +4,15 @@
 const SCALE = 2.6;
 const OFF = '#101214';
 
-const EYE = {
+export const EYE = {
   width: 26, height: 30, openness: 100, lift: 0, brow: 0, shape: 'round',
   corner: 42, count: 2, gap: 42, y: 0, tilt: 0, second: 100,
 };
-const REST = {
+export const REST = {
   blink_ms: 3800, color: '#00beff', color2: '#b14dff', fill: 'shade', flow: false,
   mouth: 'none', cheeks: false, pupil: 'none', pupil_size: 45, mood: '',
 };
-const LIGHTS = { anim: 'breathe', period_ms: 3200, floor: 0.06, dir: 'cw', spread: false, colors: [] };
+export const LIGHTS = { anim: 'breathe', period_ms: 3200, floor: 0.06, dir: 'cw', spread: false, colors: [] };
 
 // The moods of a buddy whose pack declares none.
 export const BUILT_IN = {
@@ -20,12 +20,12 @@ export const BUILT_IN = {
 };
 
 // What the firmware does with a pack that was written by hand: pack_parse.h.
-const RANGES = {
+export const RANGES = {
   width: [1, 120], height: [1, 120], openness: [1, 100], lift: [0, 60], brow: [-1, 1],
   corner: [0, 50], count: [1, 2], gap: [0, 90], y: [-60, 60], tilt: [-45, 45], second: [20, 200],
   blink_ms: [200, 60000], pupil_size: [10, 90], period_ms: [80, 600000], floor: [0, 1],
 };
-const WORDS = {
+export const WORDS = {
   shape: ['round', 'heart', 'star', 'cross', 'arc'],
   fill: ['shade', 'two', 'rainbow'],
   mouth: ['none', 'smile', 'sad', 'flat', 'open', 'cat', 'teeth'],
@@ -33,7 +33,7 @@ const WORDS = {
   anim: ['solid', 'breathe', 'spin', 'pulse', 'flow', 'off'],
   dir: ['cw', 'ccw'],
 };
-const colorOf = (c) => (/^#?[0-9a-f]{6}$/i.test(c) ? '#' + c.slice(-6).toLowerCase() : null);
+export const colorOf = (c) => (/^#?[0-9a-f]{6}$/i.test(c) ? '#' + c.slice(-6).toLowerCase() : null);
 
 // What is there and makes sense, over the defaults.
 function fill(defaults, given) {

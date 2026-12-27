@@ -169,6 +169,28 @@ todo, color `#00beff`, un parpadeo cada 3800 ms, y sin boca, mejillas ni pupila.
 La pupila sigue la mirada. `cross` y `arc` son trazos: no llevan párpados ni
 pupila.
 
+### Los momentos: qué cara pone mientras escucha y piensa
+
+Entre que sueltas el dedo y el buddy contesta pasan de 1,5 a 3 segundos. Sin una
+cara que lo cuente, parece colgado. `moments`, en `pack.json`, dice cuál de las
+expresiones del pack usar ([#74](https://github.com/HackLab-Oriente/desktop-buddy/issues/74)):
+
+```json
+"moments": { "listening": "surprised", "thinking": "curious" }
+```
+
+- `listening`: mientras graba (`voice.listening`). `thinking`: desde que sueltas
+  hasta que responde (`voice.thinking`).
+- Es opcional. Si falta uno, o nombra una expresión que no existe, se usa
+  `neutral`, y lo segundo sale en el log.
+- La cara de la respuesta la reemplaza. Si no llega ninguna, el buddy vuelve a la
+  que tenía antes.
+- **Un reflejo manda más**: el que escuche el mismo evento y cambie la cara, gana.
+
+Vale solo para lo que se le dice al buddy de viva voz. Cuando la pregunta sale de
+un reflejo, la cara la pone el reflejo, como hasta ahora. El buddy todavía no tiene
+micrófono: nadie publica aún esos eventos.
+
 ### El registro: por qué se pospone
 
 El registro —una *manera de hablar*: seco, cálido, urgente— tenía un solo
@@ -220,8 +242,8 @@ falta. Un booleano dice lo que de verdad pasa: «además, prueba el modelo». Y
 como el valor por defecto es `false`, la expresión normal no escribe nada.
 
 **Pero el nombre no es la defensa: la defensa es el validador.** El validador
-de packs exige `lines/<expresión>.txt` para **toda** expresión, use modelo o
-no. Un pack sin banco está roto de una forma que no se nota hasta que falla el
+de packs mira que esté `lines/<expresión>.txt` para **toda** expresión, use modelo
+o no: es un error si la expresión pide `use_markov`, y un aviso si no. Un pack sin banco está roto de una forma que no se nota hasta que falla el
 modelo, que es el peor momento para enterarse.
 
 ### El modelo es *el* del dispositivo. No hay opciones
@@ -761,6 +783,7 @@ buddy.asset.json(rel)             # small JSON → Berry map (≤4 KB), nil if m
 buddy.asset.exists(rel)           # cheap existence probe
 
 buddy.face.emotion(name)          # ✅ la expresión que declare el pack
+buddy.face.look(x, y)             # ✅ los ojos miran ahí 1,5 s; de -100 a 100, x a la derecha, y abajo
 buddy.face.play(anim)             # by name from faces/
 buddy.screen.show(rel)            # image from pack, C++ decodes/blits
 buddy.sound.play(rel, done_cb)    # streamed by C++; callback on sound.done
@@ -811,6 +834,15 @@ Tres reglas que hacen que esto no muerda:
    desde fuera se ve como un cuelgue. Un cambio por dispatch, y ninguno en los
    3 s que siguen al anterior. Tampoco vale mientras `main.be` se carga: solo
    dentro de un handler.
+
+**Si el pack nuevo reinicia la placa** en los 10 s que siguen al cambio, el
+siguiente arranque vuelve al que había antes, con sus reflejos, y sale
+`pack.failed`. Vale también para los que se eligen desde la web. Hasta que
+alguien elija un pack en «Personalidad», donde ese sale marcado, o se reinicie
+otra vez, `buddy.pack_load()` no carga ninguno: dos packs malos se turnarían
+para reiniciar la placa sin parar. Si lo que reinicia la
+placa son unos reflejos que se acaban de subir, el pack se queda y arranca sin
+ellos, para poder corregirlos.
 
 Por qué hace falta diferir, y no es estilo: `dispatch()` ejecuta el handler
 **dentro** de la VM, así que recargar el pack desde el reflejo sería liberar el
@@ -926,10 +958,21 @@ pack no cambia esto — son límites del firmware, no del vocabulario.
 
 ## Validación y autoría
 
-- La web (y un CLI para CI) valida al subir: esquema del manifiesto,
-`main.be` parsea, cada literal de `asset.*`/`sound.play`/`screen.show`
-resuelve a un archivo, el tamaño total del nivel flash dentro de
-presupuesto.
+- **El validador** dice qué está mal en un pack antes de usarlo: campos que no
+existen, números fuera de rango, caras sin frases, luces, momentos o reflejos que
+nombran algo que el pack no tiene, y archivos que el buddy no usa. La página
+«Personalidad» lo pasa al subir un `.zip`, y a cualquier pack con el botón
+**Revisar**. En una terminal, desde un clon del repositorio y con Node 22:
+
+  ```bash
+  node tools/validar-pack.mjs mi-gata/ otro.zip
+  ```
+
+  Un **error** es algo por lo que el buddy rechaza el pack o pierde una parte
+entera: con uno, la página no lo sube y la terminal sale con 1. Un **aviso** no
+impide usarlo. Si `main.be` está bien escrito lo dice el buddy, al elegir el pack.
+CI lo pasa a todo `packs/`. Cuando existan `asset.*` y `sound.play`, le toca
+comprobar que cada archivo que nombran esté en el pack.
 - **Flujo de autoría de narraciones** (packs de contenido): escribir/editar
 el guion → una llamada TTS por archivo al crear (voz buena, revisada por
 humanos) → soltar en `media/`. La web puede poner cara a esto ("generar
@@ -941,7 +984,7 @@ terminal.
 ### La regla del banco
 
 **Toda expresión necesita su `lines/<expresión>.txt`**, use modelo o no. El
-firmware avisa en el arranque de cada una que falte. El nombre del archivo va sin
+firmware avisa en el arranque de cada una que falte, y el validador también. El nombre del archivo va sin
 acentos: ver «Nombres de archivo con acentos».
 
 ## Preguntas abiertas para la spec
@@ -953,8 +996,6 @@ m5stack-avatar) vs sprite-sheet, o ambos.
 - Semántica del cambio de pack: hoy se pierden las variables de los reflejos y
 la cara vuelve a `neutral`; los ajustes del buddy se quedan. Falta decidir qué
 pasa con lo que aún no existe, como el volumen o el idioma.
-- Si un pack recién elegido tumba la placa, el siguiente arranque lo deja puesto
-pero sin sus reflejos, y se cambia desde la web. ¿Debería volver al anterior?
 - Formato de las animaciones de entrada/salida: GIF es la recomendación, sin
 medir. Pendiente del spike de decodificación en el S3.
 - Multi-pack: una personalidad activa + "packs de contenido" pasivos, ¿o

@@ -22,6 +22,7 @@ bool reflexes_switch(const std::string&, const std::function<bool()>& accept, st
   return accept();
 }
 void reflexes_on_pack_load(void (*)(const std::string&)) {}
+LastBoot reflexes_last_boot() { return LastBoot::kFine; }
 }  // namespace buddy
 
 #else  // HAVE_BERRY
@@ -66,6 +67,10 @@ constexpr int64_t kScriptBudgetUs = 500 * 1000;
 constexpr uint32_t kOnTrial = 0xB0071009;
 constexpr uint32_t kHung = 0xB007DEAD;
 RTC_NOINIT_ATTR uint32_t s_trial;
+// Next to kOnTrial or kHung: the reflexes came with a pack that had just been
+// chosen, so the next boot can go back to the one before.
+constexpr uint32_t kNewPack = 0xB0079ACC;
+RTC_NOINIT_ATTR uint32_t s_new_pack;
 esp_timer_handle_t s_trial_timer;
 volatile bool s_settling = false;
 std::atomic<bool> s_restarting{false};   // decided: no trial and no upload undoes it
@@ -86,7 +91,8 @@ constexpr int64_t kStuckRestartUs = 1000 * 1000;   // time for the answer to lea
 
 void trial_expired(void*) {
   if (s_settling) {
-    s_trial = 0;
+    // Both: a later trial, in this same boot, is not about that pack any more.
+    s_trial = s_new_pack = 0;
     return;
   }
   // A candidate is not main.be yet, or has just become it and has not failed:
@@ -160,6 +166,13 @@ bool trial_failed() {
     default:
       return false;
   }
+}
+
+LastBoot read_last_boot() {
+  const bool failed = trial_failed();
+  const bool new_pack = s_new_pack == kNewPack;
+  s_trial = s_new_pack = 0;
+  return !failed ? LastBoot::kFine : new_pack ? LastBoot::kNewPackFailed : LastBoot::kReflexesFailed;
 }
 
 // Prefixes a reflex may not publish into. The registry already assigns these
@@ -251,6 +264,7 @@ buddy.led = module('led')
 buddy.led.mood = def (m) bz_emit('led.mood', m) end
 buddy.face = module('face')
 buddy.face.emotion = def (e) bz_emit('face.emotion', e) end
+buddy.face.look = def (x, y) x = int(x) y = int(y) if x != nil && y != nil bz_emit('face.look', str(x) + ',' + str(y)) end end
 buddy.say = def (text) bz_emit('speech.say', str(text)) end
 buddy.line = def (expression) bz_emit('speech.line', expression == nil ? '' : str(expression)) end
 buddy.hint = def (text) bz_emit('face.say', str(text)) end
@@ -357,7 +371,8 @@ bool load_vm(const std::string& script, std::string* error) {
 // And it is saved before the old VM goes: deleting that one runs its deinit()
 // unguarded, so it can crash or hang the board, and the next boot has to find
 // the new script or the old one could never be replaced.
-bool swap_vm(const std::string& script, const std::function<bool()>& accept, std::string* error) {
+bool swap_vm(const std::string& script, bool new_pack, const std::function<bool()>& accept,
+             std::string* error) {
   if (script.find('\0') != std::string::npos) {   // Berry would stop reading there
     *error = "the script contains a NUL byte";
     return false;
@@ -380,6 +395,7 @@ bool swap_vm(const std::string& script, const std::function<bool()>& accept, std
   s_asked_by_script = false;   // the next boot has the new one, which did nothing yet
   s_trial = 0;
   if (previous) be_vm_delete(previous);
+  s_new_pack = new_pack ? kNewPack : 0;   // not before: that was the old one's deinit()
   s_trial = kOnTrial;
   trial_settle();
   s_candidate = false;
@@ -392,7 +408,7 @@ ReloadResult replace_main() {
   const std::string script = read_file(kStagedScript);
   if (script.empty()) return {ReloadStatus::kNotSaved, ""};
   std::string error;
-  const bool ok = swap_vm(script, [] {
+  const bool ok = swap_vm(script, false, [] {
     std::string to = s_main;
     if (s_save_to && !s_save_to(&to)) return false;
     mkdir(to.substr(0, to.rfind('/')).c_str(), 0755);
@@ -475,13 +491,17 @@ size_t stack_left() {
 
 int64_t now_us() { return esp_timer_get_time(); }
 
+LastBoot reflexes_last_boot() {
+  static const LastBoot answer = read_last_boot();
+  return answer;
+}
+
 bool berry_host_start(const std::string& main_script, bool (*save_to)(std::string*)) {
   s_main = main_script;
   s_save_to = save_to;
   // This first load is on the main task; every later one is on the bus task.
   // Safe only because the "*" subscription below does not exist yet.
-  const bool failed = trial_failed();
-  s_trial = 0;
+  const bool failed = reflexes_last_boot() == LastBoot::kReflexesFailed;
   if (!failed) trial_begin(kBootTrialUs);
   unlink(kStagedScript);   // an upload that took the board down
   const std::string script = failed ? "" : read_file(s_main.c_str());
@@ -515,7 +535,7 @@ bool reflexes_switch(const std::string& main_script, const std::function<bool()>
     *error = "main.be is too big or cannot be read";
     return false;
   }
-  if (!swap_vm(script, accept, error)) return false;
+  if (!swap_vm(script, true, accept, error)) return false;
   s_main = main_script;
   s_switched_us = esp_timer_get_time();
   ESP_LOGI(TAG, "reflexes of another pack: %s", s_main.c_str());

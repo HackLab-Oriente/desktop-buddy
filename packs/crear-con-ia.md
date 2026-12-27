@@ -69,6 +69,7 @@ tu copia**, así que tampoco le lleva los cambios de `packs/zero`. Para volver a
 |---|---|
 | `buddy.on(patrón, función)` | escucha un evento. El patrón es un nombre exacto, un prefijo (`"touch.*"`) o `"*"` |
 | `buddy.face.emotion(nombre)` | cambia la cara. También pone el color y la animación del anillo que esa cara declara |
+| `buddy.face.look(x, y)` | los ojos miran a un punto durante 1,5 segundos. Cada número va de -100 a 100: `x` hacia la derecha, `y` hacia abajo |
 | `buddy.led.mood(nombre)` | cambia la animación del anillo. Llámala **después** de `face.emotion`, o la cara la reemplaza |
 | `buddy.say(texto)` | el buddy dice estas palabras exactas. Hoy salen solo en la pantalla: no tiene voz |
 | `buddy.line(cara)` | dice una de las frases propias del buddy para esa cara (las de `lines/`). No necesita internet. No cambia la cara: para eso, `face.emotion`. Sin argumento, usa la cara que tenga puesta. Si esa cara no tiene frases, usa las de `neutral`. No la combines con `buddy.say` en la misma función: sale una detrás de otra y solo se lee la última |
@@ -103,6 +104,8 @@ Un nombre que no existe no rompe nada: la cara o el anillo se quedan como estaba
 | `brain.reasoned` | vacío | el modelo razonó de verdad; no siempre pasa. Llega con la respuesta, así que no sirve para animar la espera, y un `buddy.say()` aquí taparía la respuesta: anótalo en una variable y úsalo en `face.emotion` o `brain.error` |
 | `brain.idle` | vacío | terminó sin elegir una animación; vuelve al reposo |
 | `brain.error` | `offline`, `no_key`, `auth`, `rate_limit`, `timeout`, `bad_reply` o `busy` | no hubo respuesta |
+| `pack.changed` | id del pack | este pack acaba de ponerse en uso |
+| `pack.failed` | id del pack | se pidió otro pack y no se pudo, o reinició la placa y volvió este |
 | `boot.ready` | vacío | terminó de arrancar |
 | `time.synced` | vacío | el reloj quedó en hora, una vez por arranque |
 
@@ -294,7 +297,20 @@ juntando pedazos de las suyas. Con pocas frases no inventa nada: hacen falta
 decenas que compartan palabras. Todos los ajustes están en el
 [formato de los packs](../docs/pack-format.md#markov-como-segunda-fuente-de-frases).
 
+### Qué cara pone mientras escucha y piensa
+
+En `pack.json`. Los valores son nombres de caras del pack, y los dos son opcionales:
+
+```json
+"moments": { "listening": "surprised", "thinking": "curious" }
+```
+
+Son para cuando le hablen. El buddy todavía no tiene micrófono, así que hoy no se ven.
+
 ### Si algo está mal escrito
+
+El botón **Revisar** de la página «Personalidad» dice qué está mal en un pack, y
+al subir un `.zip` se revisa solo.
 
 Si el archivo tiene un error de JSON, el buddy no se rompe: usa las caras,
 las animaciones o el carácter de fábrica en lugar de los tuyos. Un error en el

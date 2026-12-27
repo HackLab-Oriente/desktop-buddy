@@ -49,7 +49,7 @@ static void blank_flash() {
   saved = "zero";
 }
 
-static void boot() { pack_start(saved, save_active); }
+static void boot(bool go_back = false) { pack_start(saved, save_active, go_back); }
 
 static std::string say(const char* expression) {
   std::string s;
@@ -175,16 +175,10 @@ static int test_old_layout() {
   boot();
   CHECK(pack_active() == "mi-buddy");
 
-  // Those of an older firmware are not the owner's either.
-  blank_flash();
-  put(flash + "/reflexes/main.be", slurp("test_packs/old_main.be"));
-  boot();
-  CHECK(pack_active() == "zero" && !fs::exists(flash + "/reflexes"));
-
-  // Untouched ones were zero's: there is nothing to keep.
+  // Those that came with an older firmware are not the owner's: nothing to keep.
   blank_flash();
   put(flash + "/pack.json", "{}");
-  put(flash + "/reflexes/main.be", slurp("../../packs/zero/reflexes/main.be"));
+  put(flash + "/reflexes/main.be", slurp("test_packs/old_main.be"));
   boot();
   CHECK(pack_active() == "zero" && !fs::exists(flash + "/reflexes") && !fs::exists(flash + "/pack.json"));
   return 0;
@@ -636,6 +630,41 @@ static int test_packs() {
   saved = "solo-reflejos";
   boot();
   CHECK(pack_active() == "zero" && saved == "zero");
+
+  // One that took the board down gives way to the one before it, and not to zero.
+  CHECK(pack_moment(Moment::kThinking) == "curious" && pack_moment(Moment::kListening) == "surprised");
+  const std::string two = R"({"neutral":{},"zen":{}})";
+  CHECK(install(image({{"pack.json", R"({"name":"Uno","moments":{"thinking":"zen","listening":"nope"}})"},
+                       {"faces/expressions.json", two}})).detail == "uno");
+  CHECK(install(image({{"pack.json", R"({"name":"Malo"})"}})).detail == "malo");
+  CHECK(order(R"({"use":"uno"})").status == Status::kSaved);
+  CHECK(pack_moment(Moment::kThinking) == "zen" && pack_moment(Moment::kListening) == "neutral");
+  CHECK(order(R"({"use":"malo"})").status == Status::kSaved && pack_failed().empty());
+  CHECK(pack_moment(Moment::kThinking) == "neutral");
+  boot(true);
+  CHECK(pack_active() == "uno" && saved == "uno" && pack_failed() == "malo" && emotions()->size() == 2);
+  CHECK(pack_went_back());   // no reflex may ask for another: two bad ones were a boot loop
+  CHECK(pack_list().find(R"("failed":"malo")") != std::string::npos);
+  CHECK(change(R"({"expression":"zen","remove":true})").status == Status::kSaved);
+  CHECK(pack_moment(Moment::kThinking) == "neutral");   // its face is gone
+  // Its owner can insist, and then it is not known to be bad.
+  CHECK(order(R"({"use":"malo"})").status == Status::kSaved && pack_failed().empty() && !pack_went_back());
+  fs::remove_all(flash + "/packs/uno");   // the one before is not there any more
+  boot(true);
+  CHECK(pack_active() == "zero" && saved == "zero" && pack_failed() == "malo");
+  CHECK(order(R"({"remove":"malo"})").status == Status::kSaved && pack_failed().empty());
+  boot(true);   // zero itself, with nowhere to go back to
+  CHECK(pack_active() == "zero" && pack_failed().empty());
+  // The one before it was removed, and a stranger's got its name.
+  CHECK(install(image({{"pack.json", R"({"name":"Gata"})"}})).detail == "gata");
+  CHECK(install(image({{"pack.json", R"({"name":"Malo"})"}})).detail == "malo");
+  CHECK(order(R"({"use":"gata"})").status == Status::kSaved && order(R"({"use":"malo"})").status == Status::kSaved);
+  CHECK(order(R"({"remove":"gata"})").status == Status::kSaved);
+  CHECK(install(image({{"pack.json", R"({"name":"Gata"})"}})).detail == "gata");
+  boot(true);
+  CHECK(pack_active() == "zero" && saved == "zero");
+  CHECK(order(R"({"remove":"gata"})").status == Status::kSaved && order(R"({"remove":"malo"})").status == Status::kSaved);
+  CHECK(order(R"({"use":"pelado"})").status == Status::kSaved && order(R"({"use":"zero"})").status == Status::kSaved);
 
   // The last sentence of a pack goes too.
   CHECK(install(image({{"pack.json", R"({"name":"Una"})"}, {"faces/expressions.json", R"({"neutral":{},"happy":{}})"},
