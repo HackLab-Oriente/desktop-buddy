@@ -267,8 +267,8 @@
 #define BE_EXPLICIT_EXIT                exit
 #ifdef ESP_PLATFORM
 // Changing a pack holds two scripts at once, and in internal RAM that took it
-// from what WiFi, DMA and the sound cannot get anywhere else. PSRAM first, and
-// internal on a board without it.
+// from what WiFi, DMA and the sound cannot get anywhere else: 4.4 KB were left,
+// and 31 KB with this. Internal when there is no PSRAM, or none left.
 #include "esp_heap_caps.h"
 #define BE_EXPLICIT_MALLOC(size) \
   heap_caps_malloc_prefer(size, 2, MALLOC_CAP_SPIRAM, MALLOC_CAP_DEFAULT)
