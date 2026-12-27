@@ -15,7 +15,10 @@ namespace buddy {
 
 // Starting points, for the group to try out.
 constexpr int kTalkTurns = 6;             // question and answer, besides the one being asked
-constexpr size_t kTalkBytes = 4096;       // of text; what does not fit is sent and paid for too
+// Of text. A normal chat fits whole. What is sent waits in WiFi buffers, which are
+// internal RAM: seven long questions left 21 KB of it free with no memory at all,
+// 20 with 2048 and 14-16 with 4096.
+constexpr size_t kTalkBytes = 2048;
 // Goes away when timer.idle exists (#76), which means the same with a limit set
 // by the pack.
 constexpr int64_t kTalkIdleMs = 5 * 60 * 1000;

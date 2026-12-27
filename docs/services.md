@@ -28,8 +28,8 @@ Una pregunta suelta son unos 300 tokens de entrada y 150 de salida → **~$0.000
 Haiku** (estimado). La salida incluye lo que el modelo razona, y Haiku 5.5 razona
 cuando le parece: en 12 consultas en la placa la más larga gastó 244 tokens. El techo de 1024 (`max_tokens`) cuenta las dos cosas.
 
-El buddy manda además lo último que se habló, hasta 4 KB de texto: unos 1.000 tokens
-más, otros $0.0001 por pregunta como mucho (estimado).
+El buddy manda además lo último que se habló, hasta 2 KB de texto: unos 500 tokens
+más, otros $0.00005 por pregunta como mucho (estimado).
 
 **El prompt caching no recorta nada con este prompt.** El prefijo mínimo
 cacheable de Claude Haiku 5.5 son **512 tokens** y el system prompt de
