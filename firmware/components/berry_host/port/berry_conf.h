@@ -265,9 +265,20 @@
  **/
 #define BE_EXPLICIT_ABORT               abort
 #define BE_EXPLICIT_EXIT                exit
+#ifdef ESP_PLATFORM
+// Changing a pack holds two scripts at once, and in internal RAM that took it
+// from what WiFi, DMA and the sound cannot get anywhere else. PSRAM first, and
+// internal on a board without it.
+#include "esp_heap_caps.h"
+#define BE_EXPLICIT_MALLOC(size) \
+  heap_caps_malloc_prefer(size, 2, MALLOC_CAP_SPIRAM, MALLOC_CAP_DEFAULT)
+#define BE_EXPLICIT_REALLOC(ptr, size) \
+  heap_caps_realloc_prefer(ptr, size, 2, MALLOC_CAP_SPIRAM, MALLOC_CAP_DEFAULT)
+#else
 #define BE_EXPLICIT_MALLOC              malloc
-#define BE_EXPLICIT_FREE                free
 #define BE_EXPLICIT_REALLOC             realloc
+#endif
+#define BE_EXPLICIT_FREE                free
 
 /* Macro: be_assert
  * Berry debug assertion. Only enabled when BE_DEBUG is active.
