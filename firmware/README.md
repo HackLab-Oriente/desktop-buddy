@@ -116,12 +116,12 @@ idf.py -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.esp32s3;sdkco
        set-target esp32s3
 ```
 
+Con eso, regenerar es gratis: `fullclean`, `set-target`, y sigues teniendo tu
+red y tu clave.
+
 Una clave que el código que compilas todavía no conoce sale entera en la salida
 de la compilación, como `unknown kconfig symbol`. Pasa al volver a una rama vieja:
 comenta esa línea antes, y no pegues esa salida en ningún sitio.
-
-Con eso, regenerar es gratis: `fullclean`, `set-target`, y sigues teniendo tu
-red y tu clave.
 
 La clave de API no necesita estar ahí: se pone en `http://<ip>/settings`, se
 guarda en NVS y manda sobre la compilada. Si la compilas de todas formas, **el
