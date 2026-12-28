@@ -668,7 +668,8 @@ void face_start() {
     std::lock_guard<std::mutex> lock(s_clock_mu);
     s_clock.thinking(now_ms());
   });
-  for (const char* over : {"brain.reply", "brain.error"})
+  // Not brain.error: that is also for a question turned away while this one goes on.
+  for (const char* over : {"brain.reply", "brain.idle"})
     bus().subscribe(over, [](const Event&) {
       std::lock_guard<std::mutex> lock(s_clock_mu);
       s_clock.answered();

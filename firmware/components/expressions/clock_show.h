@@ -21,7 +21,7 @@ class ClockShow {
   void touched() { state_ = State::kOff; }
 
   // With no eyes to see it think, the clock says so itself. For as long as a request
-  // may take, in case the end of it is lost.
+  // and its second try may take, in case the end of it is lost.
   void thinking(int64_t now) { busy_until_ = now + kThinkingMs; }
   void answered() { busy_until_ = 0; }
 
@@ -29,7 +29,7 @@ class ClockShow {
   bool busy(int64_t now) const { return now < busy_until_; }
 
  private:
-  static constexpr int64_t kThinkingMs = 35000;
+  static constexpr int64_t kThinkingMs = 70000;
   enum class State { kOff, kUntilSomebody, kAsked };
   State state_ = State::kOff;
   int64_t busy_until_ = 0;

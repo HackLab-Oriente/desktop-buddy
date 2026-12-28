@@ -21,7 +21,7 @@ int main() {
     c.answered();
     CHECK(c.visible() && !c.busy(1001));
     c.thinking(2000);           // and its answer is lost
-    CHECK(!c.busy(37000));
+    CHECK(c.busy(62000) && !c.busy(72000));
     c.touched();
     CHECK(!c.visible());
   }
