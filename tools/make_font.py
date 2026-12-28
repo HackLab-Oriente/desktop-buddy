@@ -28,7 +28,7 @@ WEB = os.path.join(ROOT, "webui", "www", "clock.woff2")
 
 LATIN = [chr(c) for c in range(0x20, 0x100)]
 FACES = [("kSmall", 18, LATIN), ("kMedium", 23, LATIN), ("kLarge", 30, LATIN),
-         ("kDigits", 110, [chr(c) for c in range(0x30, 0x3A)])]
+         ("kDigits", 80, [chr(c) for c in range(0x30, 0x3B)])]
 
 
 def face(ttf, name, size, chars):
@@ -89,7 +89,7 @@ def main():
     font["name"].setName("Licensed under the SIL Open Font License, Version 1.1", 13, 3, 1, 0x409)
     font["name"].setName("https://openfontlicense.org", 14, 3, 1, 0x409)
     cut = subset.Subsetter(options)
-    cut.populate(text="0123456789 .abcdefghijlmnopqrstuváé")
+    cut.populate(text="0123456789: .abcdefghijlmnopqrstuváé")
     cut.subset(font)
     subset.save_font(font, WEB, options)
     print(f"clock.woff2: {os.path.getsize(WEB)} B")

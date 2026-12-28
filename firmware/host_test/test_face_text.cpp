@@ -12,11 +12,8 @@ using namespace buddy::facetext;
 
 static uint16_t fb[facepaint::W * facepaint::H];
 
-// Draws it and says if any ink is off the panel or under the bezel.
-static bool inside(const Face& face, const std::vector<std::string>& lines) {
-  memset(fb, 0, sizeof fb);
-  for (size_t i = 0; i < lines.size(); i++)
-    draw(fb, face, lines[i], 120, static_cast<int>(120 + (i - (lines.size() - 1) / 2.f) * face.pitch), 0xFFFF);
+// Whether there is ink, and none of it is off the panel or under the bezel.
+static bool on_panel() {
   bool any = false;
   for (int y = 0; y < 240; y++)
     for (int x = 0; x < 240; x++)
@@ -25,6 +22,13 @@ static bool inside(const Face& face, const std::vector<std::string>& lines) {
         if ((x - 120) * (x - 120) + (y - 120) * (y - 120) > 118 * 118) return false;
       }
   return any;
+}
+
+static bool inside(const Face& face, const std::vector<std::string>& lines) {
+  memset(fb, 0, sizeof fb);
+  for (size_t i = 0; i < lines.size(); i++)
+    draw(fb, face, lines[i], 120, static_cast<int>(120 + (i - (lines.size() - 1) / 2.f) * face.pitch), 0xFFFF);
+  return on_panel();
 }
 
 static std::string joined(const std::vector<std::string>& lines) {
@@ -59,12 +63,12 @@ int main() {
     inside(*f, lines);
   }
   CHECK(width(kSmall, "año") > width(kSmall, "ao"));
-  // every pair of digits of the clock, where round_face.cpp puts them
-  for (int n = 0; n < 60; n++) {
-    char two[3];
-    snprintf(two, sizeof two, "%02d", n);
-    CHECK(width(kDigits, two) <= 160);
+  // the widest hours and dates of the clock, where round_face.cpp puts them
+  for (const char* time : {"0:00", "20:00", "20:08", "23:38", "10:44"}) {
+    memset(fb, 0, sizeof fb);
+    draw(fb, kDigits, time, 120, 108, 0xFFFF);
+    draw(fb, kMedium, "mié 28 may p. m.", 120, 168, 0xFFFF);
+    CHECK(on_panel());
   }
-  CHECK(width(kSmall, "mié 28 nov") <= 106);
   printf("face text: all tests passed\n");
 }

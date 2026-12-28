@@ -210,15 +210,11 @@ void draw_pin(const std::string& pin) {
 }
 
 // ===== clock =====
-// The hour over the minutes: on a round panel that is twice as tall as in one line.
 // www/actions.html draws the same.
 void draw_clock(const ClockText& text) {
-  const size_t colon = text.time.find(':');
   render_frame([&] {
-    facetext::draw(fb, facetext::kDigits, text.time.substr(0, colon), CX, 58, 0xFFFF);
-    facetext::draw(fb, facetext::kDigits, text.time.substr(colon + 1), CX, 149, ink());
-    facetext::draw(fb, facetext::kSmall, text.half, 210, 104, 0xFFFF);
-    facetext::draw(fb, facetext::kSmall, text.date, CX, 211, 0xFFFF);
+    facetext::draw(fb, facetext::kDigits, text.time, CX, 108, 0xFFFF);
+    facetext::draw(fb, facetext::kMedium, text.date, CX, 168, ink());
   });
 }
 
@@ -507,9 +503,9 @@ void face_task(void*) {
       if (!clock || !clock_face(&text)) {
         if (!drew_clock.empty()) s_dirty = true;
         drew_clock.clear();
-      } else if (s_dirty || drew_clock != text.time + text.half + text.date) {
+      } else if (s_dirty || drew_clock != text.time + text.date) {
         s_dirty = false;
-        drew_clock = text.time + text.half + text.date;
+        drew_clock = text.time + text.date;
         draw_clock(text);
       }
       next_clock = now + 500;

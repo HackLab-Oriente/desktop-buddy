@@ -47,7 +47,7 @@ function explain() {
 function drawClock() {
   if (!config) return;
   if (!knowsZone($('zone').value)) {   // saved from a newer browser
-    for (const part of ['hour', 'minute', 'half', 'date']) $('preview-' + part).textContent = '';
+    $('preview-time').textContent = $('preview-date').textContent = '';
     return;
   }
   const parts = new Intl.DateTimeFormat('en-US', {
@@ -56,10 +56,9 @@ function drawClock() {
   const now = Object.fromEntries(parts.map(({ type, value }) => [type, Number(value)]));
   const twelve = $('format').value === '12';
   const weekday = new Date(Date.UTC(now.year, now.month - 1, now.day)).getUTCDay();
-  $('preview-hour').textContent = twelve ? now.hour % 12 || 12 : now.hour;
-  $('preview-minute').textContent = String(now.minute).padStart(2, '0');
-  $('preview-half').textContent = !twelve ? '' : now.hour < 12 ? 'a. m.' : 'p. m.';
-  $('preview-date').textContent = `${DAYS[weekday]} ${now.day} ${MONTHS[now.month - 1]}`;
+  $('preview-time').textContent = (twelve ? now.hour % 12 || 12 : now.hour) + ':' + String(now.minute).padStart(2, '0');
+  $('preview-date').textContent = `${DAYS[weekday]} ${now.day} ${MONTHS[now.month - 1]}` +
+    (!twelve ? '' : now.hour < 12 ? ' a. m.' : ' p. m.');
 }
 
 $('form').addEventListener('change', (ev) => {
