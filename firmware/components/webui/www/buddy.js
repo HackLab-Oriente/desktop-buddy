@@ -142,6 +142,9 @@ function savedText(change) {
       ? 'Se borró la clave guardada aquí. Queda la que se puso al compilar.'
       : 'Clave borrada. El buddy ya no responde con IA.';
   }
+  if (change.voice?.openai?.api_key === '' && config.voice.openai.api_key_set) {
+    return 'Se borró lo guardado aquí. Queda la clave de OpenAI que se puso al compilar.';
+  }
   if (change.voice) return 'Guardado. El buddy lo usa desde la próxima vez que le hables.';
   return 'Guardado. El buddy lo usa desde la próxima pregunta.';
 }
