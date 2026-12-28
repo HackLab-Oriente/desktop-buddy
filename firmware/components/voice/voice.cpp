@@ -302,7 +302,7 @@ void hear_turn(uint32_t turn) {
   if (text && text->empty()) reason = voice_error::kUnheard;
   if (reason || !text) return give_up(reason ? reason : voice_error::kTimeout);
   ESP_LOGI(TAG, "heard: %.200s", text->c_str());
-  bus().publish("brain.ask", *text);
+  s_cfg.ask(*text);
 }
 
 bool interrupted() {

@@ -11,7 +11,9 @@
 
 namespace buddy {
 
-enum class Moment { kThinking, kListening };
+// kTimer is not one to come back from: a countdown is over, and its face stays like
+// that of a reply. MomentFace never sees it.
+enum class Moment { kThinking, kListening, kTimer };
 
 class MomentFace {
  public:

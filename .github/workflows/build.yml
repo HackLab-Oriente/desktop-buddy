@@ -261,6 +261,21 @@ jobs:
             test_speech_wire.cpp ../components/voice/speech_wire.cpp -lcjson -o test_speech_wire
           ./test_speech_wire
 
+      - name: Actions, countdowns and clock (with sanitizers)
+        # What a model may make the buddy do is a closed list, and it can be talked
+        # into writing anything. libcjson-dev is from the pack parser's step.
+        working-directory: firmware/host_test
+        run: |
+          SAN="-std=c++17 -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all"
+          C=../components
+          c++ $SAN -I$C/actions/include -I$C/timers/include -I/usr/include/cjson \
+            test_actions.cpp $C/actions/actions_parse.cpp -lcjson -o test_actions
+          ./test_actions
+          c++ $SAN -I$C/timers/include test_timers.cpp -o test_timers
+          ./test_timers
+          c++ $SAN -I$C/clock/include -I$C/config/include test_clock.cpp $C/clock/clock.cpp -o test_clock
+          ./test_clock
+
       - name: Berry script guard (with sanitizers)
         # A main.be with 40 nested ifs put an S3 in a boot loop: it overflowed
         # the task, and it is recompiled at every boot. The per-file
@@ -301,6 +316,11 @@ jobs:
         working-directory: firmware/host_test
         run: node test_blocks.mjs
 
+      - name: Time zones
+        # The page works out the rule the buddy counts with, for every zone there is.
+        working-directory: firmware/host_test
+        run: node test_zone.mjs
+
       - name: Pack check
         # The page and the terminal say what is wrong with a pack before the buddy
         # does. Its limits are compared with the firmware's, and packs/ has to pass.
@@ -318,6 +338,12 @@ jobs:
             -fsanitize=address,undefined -fno-sanitize-recover=all \
             -I../components/expressions test_latin1.cpp -o test_latin1
           ./test_latin1
+          c++ -std=c++17 -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all \
+            -I../components/expressions -I../components/expressions/include test_face_text.cpp -o test_face_text
+          ./test_face_text
+          c++ -std=c++17 -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all \
+            -I../components/expressions test_clock_show.cpp -o test_clock_show
+          ./test_clock_show
 
       - name: URL Decoder (with sanitizers)
         # Tests the captive portal payload decoder. The interesting cases are 

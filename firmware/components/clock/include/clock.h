@@ -1,0 +1,26 @@
+#pragma once
+// The time where the owner lives. The board only knows UTC: the zone comes from the
+// settings, as a POSIX rule the web page works out (docs/config-api.md).
+
+#include <ctime>
+#include <string>
+
+namespace buddy {
+
+// False while the time or the zone is unknown: a wrong hour is worse than none.
+// From any task.
+bool clock_local(struct tm* out);
+
+struct ClockText {
+  std::string time;   // "10:45"
+  std::string date;   // "lun 28 dic"
+  std::string half;   // "a. m." on a 12-hour clock
+  bool stacked = false;   // the hour over the minutes
+};
+ClockText clock_text(const struct tm& now, bool twelve_hours);
+
+// What the screen shows. False when it cannot, or when the owner does not want a
+// clock at all.
+bool clock_face(ClockText* out);
+
+}  // namespace buddy

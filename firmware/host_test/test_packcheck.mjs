@@ -6,7 +6,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 
 const firmware = new URL('../', import.meta.url);
 const www = new URL('components/webui/www/', firmware);
-const { bankFile, CALLS, checkPack, EVENTS, LIMITS, MARKOV, MOMENTS } = await import(new URL('packcheck.js', www));
+const { bankFile, CALLS, checkPack, EVENTS, LIMITS, MARKOV, MOMENTS, PHRASES } = await import(new URL('packcheck.js', www));
 const { RANGES, WORDS } = await import(new URL('face.js', www));
 const { fromZip, toZip } = await import(new URL('packfile.js', www));
 const source = (path) => readFileSync(new URL(path, firmware), 'utf8');
@@ -41,6 +41,7 @@ for (const [limit, path, name] of [
 ]) assert.equal(LIMITS[limit], number(path, name), limit);
 assert.equal(MARKOV.max_words[1], number(lines, 'kMaxWords'));
 assert.equal(MARKOV.no_repeat_last[1], number(lines, 'kMaxNoRepeat'));
+assert(parse.includes(`kPhrases[] = {${PHRASES.map((p) => `"${p}"`).join(', ')}}`), 'phrases');
 for (const moment of MOMENTS) assert(parse.includes(`get_string(moments, "${moment}"`), moment);
 
 const prelude = source('components/berry_host/berry_host.cpp');

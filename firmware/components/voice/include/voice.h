@@ -1,12 +1,11 @@
 #pragma once
 // Voice: the ears and the mouth. Hold the button and talk; what was understood
-// goes to the brain as a brain.ask, and every speech.say comes out of the
-// speaker.
+// goes to the brain as a question of the owner, and every speech.say comes out
+// of the speaker.
 //
 // Consumes: speech.say      (the words to say out loud)
 // Emits:    voice.listening (the microphone is recording)
 //           voice.thinking  (the button is up: the wait begins)
-//           brain.ask       (payload: what was understood)
 //           voice.idle      (the turn ended with nothing to ask) and then
 //           voice.error     (payload: why, one of the reasons below)
 //
@@ -17,7 +16,8 @@
 // Half-duplex in hardware: the amplifier is shut down whenever the microphone
 // is open, and the I2S port is rebuilt on every change of direction.
 //
-// Recordings stay in RAM and never go on the bus, which every pack can read.
+// Recordings stay in RAM. Neither they nor what was understood go on the bus,
+// which every pack can read.
 
 #include <string>
 
@@ -54,6 +54,8 @@ struct VoiceConfig {
   SpeechAccess (*hearing)();
   SpeechAccess (*speaking)();
   bool (*online)();
+  // What was understood. A call and not an event, see brain_ask_owner().
+  void (*ask)(const std::string& text);
 };
 
 // False when there is no audio: bad pins, no PSRAM, no memory. Optional

@@ -27,9 +27,10 @@ implementations: on-device cloud adapter (default), optional hub server, none
 - **Behavior scripting**: Berry VM (Tasmota-proven; Lua is the fallback —
   decision by integration friction, workshop session 2).
 - **Graphics** (tested, replaces the earlier LVGL intent): **LovyanGFX** for
-  the panel driver, sprites, fonts and blitting; **our own** signed-distance-
-  field renderer for the eyes. LVGL is deliberately *not* used — the brow slant
-  and squint are carved out of the eye as *coverage*, which no widget toolkit
+  the panel driver, sprites and blitting; **our own** signed-distance-field
+  renderer for the eyes, and **our own** letters (`face_text.h`, `face_font.h`):
+  the library's fonts have no accents, and only the PIN's digits still use one.
+  LVGL is deliberately *not* used — the brow slant and squint are carved out of the eye as *coverage*, which no widget toolkit
   or drawing primitive can express. LovyanGFX was measured at 96% of
   theoretical SPI bandwidth, so the library is never the bottleneck.
 - **Target hardware**: ESP32-S3 N16R8 (16 MB flash / 8 MB PSRAM). S3 required

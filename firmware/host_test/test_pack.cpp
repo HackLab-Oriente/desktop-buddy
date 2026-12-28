@@ -320,6 +320,17 @@ static int test_moments() {
   return 0;
 }
 
+static int test_phrases() {
+  packparse::Phrases p = packparse::parse_phrases(R"({"phrases":{"timer":"Time! {time}","no_clock":7,"x":"y"}})");
+  CHECK(p.text[0] == "Time! {time}" && p.text[1].empty() && p.text[3].empty());
+  for (const std::string& none : {std::string(), std::string("[]"), std::string(R"({"phrases":"a"})"),
+                                  R"({"phrases":{"timer":")" + std::string(121, 'a') + "\"}}",
+                                  std::string("{\"phrases\":{\"timer\":\"a\xff\"}}"),
+                                  R"({"phrases":)" + std::string(5000, '[')})
+    CHECK(packparse::parse_phrases(none).text[0].empty());
+  return 0;
+}
+
 static int test_system_prompt() {
   const char* problem;
   auto parse = [&](const std::string& json) { return parse_system_prompt(json, &problem); };
@@ -375,6 +386,7 @@ int main() {
   if (test_expressions()) return 1;
   if (test_moods()) return 1;
   if (test_moments()) return 1;
+  if (test_phrases()) return 1;
   if (test_system_prompt()) return 1;
   std::printf("pack parser: %d checks passed\n", checks);
   return 0;

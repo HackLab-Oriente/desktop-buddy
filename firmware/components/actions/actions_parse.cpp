@@ -1,0 +1,58 @@
+#include "actions.h"
+
+#include <cstring>
+
+#include "timer_set.h"
+
+namespace buddy {
+namespace {
+
+// Digits and nothing else, up to a day. Not atoi: "10 minutos" is not ten seconds.
+bool seconds(const char* s, uint32_t* out) {
+  const size_t len = strlen(s);
+  if (len == 0 || len > 5) return false;
+  uint32_t n = 0;
+  for (; *s; s++) {
+    if (*s < '0' || *s > '9') return false;
+    n = n * 10 + static_cast<uint32_t>(*s - '0');
+  }
+  *out = n;
+  return n <= TimerSet::kMaxSeconds;
+}
+
+bool parse_one(const cJSON* item, Action* out) {
+  const cJSON* what = cJSON_GetObjectItemCaseSensitive(item, "do");
+  const cJSON* value = cJSON_GetObjectItemCaseSensitive(item, "value");
+  if (!cJSON_IsString(what) || !cJSON_IsString(value)) return false;
+  if (strcmp(what->valuestring, "timer") == 0) {
+    out->what = Action::Do::kTimer;
+    return seconds(value->valuestring, &out->value);
+  }
+  if (strcmp(what->valuestring, "clock") == 0) {
+    out->what = Action::Do::kClock;
+    out->value = strcmp(value->valuestring, "on") == 0;
+    return out->value || strcmp(value->valuestring, "off") == 0;
+  }
+  return false;
+}
+
+}  // namespace
+
+std::vector<std::string> actions_names() { return {"timer", "clock"}; }
+
+bool actions_parse(const cJSON* list, std::vector<Action>* out) {
+  out->clear();
+  if (!cJSON_IsArray(list)) return false;
+  const cJSON* item;
+  cJSON_ArrayForEach(item, list) {
+    Action action{};
+    if (out->size() >= kMaxActions || !parse_one(item, &action)) {
+      out->clear();
+      return false;
+    }
+    out->push_back(action);
+  }
+  return true;
+}
+
+}  // namespace buddy
