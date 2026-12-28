@@ -665,7 +665,12 @@ void face_start() {
     s_clock.touched();
   });
   // So is whoever holds the button to talk. One that ends after this stays.
-  bus().subscribe("voice.listening", [](const Event&) { drop_notice(); });
+  bus().subscribe("voice.listening", [](const Event&) {
+    drop_notice();
+    // The dots of a turn that this one replaces.
+    std::lock_guard<std::mutex> lock(s_clock_mu);
+    s_clock.answered();
+  });
   for (const char* here : {"brain.owner", "nfc.tag", "voice.listening"})
     bus().subscribe(here, [](const Event&) {
       std::lock_guard<std::mutex> lock(s_clock_mu);
