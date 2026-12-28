@@ -16,9 +16,17 @@ constexpr size_t kMaxFacesBytes = 256;
 // how many it took out.
 size_t fit_faces(std::vector<std::string>& faces);
 
-// `faces` are the emotions the API is told to choose from.
+// What a question of the owner's carries besides the words. Any other question goes
+// without it, and then the schema has no room for an action.
+struct OwnerTurn {
+  std::vector<std::string> actions;   // the names it may use
+  std::string prompt;                 // how, and what is going on here
+};
+
+// `faces` are the emotions the API is told to choose from. `owner` is null when the
+// question is not the owner's.
 std::string build_request(const std::string& model, const std::string& character,
                           const std::vector<std::string>& faces,
-                          const std::string& user_text);
+                          const std::string& user_text, const OwnerTurn* owner = nullptr);
 
 }  // namespace buddy

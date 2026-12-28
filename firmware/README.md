@@ -23,9 +23,10 @@ sprites, blitting) es **LovyanGFX**.
 LovyanGFX se paran en 0x7E/0x7F — `Font2` calcula literalmente
 `(uniCode - 0x20) < 0x60`, 96 glifos. Es decir, `á` salía como un cuadrado.
 Las únicas fuentes Unicode de la librería son las efont, y son 17–32 MB de
-CJK. Así que `tools/make_font.py` genera `font_latin.h` (DejaVu Sans 13 px,
-0x20–0xFF, **4 KB**) y con eso el buddy escribe español de verdad. Se
-regenera a mano y se commitea; el build no lo ejecuta.
+CJK. Así que `tools/make_font.py` genera `face_font.h`: Fredoka (licencia OFL) en
+tres tamaños, 0x20–0xFF, y los dígitos del reloj en dos, con bordes suavizados.
+Son unos **100 KB**. `face_text.h` escribe cada mensaje en el tamaño más grande en
+el que cabe entero; si no cabe ni en el más pequeño, se pierde el final. Se regenera a mano y se commitea; el build no lo ejecuta.
 
 Lo que va más allá de 0x00FF —las comillas curvas y las rayas que un LLM
 adora— lo pliega `latin1.h` a ASCII antes de dibujar, porque un glifo que no
@@ -169,6 +170,9 @@ components/pack/         los packs en flash: carga el activo (caras, moods, fras
 components/lines/        las frases del pack: escritas y recombinadas
 components/markov/       el generador que las recombina (librería C)
 components/brain/        contrato de cerebro: adaptador cloud (Claude)
+components/actions/      lo que el buddy hace cuando se lo pide su dueño: una lista cerrada
+components/timers/       cuentas atrás, y si hay alguien cerca
+components/clock/        la hora local
 components/config/       ajustes del dueño (validación y NVS) y quién puede cambiarlos (contrato en docs/config-api.md)
 components/net/          WiFi, portal (AP y DNS) y hora por SNTP
 components/webui/        servidor web: editor de reflejos (código o bloques), personalidad y ajustes. Las páginas, en www/

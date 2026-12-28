@@ -236,6 +236,7 @@ inline std::string parse_system_prompt(const std::string& manifest,
 struct Moments {
   std::string thinking;
   std::string listening;
+  std::string timer;
 };
 
 inline Moments parse_moments(const std::string& manifest) {
@@ -244,6 +245,28 @@ inline Moments parse_moments(const std::string& manifest) {
   const cJSON* moments = cJSON_GetObjectItemCaseSensitive(root, "moments");
   get_string(moments, "thinking", out.thinking);
   get_string(moments, "listening", out.listening);
+  get_string(moments, "timer", out.timer);
+  cJSON_Delete(root);
+  return out;
+}
+
+// What the firmware itself has to say, in the pack's own words. Same order as Phrase.
+constexpr const char* kPhrases[] = {"timer", "cannot", "timers_full", "no_clock"};
+constexpr size_t kPhraseCount = sizeof kPhrases / sizeof *kPhrases;
+constexpr size_t kMaxPhrase = 120;
+struct Phrases {
+  std::string text[kPhraseCount];   // empty: the pack does not say
+};
+
+inline Phrases parse_phrases(const std::string& manifest) {
+  Phrases out;
+  cJSON* root = depth_ok(manifest.c_str()) ? cJSON_Parse(manifest.c_str()) : nullptr;
+  const cJSON* phrases = cJSON_GetObjectItemCaseSensitive(root, "phrases");
+  for (size_t i = 0; i < kPhraseCount; i++) {
+    const cJSON* it = cJSON_GetObjectItemCaseSensitive(phrases, kPhrases[i]);
+    if (cJSON_IsString(it) && strlen(it->valuestring) <= kMaxPhrase && utf8_ok(it->valuestring))
+      out.text[i] = it->valuestring;
+  }
   cJSON_Delete(root);
   return out;
 }

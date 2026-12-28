@@ -102,11 +102,15 @@ Un nombre que no existe no rompe nada: la cara o el anillo se quedan como estaba
 | `nfc.gone` | vacío | se quitó la tarjeta |
 | `brain.thinking` | vacío | el cerebro empezó a pensar |
 | `brain.reasoned` | vacío | el modelo razonó de verdad; no siempre pasa. Llega con la respuesta, así que no sirve para animar la espera, y un `buddy.say()` aquí taparía la respuesta: anótalo en una variable y úsalo en `face.emotion` o `brain.error` |
+| `brain.owner` | vacío | el dueño preguntó algo desde la web. Ya va en camino: no contestes |
 | `brain.idle` | vacío | terminó sin elegir una animación; vuelve al reposo |
 | `brain.error` | `offline`, `no_key`, `auth`, `rate_limit`, `timeout`, `bad_reply` o `busy` | no hubo respuesta |
 | `pack.changed` | id del pack | este pack acaba de ponerse en uso |
 | `pack.failed` | id del pack | se pidió otro pack y no se pudo, o reinició la placa y volvió este |
 | `boot.ready` | vacío | terminó de arrancar |
+| `timer.done` | cuánto duraba, en segundos | terminó un temporizador que pidió el dueño. El buddy ya lo dice solo |
+| `timer.idle` | vacío | cinco minutos sin nadie. Sale el reloj, si el dueño lo quiere; `buddy.emit("face.clock", "off")` aquí deja la cara, y quita también el que el dueño haya pedido. Con `"on"` el reloj sigue después de cada respuesta; con `"idle"` se va cuando alguien habla |
+| `timer.active` | vacío | volvió alguien, después de `timer.idle` |
 | `time.synced` | vacío | el reloj quedó en hora, una vez por arranque |
 
 Los `nfc.*` necesitan un lector RC522, el único que el firmware maneja hoy. La
@@ -114,9 +118,9 @@ lista completa está en el [registro de eventos](../docs/event-registry.md).
 
 ## Lo que no existe todavía
 
-No hay temporizadores, sonido, voz, micrófono ni sensores de movimiento,
-temperatura o presencia. Un pack no puede hacer nada «cada cinco minutos» ni
-«si nadie lo toca»: solo reacciona a eventos. Tampoco puede:
+No hay sonido, voz, micrófono ni sensores de movimiento, temperatura o
+presencia. Un pack no puede poner temporizadores ni hacer algo «cada cinco
+minutos»: solo reacciona a eventos. Tampoco puede:
 
 - Guardar datos. Las variables se pierden al reiniciar y al subir otro `main.be`.
 - Usar internet, archivos o pines. Solo habla con el cerebro, con `buddy.ask`.
@@ -142,8 +146,8 @@ temperatura o presencia. Un pack no puede hacer nada «cada cinco minutos» ni
   pregunta: cuanto más largo, más cuesta cada respuesta.
 - `main.be` puede pesar hasta 32 KB, contando los bloques si se hizo con ellos,
   con menos de 10 bloques uno dentro de otro.
-- Un pack no puede publicar `system.*`, `config.*`, `boot.*`, `pack.*` ni
-  `touch.hold`.
+- Un pack no puede publicar `system.*`, `config.*`, `boot.*`, `pack.*`,
+  `timer.*` ni `touch.hold`.
 - Si una función falla, las que escuchaban después ese mismo evento no corren.
 
 ## Berry en un minuto
@@ -297,15 +301,26 @@ juntando pedazos de las suyas. Con pocas frases no inventa nada: hacen falta
 decenas que compartan palabras. Todos los ajustes están en el
 [formato de los packs](../docs/pack-format.md#markov-como-segunda-fuente-de-frases).
 
-### Qué cara pone mientras escucha y piensa
+### Qué cara pone mientras escucha y piensa, y cuando suena un temporizador
 
-En `pack.json`. Los valores son nombres de caras del pack, y los dos son opcionales:
+En `pack.json`. Los valores son nombres de caras del pack, y los tres son opcionales:
 
 ```json
-"moments": { "listening": "surprised", "thinking": "curious" }
+"moments": { "listening": "surprised", "thinking": "curious", "timer": "happy" }
 ```
 
-Son para cuando le hablen. El buddy todavía no tiene micrófono, así que hoy no se ven.
+`listening` y `thinking` son para cuando le hablen. El buddy todavía no tiene
+micrófono, así que hoy no se ven.
+
+### Lo que dice cuando suena un temporizador
+
+El firmware lo dice en español. `phrases`, en `pack.json`, lo cambia:
+
+```json
+"phrases": { "timer": "¡Tiempo! {time}", "cannot": "Eso no lo puedo hacer." }
+```
+
+Están todas en el [formato de los packs](../docs/pack-format.md#las-frases-del-firmware).
 
 ### Si algo está mal escrito
 

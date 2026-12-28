@@ -3,6 +3,8 @@
 // Actions are events too — "face.emotion", "led.mood" — so reflexes (C++ now,
 // Berry later) drive them without linking against any driver.
 
+#include <string>
+
 namespace buddy {
 
 // The face — parametric eyes with blink, saccades, emotions and a text mode.
@@ -12,9 +14,21 @@ namespace buddy {
 //                         face_model.h; the built-ins are neutral, happy,
 //                         curious, sleepy, surprised, angry, sad, suspicious)
 //           face.say     (short text shown on screen)
+//           face.look    (where the eyes go for a moment)
+//           face.clock   (the time instead of the eyes: "on", "off", or "idle"
+//                         for one that goes for good as soon as somebody talks)
+//           touch.down · nfc.tag · brain.owner · voice.listening  (somebody is here:
+//                         the idle clock goes, and touch.down takes either away, or
+//                         only the notice if there is one over it)
+//           brain.thinking · brain.reply · brain.idle  (the dots on the clock)
 // Asks:     access_pin(), the web UI's PIN, which covers the face while it lasts
 // Follows the expression table: when it changes, so does the face.
 void face_start();
+
+// What must not go by unseen: on the screen until somebody touches the buddy, for a
+// minute at most. By call, because a full bus drops events. From any task; it does
+// not wait for a frame.
+void face_notice(const std::string& text);
 
 // Mood indicator — the backend (single PWM LED or WS2812 ring) is chosen in
 // menuconfig.

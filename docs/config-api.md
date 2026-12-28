@@ -1,7 +1,7 @@
 # API de configuración
 
 > **Existen el [portal SoftAP](#portal-softap), `GET /config`, `POST /config` y
-> la página `/settings`**, con `device.name`, `wifi`, `brain` y `auth`. Falta
+> la página `/settings`**, con `device.name`, `wifi`, `brain`, `auth` y `clock`. Falta
 > `voice`. `pack.active` se puede leer, pero no cambiar con `POST /config`. El
 > firmware rechaza los campos que todavía no conoce. El pack se lee y se cambia
 > aparte, con [`/pack`](#leer-y-cambiar-el-pack).
@@ -43,7 +43,7 @@ máximo:
 | 401 `pin` o `password` | falta entrar, y con qué. Ver [cómo se entra](#cómo-se-entra) |
 | 500 `not saved` | falló la memoria. Puede haberse guardado una parte |
 
-Un campo vacío en `device.name`, `brain.model`, `brain.api_key` o `auth` vuelve
+Un campo vacío en `device.name`, `brain.model`, `brain.api_key`, `auth` o `clock` vuelve
 al valor de fábrica. La excepción: en modo `password` no se puede borrar solo la
 contraseña. En `wifi` van siempre `ssid` y `psk`; vacía significa red abierta.
 
@@ -75,6 +75,32 @@ pack, y responden 401 como `/config`. Además:
 
 `zero` no se modifica: el primer cambio, también el de `POST /reflex`, lo copia a
 un pack nuevo (`mi-buddy`) y lo deja activo.
+
+### Hablarle y ver los temporizadores
+
+El comando `/pregunta` de la terminal y la página `/actions` usan estas rutas.
+
+| petición | qué hace |
+|---|---|
+| `POST /ask` | una pregunta del dueño, tal cual, de 500 bytes como máximo. Responde 202 y un número, o 503 y [la razón](event-registry.md#brain--el-viaje-de-pensar), como `no_key` |
+| `GET /ask?id=…` | 202 mientras piensa, 200 y lo que contestó, o 502 y la razón. 404 si ya no la recuerda: guarda las últimas diez |
+| `GET /timers` | las cuentas atrás, la que termina antes primero: `[{"id": 3, "total": 600, "left": 372}]`, en segundos |
+| `POST /timers` | `{"cancel": 3}` cancela la de ese `id`. 404 si ya no está |
+
+**Solo estas preguntas pueden hacer algo.** Claude contesta con palabras y con una
+lista de acciones, y el firmware las revisa contra una lista cerrada: hoy, poner o
+cancelar un temporizador y mostrar o quitar el reloj. Lo que un pack pregunta con
+`buddy.ask()` va sin esa lista, porque puede llevar el texto de cualquier tarjeta.
+
+El pack no pide acciones, pero **sí puede influir**: su `system_prompt` viaja en la
+misma pregunta, y sus reflejos oyen la respuesta en `brain.reply`. Las reglas le
+dicen a Claude que solo haga lo que pide el dueño, y eso ayuda, no lo garantiza.
+Por eso una acción con consecuencias de verdad, como abrir una puerta, necesita una
+confirmación que no pase por el modelo.
+
+Los dos `POST` piden `content-type: application/json` y, como `GET /ask`,
+responden 401 a quien no ha entrado. Los temporizadores no se guardan en flash: un
+reinicio los borra. Caben ocho, de un día como máximo.
 
 ## El límite: qué es config y qué es pack
 
@@ -113,11 +139,12 @@ imposible de retrofitear después.
     "tts": { "provider": "openai", "voice": "nova",      "api_key": "(solo escritura)" }
   },
   "pack": { "active": "zero" },
+  "clock": { "zone": "America/Bogota", "tz": "<-05>5", "format": "24", "show": "idle", "style": "line" },
   "auth": { "mode": "pin", "password": "(solo escritura)" }
 }
 ```
 
-Tres decisiones dentro de ese JSON que no son obvias:
+Cuatro decisiones dentro de ese JSON que no son obvias:
 
 **STT y TTS tienen claves separadas aunque hoy sean la misma de OpenAI.**
 Es justo el punto de [#26](https://github.com/HackLab-Oriente/desktop-buddy/issues/26):
@@ -129,6 +156,16 @@ suposición de que un proveedor hace las dos cosas.
 en `"opanai"` no debe descubrirse como un 401 raro tres capas más abajo; se
 rechaza al escribir, con el nombre del campo. Esto es lógica pura
 y se prueba en el host, igual que `ndef.h` y `latin1.h`.
+
+**La zona horaria va dos veces, y siempre juntas.** `zone` es el nombre, para
+mostrarlo en la página. `tz` es la regla POSIX, lo único que entiende la placa,
+que no tiene la lista de zonas. La calcula la página ([zone.js](../firmware/components/webui/www/zone.js))
+con el reloj del navegador. Donde ninguna regla sirve, como en Groenlandia o en
+Gaza, queda el horario del día en que se guardó. Sin zona, el buddy no
+muestra la hora. `format` es `24` o `12`, y `show` dice cuándo sale el reloj:
+`idle` (tras cinco minutos sin nadie, y cuando se le pide), `asked` (solo cuando
+se le pide) o `never`. `style` es `line` (la hora en una línea) o `stack` (la
+hora encima de los minutos).
 
 **El formato de la API y el de almacenamiento no son el mismo**, y la razón es
 concreta: **las claves de NVS no pueden pasar de 15 caracteres.**
@@ -145,6 +182,9 @@ plano, con una tabla de traducción:
 | `brain.model` | `brain.model` | | `voice.tts.api_key` | `tts.key` |
 | `brain.api_key` | `brain.key` | | `pack.active` | `pack.active` |
 | `auth.mode` | `auth.mode` | | `auth.password` | `auth.pass` |
+| `clock.zone` | `clock.zone` | | `clock.tz` | `clock.tz` |
+| `clock.format` | `clock.format` | | `clock.show` | `clock.show` |
+| `clock.style` | `clock.style` | | | |
 
 `wifi.unproven` ya existe y no es configuración: es estado interno, dice que la
 red nueva, puesta en los ajustes, todavía no conectó nunca. `GET /config` no lo devuelve.
@@ -193,6 +233,7 @@ Qué necesita reinicio y qué no, para que la UI pueda decirlo con honestidad:
 
 | sección | efecto |
 |---|---|
+| `clock` | en caliente: la hora se calcula con la zona guardada cada vez que se pide |
 | `brain`, `voice` | en caliente: el cerebro lee la configuración en cada pregunta, sin depender del evento, que se puede perder con la cola llena |
 | `pack.active` | en caliente, con `POST /packs` o con `buddy.pack_load()`. El pack nuevo se lee entero y sus reflejos corren en otra VM antes de soltar el anterior: si algo falla, sigue el que estaba. No se cambia por `POST /config` |
 | `wifi` | reinicia. Si la red nueva no conecta en 30 s, el portal se abre |
@@ -383,7 +424,9 @@ firmware solo pone el valor de fábrica:
 | `pin` | un PIN de 6 dígitos que sale **en la pantalla** | un taller, un congreso: presencia física como factor |
 | `password` | una contraseña que el dueño fija en la configuración | quien administra su buddy sin estar delante |
 
-Las lecturas no piden nada en ningún modo; el selector cubre las escrituras.
+Las lecturas no piden nada en ningún modo; el selector cubre las escrituras. La
+excepción es `GET /ask`: lo que el buddy le contesta al dueño no es para toda la red.
+En el modo `none` sí lo puede leer cualquiera. `GET /timers` solo dice cuánto falta.
 `GET /config` no devuelve secretos, así que no hay nada que proteger ahí. `GET
 /pack`, `GET /packs/file` y `GET /reflex` sí llevan texto del dueño: la página avisa de no poner
 datos privados en el carácter.
@@ -399,7 +442,8 @@ manda sobre eso.
 
 ### Cómo se entra
 
-`POST /reflex`, `POST /config`, `POST /pack`, `POST /pack/try`, `POST /packs` y
+`POST /reflex`, `POST /config`, `POST /pack`, `POST /pack/try`, `POST /packs`,
+`POST /ask`, `GET /ask`, `POST /timers` y
 `POST /packs/file` contestan 401 con `pin` o `password` a un navegador que no ha entrado. Las páginas lo preguntan ahí mismo y repiten el
 envío. `/pin` y `/login` también piden `content-type: application/json`:
 

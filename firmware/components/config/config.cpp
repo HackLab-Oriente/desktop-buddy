@@ -32,6 +32,11 @@ constexpr Stored kStored[] = {
     {"auth.mode", "auth", &Config::auth_mode, &ConfigChange::auth_mode},
     {"auth.pass", "auth", &Config::auth_password, &ConfigChange::auth_password},
     {"pack.active", "pack", &Config::pack_active, &ConfigChange::pack_active},
+    {"clock.zone", "clock", &Config::clock_zone, &ConfigChange::clock_zone},
+    {"clock.tz", "clock", &Config::clock_tz, &ConfigChange::clock_tz},
+    {"clock.format", "clock", &Config::clock_format, &ConfigChange::clock_format},
+    {"clock.show", "clock", &Config::clock_show, &ConfigChange::clock_show},
+    {"clock.style", "clock", &Config::clock_style, &ConfigChange::clock_style},
 };
 
 std::mutex s_mu;
@@ -72,6 +77,29 @@ bool mode_ok(const std::string& s) {
 bool password_ok(const std::string& s) {
   return s.empty() || (s.size() >= 8 && s.size() <= kMaxPassword);
 }
+
+bool zone_ok(const std::string& s) {
+  if (s.size() > 48) return false;
+  for (const char c : s)
+    if (!isalnum(static_cast<unsigned char>(c)) && !strchr("/_+-", c)) return false;
+  return true;
+}
+
+// Only its letters: a rule that makes no sense is UTC for the C library.
+bool tz_ok(const std::string& s) {
+  if (s.size() > 64) return false;
+  for (const char c : s)
+    if (!isalnum(static_cast<unsigned char>(c)) && !strchr("<>+-,./:", c)) return false;
+  return true;
+}
+
+bool format_ok(const std::string& s) { return s.empty() || s == "24" || s == "12"; }
+
+bool show_ok(const std::string& s) {
+  return s.empty() || s == "idle" || s == "asked" || s == "never";
+}
+
+bool style_ok(const std::string& s) { return s.empty() || s == "line" || s == "stack"; }
 
 struct Reader {
   ConfigChange change;
@@ -145,6 +173,31 @@ struct Reader {
     return true;
   }
 
+  bool clock(const cJSON* section) {
+    if (!cJSON_IsObject(section)) return fail("clock");
+    const cJSON* item;
+    cJSON_ArrayForEach(item, section) {
+      const std::string key = item->string;
+      if (key == "zone") {
+        if (!text(item, "clock.zone", zone_ok, &change.clock_zone)) return false;
+      } else if (key == "tz") {
+        if (!text(item, "clock.tz", tz_ok, &change.clock_tz)) return false;
+      } else if (key == "format") {
+        if (!text(item, "clock.format", format_ok, &change.clock_format)) return false;
+      } else if (key == "show") {
+        if (!text(item, "clock.show", show_ok, &change.clock_show)) return false;
+      } else if (key == "style") {
+        if (!text(item, "clock.style", style_ok, &change.clock_style)) return false;
+      } else {
+        return fail("clock");
+      }
+    }
+    // One without the other is a page that names a zone the buddy is not in.
+    const bool both = change.clock_zone.has_value() == change.clock_tz.has_value() &&
+                      change.clock_zone.value_or("").empty() == change.clock_tz.value_or("").empty();
+    return both || fail("clock.tz");
+  }
+
   // Not inline: its copy of the settings would be on the stack while cJSON
   // recurses, and httpd's has little to spare.
   [[gnu::noinline]] bool auth(const cJSON* section) {
@@ -182,6 +235,8 @@ struct Reader {
         if (!wifi(item)) return false;
       } else if (key == "auth") {
         if (!auth(item)) return false;
+      } else if (key == "clock") {
+        if (!clock(item)) return false;
       } else {
         // Said and not ignored, or a typo looks like a change that was saved.
         return fail("json");

@@ -15,6 +15,9 @@ const EVENTS = [
   ['empiece a pensar', 'brain.thinking'],
   ['termine de pensar sin poner cara', 'brain.idle'],
   ['no pueda pensar', 'brain.error'],
+  ['termine un temporizador', 'timer.done'],
+  ['pase un rato sin nadie', 'timer.idle'],
+  ['vuelva alguien', 'timer.active'],
 ];
 
 // Those of packs/zero. Another pack can have more: their names fit in a text

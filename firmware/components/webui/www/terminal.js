@@ -1,9 +1,10 @@
 // The settings, as commands. Opens with "/" on every page, over what is there.
 // It goes through saveConfig() like the forms do, so the buddy checks the same.
 
-import { PROTECTION, address, config, el, loadConfig, restarting, saveConfig } from './buddy.js';
+import { PROTECTION, address, askBuddy, config, el, loadConfig, restarting, saveConfig } from './buddy.js';
 
 const COMMANDS = [
+  { name: 'pregunta', args: '<lo que quieras>', does: 'le habla: puede contestar y hacer cosas', run: askIt },
   { name: 'estado', does: 'cómo está el buddy', run: printStatus },
   { name: 'nombre', args: '<nuevo>', does: 'le cambia el nombre',
     run: (name) => (name.trim() ? save({ device: { name: name.trim().toLowerCase() } }) : print(config.device.name)) },
@@ -15,12 +16,13 @@ const COMMANDS = [
   { name: 'fabrica', args: '<ajuste>', does: 'vuelve al valor de fábrica', run: reset },
   { name: 'personalidad', does: 'abre sus packs, sus caras y sus frases', run: () => go('/personality') },
   { name: 'reflejos', does: 'abre el editor', run: () => go('/') },
+  { name: 'acciones', does: 'abre el reloj y los temporizadores', run: () => go('/actions') },
   { name: 'ajustes', does: 'abre la placa', run: () => go('/settings') },
   { name: 'ayuda', does: 'esta lista', run: printHelp },
   { name: 'limpiar', does: 'borra la pantalla', run: clear },
   { name: 'salir', does: 'cierra la terminal', run: () => closeTerminal() },
 ];
-const OFFLINE = ['personalidad', 'reflejos', 'ajustes', 'ayuda', 'limpiar', 'salir'];
+const OFFLINE = ['personalidad', 'reflejos', 'acciones', 'ajustes', 'ayuda', 'limpiar', 'salir'];
 
 const output = el('div', { className: 'output' });
 output.setAttribute('role', 'log');
@@ -74,6 +76,20 @@ async function save(change) {
   const result = await saveConfig(change);
   waiting.remove();
   print(result.text, result.ok ? '' : 'error');
+}
+
+async function askIt(text) {
+  if (!text.trim()) return print('Escribe algo después: /pregunta avísame en diez minutos', 'error');
+  // Bytes, which is what the buddy counts.
+  if (new TextEncoder().encode(text.trim()).length > 500) return print('Es muy largo. Dilo en menos palabras.', 'error');
+  print('Pensando…', 'muted');
+  const waiting = output.lastChild;
+  try {
+    const answer = await askBuddy(text.trim());
+    print(answer.text, answer.ok ? '' : 'error');
+  } finally {
+    waiting.remove();
+  }
 }
 
 function clear() {

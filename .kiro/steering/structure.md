@@ -96,7 +96,7 @@ Registry components go in `idf_component.yml`. A fresh clone therefore needs
 
 ## Naming Conventions
 
-- **Events**: dot-namespaced lowercase — `touch.pet`, `timer.idle_5m`,
+- **Events**: dot-namespaced lowercase — `touch.pet`, `timer.idle`,
   `brain.reply`, `voice.thinking`. Namespace = the Sense that emits it.
   Lifecycle events use the same scheme: `boot.status` carries a human-readable
   step for the splash, `boot.ready` ends it.
@@ -106,11 +106,13 @@ Registry components go in `idf_component.yml`. A fresh clone therefore needs
 ## Code Organization Principles
 
 - Everything flows through the event bus; no driver calls another driver
-  directly. Two exceptions: webui calls `reflexes_replace()` in berry_host, the
+  directly. Three exceptions: webui calls `reflexes_replace()` in berry_host, the
   functions of net.h, and those of pack.h through `Bus::call()`, because those
-  are orders that need an answer; and
+  are orders that need an answer;
   settings and the web UI's PIN are asked for by call, from `config`, because
-  events never carry their values.
+  events never carry their values; and what the owner asks goes by call to the
+  brain and from it to `actions`, because any reflex can publish on the bus and
+  only the owner may make the buddy do something.
 - Firmware components that contain logic (bus, pack parsing, Brain protocol)
   must compile on host for unit testing; only thin driver layers are
   ESP-only.

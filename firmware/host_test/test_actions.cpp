@@ -1,0 +1,47 @@
+// What Claude may make the buddy do. The list is closed, and the text comes from a
+// model that may have been talked into anything.
+#include <cstdio>
+#include <string>
+
+#include "actions.h"
+
+static int failed = 0;
+
+static std::vector<buddy::Action> parsed(const char* json, bool good) {
+  cJSON* list = cJSON_Parse(json);
+  std::vector<buddy::Action> out = {{buddy::Action::Do::kClock, 9}};
+  const bool ok = buddy::actions_parse(list, &out);
+  if (ok != good || (!ok && !out.empty())) { failed++; std::printf("FAIL %s\n", json); }
+  cJSON_Delete(list);
+  return out;
+}
+
+int main() {
+  using Do = buddy::Action::Do;
+  const auto two = parsed(R"([{"do":"timer","value":"600"},{"do":"clock","value":"on"}])", true);
+  if (two.size() != 2 || two[0].what != Do::kTimer || two[0].value != 600 ||
+      two[1].what != Do::kClock || two[1].value != 1) { failed++; std::puts("FAIL two in order"); }
+  parsed("[]", true);
+  parsed(R"([{"do":"timer","value":"0"}])", true);
+  parsed(R"([{"do":"timer","value":"86400"}])", true);
+  parsed(R"([{"do":"clock","value":"off"}])", true);
+
+  for (const char* bad : {
+           R"([{"do":"timer","value":"86401"}])", R"([{"do":"timer","value":"99999"}])",
+           R"([{"do":"timer","value":"4294967297"}])",   // 1, once it wraps
+           R"([{"do":"timer","value":""}])", R"([{"do":"timer","value":"-5"}])",
+           R"([{"do":"timer","value":"10 minutos"}])", R"([{"do":"timer","value":600}])",
+           R"([{"do":"clock","value":"ON"}])", R"([{"do":"clock"}])",
+           R"([{"do":"reboot","value":"1"}])", R"([{"value":"1"}])", R"([1])", R"([null])",
+           R"({"do":"timer","value":"5"})", "null", "not json",
+           // one bad one, and the good one before it is not done either
+           R"([{"do":"timer","value":"5"},{"do":"x","value":"5"}])",
+           R"([{"do":"timer","value":"1"},{"do":"timer","value":"1"},{"do":"timer","value":"1"},{"do":"timer","value":"1"}])"})
+    parsed(bad, false);
+
+  // Every name offered to Claude is one that is understood.
+  for (const std::string& name : buddy::actions_names())
+    if (name != "timer" && name != "clock") { failed++; std::printf("FAIL untested %s\n", name.c_str()); }
+  std::printf(failed ? "%d FAILED\n" : "actions: all tests passed\n", failed);
+  return failed != 0;
+}
