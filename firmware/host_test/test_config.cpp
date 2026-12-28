@@ -22,7 +22,7 @@ void check(bool ok, const std::string& what) {
   if (!ok) failed++;
 }
 
-const Config kFactory = {"buddy-a3f2", "claude-haiku-5-5", "", "pin", "", "zero"};
+const Config kFactory = {"buddy-a3f2", "claude-haiku-5-5", "", "pin", "", "zero", "", "", "24", "idle"};
 
 ConfigChange parsed(const std::string& json) {
   ConfigChange change;
@@ -147,11 +147,24 @@ int main() {
   ConfigChange pack;
   pack.pack_active = "mi-buddy";
   check(config_apply(pack) && config_get().pack_active == "mi-buddy", "the active pack is kept");
+  bus().pump();
 
   refused(R"({"device":{"name":"-a"}})", "device.name");
   refused(R"({"device":{"name":"mi buddy"}})", "device.name");
   refused(R"({"device":{"name":"Pepe"}})", "device.name");
   refused(R"({"device":{"name":")" + std::string(33, 'a') + "\"}}", "device.name");
+
+  check(applied(R"({"clock":{"zone":"America/Bogota","tz":"<-05>5"}})") == "clock", "the clock");
+  check(config_get().clock_tz == "<-05>5" && config_get().clock_show == "idle", "the rest of it is the factory one");
+  check(applied(R"({"clock":{"format":"12","show":"never"}})") == "clock", "how it looks, alone");
+  refused(R"({"clock":{"zone":"America/Bogota"}})", "clock.tz");
+  refused(R"({"clock":{"zone":"a b","tz":"<-05>5"}})", "clock.zone");
+  refused(R"({"clock":{"zone":"a","tz":"UTC0\n"}})", "clock.tz");
+  refused(R"({"clock":{"zone":"a","tz":")" + std::string(65, 'A') + "\"}}", "clock.tz");
+  refused(R"({"clock":{"format":"13"}})", "clock.format");
+  refused(R"({"clock":{"show":"si"}})", "clock.show");
+  refused(R"({"clock":{"x":"1"}})", "clock");
+  refused(R"({"clock":5})", "clock");
 
   for (const char* host : {"192.168.0.126", "192.168.0.126:80", "buddy-a3f2.local", "PEPE.local:80"})
     check(host_ok(host), std::string("answers to ") + host);

@@ -1,0 +1,39 @@
+#pragma once
+// What the buddy can do when its owner asks. Claude proposes, in the "actions" of a
+// reply; here it is checked against a closed list and done.
+//
+// They never travel on the bus, where any reflex could publish one: the brain hands
+// them over by call, and only from a question of the owner's.
+//
+// Emits: face.clock ("on" or "off")
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "cJSON.h"
+
+namespace buddy {
+
+struct Action {
+  enum class Do { kTimer, kClock } what;
+  uint32_t value;   // seconds, 0 to cancel them all; or whether to show the clock
+};
+
+constexpr size_t kMaxActions = 3;
+
+// The names Claude may use, for the schema of the reply.
+std::vector<std::string> actions_names();
+
+// All or nothing: false if any of them is not one of ours, and `out` is empty.
+bool actions_parse(const cJSON* list, std::vector<Action>* out);
+
+// What Claude has to know to propose them: how each one is written, the time and
+// the countdowns there are.
+std::string actions_prompt();
+
+// Does them in order, up to the first that fails. Empty if all went well, or what
+// the buddy says instead of Claude's words.
+std::string actions_run(const cJSON* list);
+
+}  // namespace buddy

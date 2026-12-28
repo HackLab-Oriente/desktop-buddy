@@ -176,9 +176,11 @@ cara que lo cuente, parece colgado. `moments`, en `pack.json`, dice cuál de las
 expresiones del pack usar ([#74](https://github.com/HackLab-Oriente/desktop-buddy/issues/74)):
 
 ```json
-"moments": { "listening": "surprised", "thinking": "curious" }
+"moments": { "listening": "surprised", "thinking": "curious", "timer": "happy" }
 ```
 
+- `timer`: cuando termina un temporizador (`timer.done`). Se queda puesta, como la
+  de una respuesta.
 - `listening`: mientras graba (`voice.listening`). `thinking`: desde que sueltas
   hasta que responde (`voice.thinking`).
 - Es opcional. Si falta uno, o nombra una expresión que no existe, se usa
@@ -187,7 +189,7 @@ expresiones del pack usar ([#74](https://github.com/HackLab-Oriente/desktop-budd
   que tenía antes.
 - **Un reflejo manda más**: el que escuche el mismo evento y cambie la cara, gana.
 
-Vale solo para lo que se le dice al buddy de viva voz. Cuando la pregunta sale de
+`listening` y `thinking` valen solo para lo que se le dice al buddy de viva voz. Cuando la pregunta sale de
 un reflejo, la cara la pone el reflejo, como hasta ahora. El buddy todavía no tiene
 micrófono: nadie publica aún esos eventos.
 
@@ -602,7 +604,7 @@ tocar un solo umbral sin declarar los demás.
 | umbral | por defecto | de dónde sale |
 |---|---|---|
 | `touch.pet_ms` | **400** | el valor que ya está compilado; así nada cambia al adoptarlo |
-| `idle.after_s` | **300** | los 5 min del `timer.idle_5m` propuesto |
+| `idle.after_s` | **300** | los 5 min de `timer.idle`, que hoy son fijos |
 | `motion.shake_g` | **1,8** | **provisional** — la capa de gestos necesita play-testing |
 | `motion.pickup_g` | **0,4** | **provisional**, ídem |
 | `presence.arrive_after_s` | **2** | el radar ve el movimiento antes de que te sientes |

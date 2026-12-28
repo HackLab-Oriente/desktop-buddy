@@ -9,9 +9,12 @@
 //                          which one to go back to after a moment)
 //           voice.listening · voice.thinking  (the face the pack has for them)
 //           voice.idle · brain.idle  (and the one there was, if none came since)
+//           timer.done   (says so, and leaves it on the screen)
+//           timer.idle   (shows the clock, if the owner wants it)
 //           brain.thinking · brain.idle  (only on a board with NO reflexes, to
 //                          map the brain's mood intent to the built-in moods)
 // Emits:    boot.status · boot.ready · face.emotion · face.say · led.mood ·
+//           face.notice · face.clock ·
 //           speech.say ·
 //           brain.idle   (when a reply sets no mood-bearing expression) ·
 //           brain.error  (when a reply says nothing we can express)
@@ -25,6 +28,7 @@
 //   3. Flash before reflexes: the reflex layer reads /flash.
 //   4. Reflexes before senses. Start touch first and the first pet does
 //      nothing — the failure a workshop attendee cannot diagnose.
+#include "actions.h"
 #include "berry_host.h"
 #include "boot_button.h"
 #include "brain.h"
@@ -38,6 +42,8 @@
 #include "net.h"
 #include "pack.h"
 #include "senses.h"
+#include "timer_text.h"
+#include "timers.h"
 #include "webui.h"
 
 #include "cJSON.h"
@@ -190,6 +196,10 @@ void load_config() {
 #endif
       .auth_password = "",
       .pack_active = buddy::kFactoryPack,
+      .clock_zone = "",   // unknown: the page takes it from the browser
+      .clock_tz = "",
+      .clock_format = "24",
+      .clock_show = "idle",
   });
 }
 
@@ -288,6 +298,18 @@ extern "C" void app_main() {
   });
   buddy::bus().subscribe("brain.error", [](const buddy::Event &ev) {
     if (ev.payload != buddy::brain_error::kBusy) end_moment(s_face.end(buddy::Moment::kThinking));
+  });
+
+  // Whatever the pack does about it, the owner finds out: a reflex can add to this,
+  // but not be the only one that knows.
+  buddy::bus().subscribe("timer.done", [](const buddy::Event &ev) {
+    const std::string text = buddy::timer_done_text(strtoul(ev.payload.c_str(), nullptr, 10));
+    buddy::bus().publish("face.emotion", buddy::pack_moment(buddy::Moment::kTimer));
+    buddy::bus().publish("face.notice", text);
+    buddy::bus().publish("speech.say", text);
+  });
+  buddy::bus().subscribe("timer.idle", [](const buddy::Event &) {
+    if (buddy::config_get().clock_show == "idle") buddy::bus().publish("face.clock", "on");
   });
 
   // Reflex layer: Berry when present, C fallback otherwise.
@@ -397,6 +419,9 @@ extern "C" void app_main() {
 
   buddy::bus().subscribe("speech.line", say_line);
 
+  // Before the senses, which say that somebody is here.
+  buddy::timers_start();
+
   // Senses.
   buddy::bus().publish("boot.status", "waking senses");
   buddy::touch_start(CONFIG_BUDDY_PIN_TOUCH);
@@ -436,6 +461,9 @@ extern "C" void app_main() {
       },
       .faces = face_names,
       .online = buddy::wifi_online,
+      .action_names = buddy::actions_names,
+      .action_prompt = buddy::actions_prompt,
+      .act = buddy::actions_run,
   });
 
   buddy::bus().publish("face.emotion", "neutral");

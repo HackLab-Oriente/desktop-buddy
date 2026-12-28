@@ -107,6 +107,9 @@ Un nombre que no existe no rompe nada: la cara o el anillo se quedan como estaba
 | `pack.changed` | id del pack | este pack acaba de ponerse en uso |
 | `pack.failed` | id del pack | se pidió otro pack y no se pudo, o reinició la placa y volvió este |
 | `boot.ready` | vacío | terminó de arrancar |
+| `timer.done` | cuánto duraba, en segundos | terminó un temporizador que pidió el dueño. El buddy ya lo dice solo |
+| `timer.idle` | vacío | cinco minutos sin nadie |
+| `timer.active` | vacío | volvió alguien, después de `timer.idle` |
 | `time.synced` | vacío | el reloj quedó en hora, una vez por arranque |
 
 Los `nfc.*` necesitan un lector RC522, el único que el firmware maneja hoy. La
@@ -114,9 +117,9 @@ lista completa está en el [registro de eventos](../docs/event-registry.md).
 
 ## Lo que no existe todavía
 
-No hay temporizadores, sonido, voz, micrófono ni sensores de movimiento,
-temperatura o presencia. Un pack no puede hacer nada «cada cinco minutos» ni
-«si nadie lo toca»: solo reacciona a eventos. Tampoco puede:
+No hay sonido, voz, micrófono ni sensores de movimiento, temperatura o
+presencia. Un pack no puede poner temporizadores ni hacer algo «cada cinco
+minutos»: solo reacciona a eventos. Tampoco puede:
 
 - Guardar datos. Las variables se pierden al reiniciar y al subir otro `main.be`.
 - Usar internet, archivos o pines. Solo habla con el cerebro, con `buddy.ask`.
@@ -297,15 +300,16 @@ juntando pedazos de las suyas. Con pocas frases no inventa nada: hacen falta
 decenas que compartan palabras. Todos los ajustes están en el
 [formato de los packs](../docs/pack-format.md#markov-como-segunda-fuente-de-frases).
 
-### Qué cara pone mientras escucha y piensa
+### Qué cara pone mientras escucha y piensa, y cuando suena un temporizador
 
-En `pack.json`. Los valores son nombres de caras del pack, y los dos son opcionales:
+En `pack.json`. Los valores son nombres de caras del pack, y los tres son opcionales:
 
 ```json
-"moments": { "listening": "surprised", "thinking": "curious" }
+"moments": { "listening": "surprised", "thinking": "curious", "timer": "happy" }
 ```
 
-Son para cuando le hablen. El buddy todavía no tiene micrófono, así que hoy no se ven.
+`listening` y `thinking` son para cuando le hablen. El buddy todavía no tiene
+micrófono, así que hoy no se ven.
 
 ### Si algo está mal escrito
 

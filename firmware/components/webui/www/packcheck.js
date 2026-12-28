@@ -11,15 +11,16 @@ export const LIMITS = {
   colors: 8, prompt: 1024, line: 120, lines: 128 * 1024, names: 256, depth: 20, api: 1, pools: 16,
 };
 export const MARKOV = { order: [1, 3], mix: [0, 1], max_words: [1, 40], no_repeat_last: [0, 32] };
-export const MOMENTS = ['thinking', 'listening'];
+export const MOMENTS = ['thinking', 'listening', 'timer'];
 export const CALLS = ['on', 'emit', 'log', 'say', 'line', 'hint', 'ask', 'pack_load', 'led.mood', 'face.emotion', 'face.look'];
 // Those of the firmware. A reflex can have others, with names of its own.
 export const EVENTS = ['touch.down', 'touch.poke', 'touch.pet', 'touch.hold', 'nfc.tag', 'nfc.text', 'nfc.gone', 'time.synced',
-  'brain.ask', 'brain.thinking', 'brain.reasoned', 'brain.reply', 'brain.error', 'brain.idle',
-  'face.emotion', 'face.say', 'face.look', 'led.mood', 'speech.say', 'speech.line', 'boot.status', 'boot.ready',
+  'timer.done', 'timer.idle', 'timer.active',
+  'brain.ask', 'brain.owner', 'brain.thinking', 'brain.reasoned', 'brain.reply', 'brain.error', 'brain.idle',
+  'face.emotion', 'face.say', 'face.look', 'face.notice', 'face.clock', 'led.mood', 'speech.say', 'speech.line', 'boot.status', 'boot.ready',
   'system.reload', 'config.changed', 'config.setup', 'config.closed', 'pack.changed', 'pack.failed'];
 const MODULES = ['string', 'math', 'json', 'time'];
-const RESERVED = /^(system\.|config\.|boot\.|pack\.|touch\.hold$)/;
+const RESERVED = /^(system\.|config\.|boot\.|pack\.|timer\.|touch\.hold$)/;
 
 const KNOWN = ['id', 'name', 'version', 'api_level', 'author', 'language', 'brain', 'markov', 'pools', 'expressions', 'moods', 'moments'];
 // In docs/pack-format.md, but nothing reads them yet.
@@ -271,7 +272,7 @@ export function checkPack(files) {
   const { moments } = manifest;
   if (moments !== undefined && !isObject(moments)) warn('pack.json', 'moments: tiene que ser un objeto: { … }.');
   for (const [key, face] of Object.entries(isObject(moments) ? moments : {})) {
-    if (!MOMENTS.includes(key)) warn('pack.json', `moments.${key}: solo hay ${MOMENTS.join(' y ')}.`);
+    if (!MOMENTS.includes(key)) warn('pack.json', `moments.${key}: solo hay ${MOMENTS.slice(0, -1).join(', ')} y ${MOMENTS.at(-1)}.`);
     else if (!faces.includes(face)) warn('pack.json', `moments.${key}: no hay ninguna cara ${show(face)}. El buddy usa «neutral».`);
   }
 

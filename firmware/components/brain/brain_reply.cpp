@@ -22,4 +22,29 @@ BrainReply read_reply(const cJSON* resp) {
   return out;
 }
 
+bool take_actions(const char* text, const std::function<std::string(const cJSON*)>& act,
+                  OwnerReply* out) {
+  cJSON* reply = cJSON_Parse(text);
+  if (!cJSON_IsObject(reply)) {
+    cJSON_Delete(reply);
+    return false;
+  }
+  cJSON* actions = cJSON_DetachItemFromObjectCaseSensitive(reply, "actions");
+  if (cJSON_GetArraySize(actions) > 0) {
+    const std::string failed = act(actions);
+    if (!failed.empty()) {
+      cJSON_DeleteItemFromObjectCaseSensitive(reply, "utterance");
+      cJSON_AddStringToObject(reply, "utterance", failed.c_str());
+    }
+  }
+  cJSON_Delete(actions);
+  const cJSON* words = cJSON_GetObjectItemCaseSensitive(reply, "utterance");
+  out->words = cJSON_IsString(words) ? words->valuestring : "";
+  char* printed = cJSON_PrintUnformatted(reply);
+  out->event = printed ? printed : "";
+  cJSON_free(printed);
+  cJSON_Delete(reply);
+  return !out->event.empty();
+}
+
 }  // namespace buddy

@@ -236,6 +236,7 @@ inline std::string parse_system_prompt(const std::string& manifest,
 struct Moments {
   std::string thinking;
   std::string listening;
+  std::string timer;
 };
 
 inline Moments parse_moments(const std::string& manifest) {
@@ -244,6 +245,7 @@ inline Moments parse_moments(const std::string& manifest) {
   const cJSON* moments = cJSON_GetObjectItemCaseSensitive(root, "moments");
   get_string(moments, "thinking", out.thinking);
   get_string(moments, "listening", out.listening);
+  get_string(moments, "timer", out.timer);
   cJSON_Delete(root);
   return out;
 }

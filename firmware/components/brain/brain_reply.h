@@ -2,6 +2,9 @@
 // What a Messages response holds, apart from the transport so that
 // host_test/test_brain_reply.cpp can feed it bytes.
 
+#include <functional>
+#include <string>
+
 #include "cJSON.h"
 
 namespace buddy {
@@ -14,5 +17,16 @@ struct BrainReply {
 };
 
 BrainReply read_reply(const cJSON* resp);
+
+// The answer to a question of the owner's: does its actions, and gives back what
+// brain.reply may carry, without them. The words are the ones to say: Claude's, or
+// what `act` returned when something could not be done. False if it is not our JSON,
+// and then nothing was done.
+struct OwnerReply {
+  std::string event;
+  std::string words;
+};
+bool take_actions(const char* text, const std::function<std::string(const cJSON*)>& act,
+                  OwnerReply* out);
 
 }  // namespace buddy

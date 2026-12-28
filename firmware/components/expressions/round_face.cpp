@@ -18,6 +18,7 @@
 
 #include "access.h"
 #include "bus.h"
+#include "clock.h"
 #include "expressions.h"
 #include "font_latin.h"
 #include "latin1.h"
@@ -249,6 +250,20 @@ void draw_pin(const std::string& pin) {
   });
 }
 
+// ===== clock =====
+void draw_clock(const ClockText& text) {
+  render_frame([&] {
+    const Emotion& em = *s_face;
+    spr.setTextColor(spr.color565(em.r, em.g, em.b));
+    spr.setTextDatum(middle_center);
+    spr.setFont(&fonts::DejaVu72);
+    spr.drawString(text.time.c_str(), CX, H / 2 - 8);
+    spr.setTextColor(spr.color565(163, 173, 176));
+    spr.setFont(&FontLatin);
+    spr.drawString(text.date.c_str(), CX, H / 2 + 52);
+  });
+}
+
 // ===== boot splash =====
 // The buddy is not idle during boot: wifi_start can block for 15 s. Showing
 // the logo plus what it is actually doing turns that wait into a diagnosis.
@@ -406,6 +421,14 @@ char s_say_text[128];
 volatile int64_t s_say_until = 0;
 volatile bool s_say_dirty = false;
 
+// What must not go by unseen: it stays until somebody touches the buddy, and comes
+// back after anything it says meanwhile.
+constexpr int64_t kNoticeMs = 60 * 1000;
+char s_notice_text[128];               // s_say_mu
+volatile int64_t s_notice_until = 0;
+
+volatile bool s_clock_on = false;
+
 // ===== ap mode =====
 volatile bool s_ap_mode = false;
 char s_ap_qr[128] = {0};
@@ -423,7 +446,9 @@ void face_task(void*) {
   s_dirty = true;
 
   int gaze_x = 0, gaze_y = 0;
-  bool was_saying = false, drew_qr = false;
+  bool was_saying = false, drew_qr = false, drew_notice = false;
+  std::string drew_clock;   // "" while the eyes are there
+  int64_t next_clock = 0;
   std::string drew_pin;
   int64_t next_blink = 2000, next_saccade = 1500;
   for (;;) {
@@ -460,6 +485,19 @@ void face_task(void*) {
     }
     if (was_saying) { was_saying = false; s_dirty = true; }
 
+    // Not over the QR: that is somebody in the middle of something.
+    const bool notice = now < s_notice_until && !s_ap_mode;
+    if (notice != drew_notice) { drew_notice = notice; s_dirty = true; }
+    if (notice) {
+      if (s_dirty) {
+        s_dirty = false;
+        std::lock_guard<std::mutex> lock(s_say_mu);
+        draw_text(s_notice_text);
+      }
+      vTaskDelay(pdMS_TO_TICKS(40));
+      continue;
+    }
+
     // After speech, not before it: the portal can now open on a living buddy,
     // and the QR stands in for the eyes, not for the whole creature.
     //
@@ -483,6 +521,25 @@ void face_task(void*) {
         });
       }
       vTaskDelay(pdMS_TO_TICKS(100));
+      continue;
+    }
+
+    // No eyes: only the hour, big enough to read from across the room. If it is
+    // not known, the face stays.
+    if (s_clock_on != !drew_clock.empty() || (s_clock_on && (s_dirty || now >= next_clock))) {
+      ClockText text;
+      if (!s_clock_on || !clock_face(&text)) {
+        if (!drew_clock.empty()) s_dirty = true;
+        drew_clock.clear();
+      } else if (s_dirty || drew_clock != text.time + text.date) {
+        s_dirty = false;
+        drew_clock = text.time + text.date;
+        draw_clock(text);
+      }
+      next_clock = now + 500;
+    }
+    if (!drew_clock.empty()) {
+      vTaskDelay(pdMS_TO_TICKS(40));
       continue;
     }
 
@@ -584,6 +641,21 @@ void face_start() {
     s_say_until = esp_log_timestamp() + (hold > 8000 ? 8000 : hold);
     s_say_dirty = true;
   });
+  bus().subscribe("face.notice", [](const Event& ev) {
+    std::lock_guard<std::mutex> lock(s_say_mu);
+    latin1::copy_display_text(s_notice_text, sizeof s_notice_text, ev.payload.c_str());
+    s_notice_until = esp_log_timestamp() + kNoticeMs;
+    s_dirty = true;
+  });
+  bus().subscribe("face.clock", [](const Event& ev) { s_clock_on = ev.payload == "on"; });
+  // A finger is somebody who saw it, and who wants the face back.
+  bus().subscribe("touch.down", [](const Event&) {
+    if (esp_log_timestamp() < s_notice_until) s_say_until = 0;
+    s_notice_until = 0;
+    s_clock_on = false;
+  });
+  for (const char* talking : {"brain.owner", "voice.listening"})
+    bus().subscribe(talking, [](const Event&) { s_clock_on = false; });
   // face.look "x,y" (each -100..100) points the eyes at a spot on the screen.
   bus().subscribe("face.look", [](const Event& ev) {
     int x = 0, y = 0;

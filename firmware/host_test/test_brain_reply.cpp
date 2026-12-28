@@ -65,6 +65,36 @@ int main() {
         R"({"content":[{"text":7},{"type":"text","text":"hola"}]})", "hola",
         false);
 
+  // The owner's: done once, and none of it goes out on the bus.
+  int acted = 0;
+  std::string answer;
+  const auto act = [&](const cJSON* actions) {
+    acted += cJSON_GetArraySize(actions);
+    return answer;
+  };
+  const auto owner = [&](const char* what, const char* text, bool ok, int done,
+                         const char* event, const char* words) {
+    acted = 0;
+    buddy::OwnerReply r;
+    if (buddy::take_actions(text, act, &r) != ok || acted != done || r.event != event || r.words != words) {
+      printf("FAIL owner, %s: acted=%d event=%s words=%s\n", what, acted, r.event.c_str(), r.words.c_str());
+      failures++;
+    }
+  };
+  constexpr char kTimer[] =
+      R"({"emotion":"happy","utterance":"Va.","actions":[{"do":"timer","value":"5"}]})";
+  owner("does it", kTimer, true, 1, R"({"emotion":"happy","utterance":"Va."})", "Va.");
+  owner("nothing to do", R"({"emotion":"sad","utterance":"No.","actions":[]})", true, 0,
+        R"({"emotion":"sad","utterance":"No."})", "No.");
+  owner("no actions", R"({"utterance":"No."})", true, 0, R"({"utterance":"No."})", "No.");
+  owner("no words", R"({"emotion":"sad","utterance":7})", true, 0, R"({"emotion":"sad","utterance":7})", "");
+  // Not a list: act() is the one that refuses it, but it has to be asked.
+  owner("an object", R"({"utterance":"a","actions":{"do":"timer"}})", true, 1, R"({"utterance":"a"})", "a");
+  owner("cut short", R"({"emotion":"happy","actions":[{"do":"ti)", false, 0, "", "");
+  owner("not an object", "[1]", false, 0, "", "");
+  answer = "No pude.";
+  owner("it failed", kTimer, true, 1, R"({"emotion":"happy","utterance":"No pude."})", "No pude.");
+
   if (failures) return 1;
   printf("brain reply: ok\n");
   return 0;

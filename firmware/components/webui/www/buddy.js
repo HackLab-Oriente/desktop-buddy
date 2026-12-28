@@ -85,6 +85,8 @@ const WRONG = {
   'wifi.ssid': 'Escribe el nombre de la red, de 32 letras como máximo.',
   'wifi.psk': 'La contraseña debe tener entre 8 y 63 caracteres.',
   'auth.password': 'La contraseña debe tener entre 8 y 64 caracteres. Las tildes y la ñ cuentan doble.',
+  'clock.zone': 'El buddy no entiende esa zona horaria.',
+  'clock.tz': 'El buddy no entiende esa zona horaria.',
   'device.name': 'El nombre solo lleva letras minúsculas sin tildes, números y guiones, y no empieza ni termina con guion.',
 };
 
@@ -121,6 +123,7 @@ function savedText(change) {
       : auth.mode === 'pin' ? 'Guardado. Para el próximo cambio pide el PIN que sale en su pantalla.'
       : 'Guardado. Para el próximo cambio pide la contraseña.';
   }
+  if (change.clock) return 'Guardado.';
   if (change.device) {
     const now = address(device.name);
     return location.hostname.endsWith('.local') && now !== 'http://' + location.hostname + '/'
@@ -169,6 +172,31 @@ export async function saveConfig(changes) {
         : 'Vuelve a cargar la página.'),
     };
   }
+}
+
+const UNANSWERED = {
+  offline: 'El buddy no tiene red, así que no puede pensar.',
+  no_key: 'Le falta la clave de API. Se pone en Ajustes, en Cerebro.',
+  auth: 'La clave de API no sirve. Cámbiala en Ajustes, en Cerebro.',
+  rate_limit: 'Demasiadas preguntas seguidas. Espera un momento.',
+  busy: 'Todavía está pensando en otras preguntas. Espera un momento.',
+  bad_reply: 'No supo qué contestar. Prueba con otras palabras.',
+};
+
+const later = (ms) => new Promise((done) => setTimeout(done, ms));
+
+// Like talking to it: it can do things. Throws only if the buddy is not there.
+export async function askBuddy(text) {
+  const sent = await change('/ask', text);
+  if (sent.status === 401) return { ok: false, text: 'No le pregunté nada: el buddy no sabe si eres tú.' };
+  let res = sent;
+  // As long as four questions in front of it could take, and no longer.
+  for (const until = Date.now() + 120000; res.status === 202 && Date.now() < until;) {
+    await later(700);
+    res = await request('/ask?id=' + sent.text, { cache: 'no-store' });
+  }
+  if (res.ok && res.status !== 202) return { ok: true, text: res.text || 'Contestó sin palabras.' };
+  return { ok: false, text: UNANSWERED[res.text] || 'No llegó ninguna respuesta. Pregúntale otra vez.' };
 }
 
 try {

@@ -388,7 +388,7 @@ const char* read_pack(const std::string& base, Tables* out) {
   // The sentences go with the expressions the buddy ends up with.
   std::vector<std::string> names;
   for (const Emotion& e : out->faces) names.push_back(e.name);
-  for (const std::string* face : {&out->moments.thinking, &out->moments.listening})
+  for (const std::string* face : {&out->moments.thinking, &out->moments.listening, &out->moments.timer})
     if (!face->empty() && std::find(names.begin(), names.end(), *face) == names.end())
       ESP_LOGW(TAG, "moments: no expression \"%s\" — using neutral", face->c_str());
   out->lines = read_all_lines(base, json, map_json, names);
@@ -443,7 +443,9 @@ std::string pack_moment(Moment moment) {
   std::string face;
   {
     std::lock_guard<std::mutex> lock(s_mu);
-    face = moment == Moment::kThinking ? s_moments.thinking : s_moments.listening;
+    face = moment == Moment::kThinking    ? s_moments.thinking
+           : moment == Moment::kListening ? s_moments.listening
+                                          : s_moments.timer;
   }
   return emotion_index(face.c_str()) >= 0 ? face : "neutral";   // it may have been deleted
 }

@@ -22,6 +22,10 @@ struct Config {
   std::string auth_mode;       // none, pin or password; ask access_mode() instead
   std::string auth_password;   // write-only too
   std::string pack_active;     // the directory under /flash/packs
+  std::string clock_zone;      // "America/Bogota", for the page; empty: never chosen
+  std::string clock_tz;        // the same as a POSIX rule, "<-05>5"
+  std::string clock_format;    // 24 or 12
+  std::string clock_show;      // idle, asked or never
 };
 
 struct NetworkChange {
@@ -38,6 +42,10 @@ struct ConfigChange {
   std::optional<std::string> auth_mode;
   std::optional<std::string> auth_password;
   std::optional<std::string> pack_active;   // not from a request: pack.h decides
+  std::optional<std::string> clock_zone;
+  std::optional<std::string> clock_tz;
+  std::optional<std::string> clock_format;
+  std::optional<std::string> clock_show;
   std::optional<NetworkChange> wifi;
 };
 

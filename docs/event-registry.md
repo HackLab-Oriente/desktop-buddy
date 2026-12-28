@@ -92,6 +92,9 @@ web que los reciba en vivo, o si un evento necesita datos dentro de otros datos.
 | `nfc.text` | texto NDEF decodificado (máx. 128) | rc522 | **solo si** la tarjeta lleva contenido legible y en UTF-8; una etiqueta en UTF-16 cuenta como sin contenido |
 | `nfc.gone` | — | rc522 | la tarjeta salió del campo |
 | `time.synced` | — | net | reloj puesto en hora por primera vez. Una vez por arranque, y puede llegar mucho después de `boot.ready` si el WiFi tarda |
+| `timer.done` | cuánto duraba, en segundos (`"600"`) | timers | terminó una cuenta atrás. Se piden hablándole al buddy, desde la terminal web. El firmware ya lo dice y lo deja en la pantalla: un reflejo puede sumar algo, no hace falta que avise |
+| `timer.idle` | — | timers | cinco minutos sin nadie: ni un toque, ni una tarjeta, ni una pregunta del dueño |
+| `timer.active` | — | timers | volvió alguien. **Va en pareja con `timer.idle`** y sale una sola vez por cada uno |
 
 Tres garantías de los eventos `nfc.*` que conviene tener por escrito, porque no
 se pueden adivinar leyendo el código:
@@ -117,6 +120,7 @@ cartuchos la define el equipo de personalidad.
 | evento | payload | lo emite | cuándo |
 |---|---|---|---|
 | `brain.ask` | texto del prompt | reflejos | algo quiere una respuesta. Se encola con hueco para 4; más allá se descarta con `brain.error "busy"` |
+| `brain.owner` | — | brain | el dueño preguntó algo desde la web. **No dice qué**, y no hay que contestarle: la pregunta ya va en camino. Las suyas son las únicas que pueden hacer algo, como poner un temporizador; un `brain.ask` solo consigue palabras |
 | `brain.thinking` | — | brain | empezó a procesar un `brain.ask`. **Intención, no mood**: el brain ya no publica `led.mood "thinking"`; el pack decide con qué mood se ve pensar (ver abajo) |
 | `brain.reasoned` | — | brain | la respuesta trae la marca de que el modelo **razonó de verdad**. `brain.thinking` sale siempre al empezar; este, solo cuando el modelo decide razonar. Llega **con** la respuesta, no durante la espera: antes de `brain.reply`, o antes de `brain.idle` y `brain.error` si no hubo palabras. Que no salga no prueba que no razonó. Nadie lo escucha todavía |
 | `brain.reply` | JSON `{"emotion": "...", "utterance": "..."}` | brain | el modelo contestó. `emotion` debería ser una de las expresiones del pack, pero puede llegar con otras mayúsculas o no servir: el nombre ya validado es el de `face.emotion`. Va primero para que al transmitir en streaming la cara la reciba antes que las palabras. Si el texto no trae nada que expresar, después llega `brain.error "bad_reply"` |
@@ -141,6 +145,8 @@ no-ops por no declarar `calm` o `thinking`.
 | `face.emotion` | nombre de expresión, **el que declare el pack** | round_face, led_ring, main | el anillo copia el color de la cara **y adopta el mood que esa expresión declare**, salvo que llegue un `led.mood` explícito después |
 | `face.say` | texto | round_face | palabras **en pantalla**. Es lo que publica `buddy.hint()` |
 | `face.look` | `"x,y"`, de −100 a 100: `x` hacia la derecha, `y` hacia abajo | round_face | los ojos van ahí durante 1,5 s y vuelven a lo suyo. Lo publican los reflejos, con `buddy.face.look(x, y)` |
+| `face.notice` | texto | round_face | un aviso que no debe pasar sin que lo vean: queda en la pantalla hasta que alguien toque el buddy, un minuto como máximo, y vuelve si el buddy dice otra cosa en medio |
+| `face.clock` | `"on"` u `"off"` | round_face | la hora y la fecha en lugar de los ojos. Se quita sola con un toque o una pregunta del dueño. Sin hora o sin zona horaria, sigue la cara |
 | `led.mood` | nombre de mood, **abierto: lo define el pack** | led_ring | estilo de animación, no color. Ya **no** es una lista cerrada: un pack declara los suyos sobre primitivas cerradas del firmware (`breathe`, `spin`, `flow`, `pulse`, `solid`, `off`). Un nombre desconocido deja el mood actual y avisa |
 
 ### Habla
@@ -192,8 +198,6 @@ Tres reglas para esta sección:
 | `voice.thinking` | — | Voz | [#9](https://github.com/HackLab-Oriente/desktop-buddy/issues/9) | soltaste el pad: empieza el viaje de 1,5–3 s de STT + cerebro + TTS. **Es el evento que deja al pack tapar la espera**, y sin él la espera se ve como un cuelgue |
 | `sound.done` | ruta del sonido | Voz | [pack-format.md](pack-format.md) | terminó de sonar un `buddy.sound.play` |
 | `sound.error` | razón | Voz | [pack-format.md](pack-format.md) | no se pudo reproducir |
-| `timer.idle` | — | Firmware | [architecture.md](architecture.md) | pasó el tiempo sin interacción que fije el pack (300 s por defecto). **Sin el `_5m` en el nombre**: la propuesta de sentidos hace el intervalo configurable, y un nombre con el número dentro se vuelve falso el día que alguien lo cambie |
-| `timer.active` | — | Firmware | [architecture.md](architecture.md) | vuelve la interacción tras un `timer.idle`. Va en pareja: un umbral suelto tartamudea en el borde |
 | `storage.sd.gone` | — | Firmware | [pack-format.md](pack-format.md) | se quitó la tarjeta SD y los assets de `media/` dejan de resolver. Un evento, no un crash |
 | `webhook.*` | — | Firmware | [architecture.md](architecture.md) | **solo hub, v2+.** No es un evento del buddy; se lista para que nadie lo confunda con uno |
 
@@ -213,7 +217,7 @@ responsable de ese equipo.
 | `speech.*` | Firmware | `speech.say` y `speech.line` vivos |
 | `config.*` | Web UI | vivos: `config.changed`, `config.setup` y `config.closed`. Contrato en [config-api.md](config-api.md) |
 | `time.*` | Firmware | `time.synced` vivo. Lo publica `net`, que es donde vive el SNTP |
-| `brain.*`, `boot.*`, `system.*`, `timer.*`, `storage.*` | Firmware y arquitectura | `brain.*`, `boot.*`, `system.*` vivos; `timer.*` y `storage.*` solo propuestos |
+| `brain.*`, `boot.*`, `system.*`, `timer.*`, `storage.*` | Firmware y arquitectura | `brain.*`, `boot.*`, `system.*` y `timer.*` vivos; `storage.*` solo propuesto. Un reflejo escucha `timer.*` pero no lo publica |
 
 Por qué esta división: si firmware tiene que nombrar cada evento, los demás
 tracks se bloquean esperando a una persona. Si cada uno inventa libremente,

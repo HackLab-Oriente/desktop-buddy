@@ -448,12 +448,21 @@ svg.wires .on path {
     padding: 8px 16px 12px;
   }
 
+  /* Four pages and the name do not fit in one line. */
   header {
+    flex-wrap: wrap;
     margin-bottom: 8px;
   }
 
   h1 {
+    flex-basis: 100%;
     font-size: 22px;
+  }
+
+  nav {
+    flex: 1;
+    justify-content: space-between;
+    gap: 8px;
   }
 
   .sheet {
@@ -839,6 +848,104 @@ textarea::selection {
 
   .bar button {
     flex: 1;
+  }
+}
+
+/* Actions: the clock with the screen it will be on, and what is running */
+.actions {
+  display: grid;
+  gap: 32px;
+  max-width: 760px;
+}
+
+.actions h2 {
+  margin-bottom: 12px;
+  font-size: 24px;
+  line-height: 1.2;
+}
+
+.clock {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px 40px;
+}
+
+.preview {
+  flex: 0 0 240px;
+  display: grid;
+  align-content: start;
+  justify-items: center;
+  gap: 8px;
+}
+
+.preview svg {
+  width: 240px;
+  font-family: "DejaVu Sans", Verdana, var(--sans);
+}
+
+.preview .big {
+  fill: var(--eyes);
+  font-size: 66px;
+}
+
+.preview .small {
+  fill: #a3adb0;
+  font-size: 15px;
+}
+
+.clock form {
+  flex: 1 1 300px;
+  align-content: start;
+  gap: 14px;
+}
+
+.running {
+  margin-bottom: 10px;
+  padding: 0;
+  list-style: none;
+}
+
+.running li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  min-height: 60px;
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+}
+
+.running li:last-child {
+  border-bottom: 1px solid var(--line);
+}
+
+.running li > div {
+  display: grid;
+}
+
+.running span {
+  color: var(--muted);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+.running button {
+  flex: none;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+@media (max-width: 640px) {
+  .preview {
+    flex-basis: 100%;
+  }
+
+  .preview svg {
+    width: 180px;
   }
 }
 
