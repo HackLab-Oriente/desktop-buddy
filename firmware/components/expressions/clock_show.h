@@ -10,10 +10,13 @@ class ClockShow {
  public:
   // The one somebody asked for ("on") stays through a conversation. The one that shows
   // by itself ("idle") goes for good when somebody comes, and never takes the place of
-  // the other.
-  void event(const std::string& payload) {
-    if (payload != "idle") state_ = payload == "on" ? State::kAsked : State::kOff;
+  // the other. False, and no change, for a word that is none of the three.
+  bool event(const std::string& payload) {
+    if (payload == "on") state_ = State::kAsked;
+    else if (payload == "off") state_ = State::kOff;
+    else if (payload != "idle") return false;
     else if (state_ == State::kOff) state_ = State::kUntilSomebody;
+    return true;
   }
   void somebody() {
     if (state_ == State::kUntilSomebody) state_ = State::kOff;

@@ -20,6 +20,7 @@ namespace buddy {
 //           touch.down · nfc.tag · brain.owner · voice.listening  (somebody is here:
 //                         the idle clock goes, and touch.down takes either away, or
 //                         only the notice if there is one over it)
+//           brain.thinking · brain.reply · brain.idle  (the dots on the clock)
 // Asks:     access_pin(), the web UI's PIN, which covers the face while it lasts
 // Follows the expression table: when it changes, so does the face.
 void face_start();

@@ -26,7 +26,7 @@ Las únicas fuentes Unicode de la librería son las efont, y son 17–32 MB de
 CJK. Así que `tools/make_font.py` genera `face_font.h`: Fredoka (licencia OFL) en
 tres tamaños, 0x20–0xFF, y los dígitos del reloj en dos, con bordes suavizados.
 Son unos **100 KB**. `face_text.h` escribe cada mensaje en el tamaño más grande en
-el que cabe entero. Se regenera a mano y se commitea; el build no lo ejecuta.
+el que cabe entero; si no cabe ni en el más pequeño, se pierde el final. Se regenera a mano y se commitea; el build no lo ejecuta.
 
 Lo que va más allá de 0x00FF —las comillas curvas y las rayas que un LLM
 adora— lo pliega `latin1.h` a ASCII antes de dibujar, porque un glifo que no

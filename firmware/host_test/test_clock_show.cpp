@@ -13,6 +13,7 @@ int main() {
     CHECK(!c.visible());
     c.event("on");
     CHECK(c.visible() && !c.busy(0));
+    CHECK(!c.event("On") && !c.event("") && c.visible());
     // Five minutes alone: this turned it into the one that does not come back.
     c.event("idle");
     c.somebody();

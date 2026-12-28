@@ -646,7 +646,7 @@ void face_start() {
   });
   bus().subscribe("face.clock", [](const Event& ev) {
     std::lock_guard<std::mutex> lock(s_clock_mu);
-    s_clock.event(ev.payload);
+    if (!s_clock.event(ev.payload)) ESP_LOGW(TAG, "unknown face.clock '%s'", ev.payload.c_str());
   });
   // A finger is somebody who saw it, and who wants the face back.
   bus().subscribe("touch.down", [](const Event&) {
@@ -669,6 +669,8 @@ void face_start() {
     s_clock.thinking(now_ms());
   });
   // Not brain.error: that is also for a question turned away while this one goes on.
+  // main's own brain.idle can land after the next queued question began, and then its
+  // dots are missing. The ring has the same gap.
   for (const char* over : {"brain.reply", "brain.idle"})
     bus().subscribe(over, [](const Event&) {
       std::lock_guard<std::mutex> lock(s_clock_mu);
