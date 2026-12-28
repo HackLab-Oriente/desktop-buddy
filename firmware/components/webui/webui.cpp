@@ -65,6 +65,7 @@ WWW(blockdefs_js_gz);
 WWW(style_css_gz);
 WWW(blocks_css_gz);
 WWW(favicon_svg_gz);
+WWW(clock_woff2_gz);
 WWW(blockly_compressed_js_gz);
 WWW(blocks_compressed_js_gz);
 WWW(es_js_gz);
@@ -231,6 +232,7 @@ const Asset kAssets[] = {
     {"/blockdefs.js", kJs, blockdefs_js_gz_start, blockdefs_js_gz_end},
     {"/blocks.css", "text/css; charset=utf-8", blocks_css_gz_start, blocks_css_gz_end},
     {"/favicon.svg", "image/svg+xml", favicon_svg_gz_start, favicon_svg_gz_end},
+    {"/clock.woff2", "font/woff2", clock_woff2_gz_start, clock_woff2_gz_end},
     {BLOCKLY "blockly.js", kJs, blockly_compressed_js_gz_start, blockly_compressed_js_gz_end, kForever},
     {BLOCKLY "blocks.js", kJs, blocks_compressed_js_gz_start, blocks_compressed_js_gz_end, kForever},
     {BLOCKLY "es.js", kJs, es_js_gz_start, es_js_gz_end, kForever},

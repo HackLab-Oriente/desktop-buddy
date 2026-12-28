@@ -878,19 +878,24 @@ textarea::selection {
   gap: 8px;
 }
 
+@font-face {
+  font-family: Clock;
+  src: url(/clock.woff2) format("woff2");
+}
+
 .preview svg {
   width: 240px;
-  font-family: "DejaVu Sans", Verdana, var(--sans);
+  fill: #fff;
+  font: 18px Clock, var(--sans);
+  text-anchor: middle;
 }
 
 .preview .big {
-  fill: var(--eyes);
-  font-size: 66px;
+  font-size: 110px;
 }
 
-.preview .small {
-  fill: #a3adb0;
-  font-size: 15px;
+.preview .minute {
+  fill: var(--eyes);
 }
 
 .clock form {

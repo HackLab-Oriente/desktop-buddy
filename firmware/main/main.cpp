@@ -313,7 +313,7 @@ extern "C" void app_main() {
     buddy::bus().publish("speech.say", timer_text(strtoul(ev.payload.c_str(), nullptr, 10)));
   });
   buddy::bus().subscribe("timer.idle", [](const buddy::Event &) {
-    if (buddy::config_get().clock_show == "idle") buddy::bus().publish("face.clock", "on");
+    if (buddy::config_get().clock_show == "idle") buddy::bus().publish("face.clock", "idle");
   });
 
   // Reflex layer: Berry when present, C fallback otherwise.

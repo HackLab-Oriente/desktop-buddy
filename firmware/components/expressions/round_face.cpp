@@ -20,7 +20,7 @@
 #include "bus.h"
 #include "clock.h"
 #include "expressions.h"
-#include "font_latin.h"
+#include "face_font.h"
 #include "latin1.h"
 #include "face_model.h"
 #include "face_paint.h"
@@ -31,6 +31,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <vector>
 
 #include "esp_memory_utils.h"
 #include "esp_log.h"
@@ -173,85 +174,31 @@ void draw_eyes(int open_pct, int gx, int gy) {
 #endif
 }
 
-// The expression's colour for what has to be read. A pack can make it black, and a
-// face with a rainbow in it would still look fine.
-uint32_t ink() {
+// The expression's colour for the clock. A pack can make it black, and a face with a
+// rainbow in it would still look fine.
+uint16_t ink() {
   const Emotion& em = *s_face;
-  if (em.r < 80 && em.g < 80 && em.b < 80) return spr.color565(255, 255, 255);
-  return spr.color565(em.r, em.g, em.b);
+  return em.r < 80 && em.g < 80 && em.b < 80 ? 0xFFFF : rgb(em.r, em.g, em.b);
 }
 
 // ===== speech =====
-// LovyanGFX fonts, replacing the hand-rolled 5x7 bitmap font. That font also
-// shipped a buffer overrun that rebooted the device on long replies; letting
-// the library measure and draw removes the whole class of bug.
 void draw_text(const char* text) {
-  // Wrapping is measured before any drawing — it only needs the font metrics,
-  // not the pixels.
-  spr.setFont(&FontLatin);
-  spr.setTextDatum(middle_center);
-
-  constexpr int kMaxW = 196;  // chord of the round panel, with a margin
-  constexpr int kMaxLines = 6;
-  constexpr int kMaxCol = 48;
-  char lines[kMaxLines][kMaxCol + 1] = {};
-  int nlines = 0, col = 0;
-
-  // Greedy wrap, measured with the real font. Widths are added rather than
-  // formatted into a scratch buffer, so there is no length to get wrong —
-  // the previous hand-rolled version of this shipped a buffer overrun that
-  // rebooted the device on long replies.
-  const int space_w = spr.textWidth(" ");
-  const char* p = text;
-  while (*p && nlines < kMaxLines) {
-    while (*p == ' ') p++;
-    const char* start = p;
-    while (*p && *p != ' ') p++;
-    int len = static_cast<int>(p - start);
-    if (len == 0) break;
-    if (len > kMaxCol) len = kMaxCol;
-    char word[kMaxCol + 1];
-    memcpy(word, start, len);
-    word[len] = '\0';
-
-    const int word_w = spr.textWidth(word);
-    if (col > 0 && spr.textWidth(lines[nlines]) + space_w + word_w > kMaxW) {
-      if (++nlines >= kMaxLines) break;
-      col = 0;
-    }
-    if (col > 0 && col + 1 + len <= kMaxCol) {
-      lines[nlines][col++] = ' ';
-      memcpy(lines[nlines] + col, word, len + 1);
-      col += len;
-    } else if (col == 0) {
-      memcpy(lines[nlines], word, len + 1);
-      col = len;
-    }
-  }
-  const int used = (col > 0) ? nlines + 1 : nlines;
-  const int pitch = spr.fontHeight() + 2;
-  const int y_top = CY - (used - 1) * pitch / 2;
+  std::vector<std::string> lines;
+  const facetext::Face* face =
+      facetext::fit(text, {&facetext::kLarge, &facetext::kMedium, &facetext::kSmall}, &lines);
   render_frame([&] {
-    spr.setFont(&FontLatin);
-    spr.setTextColor(ink());
-    spr.setTextDatum(middle_center);
-    int y = y_top;
-    for (int i = 0; i < used; i++) {
-      spr.drawString(lines[i], CX, y);
-      y += pitch;
-    }
+    for (size_t i = 0; i < lines.size(); i++)
+      facetext::draw(fb, *face, lines[i], CX,
+                     static_cast<int>(CY + (i - (lines.size() - 1) / 2.f) * face->pitch), 0xFFFF);
   });
 }
 
 // Whoever changes the buddy from a browser types this there.
 void draw_pin(const std::string& pin) {
   render_frame([&] {
-    // Not the expression's colour: a pack can make that one black.
-    spr.setTextColor(TFT_WHITE);
-    spr.setFont(&FontLatin);
-    spr.setTextDatum(middle_center);
-    spr.drawString("PIN", CX, 66);
+    facetext::draw(fb, facetext::kSmall, "PIN", CX, 66, 0xFFFF);
     // Digits only, 32 px each: two groups of three fit the width of the panel.
+    spr.setTextColor(TFT_WHITE);
     spr.setFont(&fonts::Font7);
     spr.setTextDatum(middle_right);
     spr.drawString(pin.substr(0, 3).c_str(), CX - 8, H / 2);
@@ -261,15 +208,15 @@ void draw_pin(const std::string& pin) {
 }
 
 // ===== clock =====
+// The hour over the minutes: on a round panel that is twice as tall as in one line.
+// www/actions.html draws the same.
 void draw_clock(const ClockText& text) {
+  const size_t colon = text.time.find(':');
   render_frame([&] {
-    spr.setTextColor(ink());
-    spr.setTextDatum(middle_center);
-    spr.setFont(&fonts::DejaVu72);
-    spr.drawString(text.time.c_str(), CX, H / 2 - 8);
-    spr.setTextColor(spr.color565(163, 173, 176));
-    spr.setFont(&FontLatin);
-    spr.drawString(text.date.c_str(), CX, H / 2 + 52);
+    facetext::draw(fb, facetext::kDigits, text.time.substr(0, colon), CX, 58, 0xFFFF);
+    facetext::draw(fb, facetext::kDigits, text.time.substr(colon + 1), CX, 149, ink());
+    facetext::draw(fb, facetext::kSmall, text.half, 210, 104, 0xFFFF);
+    facetext::draw(fb, facetext::kSmall, text.date, CX, 211, 0xFFFF);
   });
 }
 
@@ -386,10 +333,7 @@ void draw_splash(float amt, int roll, bool with_logo) {
     if (with_logo) draw_logo((W - kLogoW) / 2, (H - kLogoH) / 2 - 12);
     {
       std::lock_guard<std::mutex> lock(s_status_mu);
-      spr.setFont(&FontLatin);
-      spr.setTextDatum(top_center);
-      spr.setTextColor(spr.color565(120, 130, 145));
-      spr.drawString(s_status, CX, 200);
+      facetext::draw(fb, facetext::kSmall, s_status, CX, 206, rgb(163, 173, 176));
     }
     glitch_frame(amt, roll, seed);
   });
@@ -445,7 +389,17 @@ bool notice_now(int64_t now, bool covered) {
   return s_notice_until != 0;
 }
 
-volatile bool s_clock_on = false;
+// "Until somebody comes" is the one that shows by itself. The one that was asked for
+// makes room for a conversation and comes back after it.
+enum class Clock { kOff, kUntilSomebody, kAsked };
+volatile Clock s_clock = Clock::kOff;
+volatile int64_t s_clock_from = 0;         // and not before
+constexpr int64_t kConversationMs = 8000;  // at most, if there is no answer
+
+void somebody_talks() {
+  if (s_clock == Clock::kUntilSomebody) s_clock = Clock::kOff;
+  s_clock_from = now_ms() + kConversationMs;
+}
 
 // ===== ap mode =====
 volatile bool s_ap_mode = false;
@@ -502,7 +456,7 @@ void face_task(void*) {
       vTaskDelay(pdMS_TO_TICKS(40));
       continue;
     }
-    if (was_saying) { was_saying = false; s_dirty = true; }
+    if (was_saying) { was_saying = false; s_dirty = true; s_clock_from = 0; }
 
     // Not over the QR: that is somebody in the middle of something.
     const bool notice = notice_now(now, s_ap_mode) && !s_ap_mode;
@@ -537,10 +491,7 @@ void face_task(void*) {
           // 148px QR code centered
           spr.qrcode(s_ap_qr, (W - 148)/2, (H - 148)/2, 148, 3, false);
 
-          spr.setFont(&FontLatin);
-          spr.setTextDatum(top_center);
-          spr.setTextColor(TFT_BLACK);
-          spr.drawString("Escanea el QR", CX, 20);
+          facetext::draw(fb, facetext::kSmall, "Escanea el QR", CX, 30, 0);
         });
       }
       vTaskDelay(pdMS_TO_TICKS(100));
@@ -549,14 +500,15 @@ void face_task(void*) {
 
     // No eyes: only the hour, big enough to read from across the room. If it is
     // not known, the face stays.
-    if (s_clock_on ? now >= next_clock || (s_dirty && !drew_clock.empty()) : !drew_clock.empty()) {
+    const bool clock = s_clock != Clock::kOff && now >= s_clock_from;
+    if (clock ? now >= next_clock || (s_dirty && !drew_clock.empty()) : !drew_clock.empty()) {
       ClockText text;
-      if (!s_clock_on || !clock_face(&text)) {
+      if (!clock || !clock_face(&text)) {
         if (!drew_clock.empty()) s_dirty = true;
         drew_clock.clear();
-      } else if (s_dirty || drew_clock != text.time + text.date) {
+      } else if (s_dirty || drew_clock != text.time + text.half + text.date) {
         s_dirty = false;
-        drew_clock = text.time + text.date;
+        drew_clock = text.time + text.half + text.date;
         draw_clock(text);
       }
       next_clock = now + 500;
@@ -673,18 +625,22 @@ void face_start() {
     s_say_until = now_ms() + (hold > 8000 ? 8000 : hold);
     s_say_dirty = true;
   });
-  bus().subscribe("face.clock", [](const Event& ev) { s_clock_on = ev.payload == "on"; });
+  bus().subscribe("face.clock", [](const Event& ev) {
+    s_clock = ev.payload == "on" ? Clock::kAsked : ev.payload == "idle" ? Clock::kUntilSomebody : Clock::kOff;
+    s_clock_from = 0;
+  });
   // A finger is somebody who saw it, and who wants the face back.
   bus().subscribe("touch.down", [](const Event&) {
-    if (notice_now(now_ms(), false)) s_say_until = 0;
-    {
-      std::lock_guard<std::mutex> lock(s_notice_mu);
-      s_notice_until = 0;
+    if (!notice_now(now_ms(), false)) {
+      s_clock = Clock::kOff;
+      return;
     }
-    s_clock_on = false;
+    s_say_until = 0;
+    std::lock_guard<std::mutex> lock(s_notice_mu);
+    s_notice_until = 0;
   });
   for (const char* talking : {"brain.owner", "nfc.tag", "voice.listening"})
-    bus().subscribe(talking, [](const Event&) { s_clock_on = false; });
+    bus().subscribe(talking, [](const Event&) { somebody_talks(); });
   // face.look "x,y" (each -100..100) points the eyes at a spot on the screen.
   bus().subscribe("face.look", [](const Event& ev) {
     int x = 0, y = 0;

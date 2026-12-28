@@ -15,9 +15,11 @@ namespace buddy {
 //                         curious, sleepy, surprised, angry, sad, suspicious)
 //           face.say     (short text shown on screen)
 //           face.look    (where the eyes go for a moment)
-//           face.clock   (the time instead of the eyes: "on" or "off")
+//           face.clock   (the time instead of the eyes: "on", "off", or "idle"
+//                         for one that goes for good as soon as somebody talks)
 //           touch.down · nfc.tag · brain.owner · voice.listening  (somebody is here:
-//                         the clock goes, and touch.down takes the notice too)
+//                         the clock makes room, and touch.down takes it away, or
+//                         only the notice if there is one over it)
 // Asks:     access_pin(), the web UI's PIN, which covers the face while it lasts
 // Follows the expression table: when it changes, so does the face.
 void face_start();
