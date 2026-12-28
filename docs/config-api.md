@@ -12,7 +12,7 @@
 
 ## Qué hay hoy
 
-1. **Lo que se compila es solo el valor de fábrica.** `BUDDY_ANTHROPIC_API_KEY`,
+1. **Lo que se compila es solo el valor de fábrica.** `BUDDY_ANTHROPIC_API_KEY`, `BUDDY_OPENAI_API_KEY`,
    `BUDDY_WIFI_SSID` y `BUDDY_WIFI_PASS` siguen en `Kconfig.projbuild`, y lo que
    el dueño guarda manda sobre ellos. Una clave compilada se puede leer en el
    binario: mejor dejarla vacía y ponerla en la página.

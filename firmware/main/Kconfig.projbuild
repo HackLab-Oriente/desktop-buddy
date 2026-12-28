@@ -20,6 +20,13 @@ config BUDDY_ANTHROPIC_API_KEY
       Leave it empty and set the key there: one compiled in can be read out
       of the binary, which then must not be shared.
 
+config BUDDY_OPENAI_API_KEY
+    string "OpenAI API key, for the voice"
+    default ""
+    help
+      The factory default, with the same warning as the one above. It does not
+      choose OpenAI: that is done in the settings page, under Voz.
+
 choice BUDDY_WEB_AUTH
     prompt "What the web UI asks for before changing anything"
     default BUDDY_WEB_AUTH_PIN

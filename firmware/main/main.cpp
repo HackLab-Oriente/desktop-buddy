@@ -218,7 +218,7 @@ void load_config() {
       // "Jade", one of the few that ElevenLabs promises not to retire. A free
       // account cannot use it: https://elevenlabs.io/pricing/api
       .elevenlabs_voice = "g7LVvkPWALzPxOQbF6OE",
-      .openai_key = "",
+      .openai_key = CONFIG_BUDDY_OPENAI_API_KEY,
       .openai_voice = "marin",
       .clock_zone = "",   // unknown: the page takes it from the browser
       .clock_tz = "",
