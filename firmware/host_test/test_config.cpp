@@ -158,6 +158,7 @@ int main() {
   check(config_get().clock_tz == "<-05>5" && config_get().clock_show == "idle", "the rest of it is the factory one");
   check(applied(R"({"clock":{"format":"12","show":"never"}})") == "clock", "how it looks, alone");
   refused(R"({"clock":{"zone":"America/Bogota"}})", "clock.tz");
+  refused(R"({"clock":{"zone":"America/Bogota","tz":""}})", "clock.tz");
   refused(R"({"clock":{"zone":"a b","tz":"<-05>5"}})", "clock.zone");
   refused(R"({"clock":{"zone":"a","tz":"UTC0\n"}})", "clock.tz");
   refused(R"({"clock":{"zone":"a","tz":")" + std::string(65, 'A') + "\"}}", "clock.tz");

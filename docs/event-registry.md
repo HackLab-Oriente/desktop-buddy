@@ -31,7 +31,7 @@ publican y escuchan cada evento: [event-registry.html](event-registry.html).
   comportamiento es datos». Y por eso las columnas de suscriptores de abajo
   están incompletas por diseño: cuentan el firmware, no los packs.
 - Lo que un reflejo **no** puede publicar: `system.*`, `config.*`, `boot.*`,
-  `pack.*` y `touch.hold`. Son de firmware, salvo `touch.hold`, que
+  `pack.*`, `timer.*` y `touch.hold`. Son de firmware, salvo `touch.hold`, que
   cierra el portal. La regla la aplica el código.
 - `bus().subscribe(pattern, fn)` donde `pattern` es un nombre exacto, un
   comodín de prefijo (`touch.*`) o `*` para todo.
@@ -92,7 +92,7 @@ web que los reciba en vivo, o si un evento necesita datos dentro de otros datos.
 | `nfc.text` | texto NDEF decodificado (máx. 128) | rc522 | **solo si** la tarjeta lleva contenido legible y en UTF-8; una etiqueta en UTF-16 cuenta como sin contenido |
 | `nfc.gone` | — | rc522 | la tarjeta salió del campo |
 | `time.synced` | — | net | reloj puesto en hora por primera vez. Una vez por arranque, y puede llegar mucho después de `boot.ready` si el WiFi tarda |
-| `timer.done` | cuánto duraba, en segundos (`"600"`) | timers | terminó una cuenta atrás. Se piden hablándole al buddy, desde la terminal web. El firmware ya lo dice y lo deja en la pantalla: un reflejo puede sumar algo, no hace falta que avise |
+| `timer.done` | cuánto duraba, en segundos (`"600"`) | timers | terminó una cuenta atrás. Se piden hablándole al buddy, desde la terminal web. El firmware ya lo dice, con la frase del pack si trae una ([`phrases`](pack-format.md#las-frases-del-firmware)), y la deja en la pantalla hasta que alguien toque el buddy, un minuto como máximo. Un reflejo puede sumar algo, no hace falta que avise |
 | `timer.idle` | — | timers | cinco minutos sin nadie: ni un toque, ni una tarjeta, ni una pregunta del dueño |
 | `timer.active` | — | timers | volvió alguien. **Va en pareja con `timer.idle`** y sale una sola vez por cada uno |
 
@@ -120,8 +120,8 @@ cartuchos la define el equipo de personalidad.
 | evento | payload | lo emite | cuándo |
 |---|---|---|---|
 | `brain.ask` | texto del prompt | reflejos | algo quiere una respuesta. Se encola con hueco para 4; más allá se descarta con `brain.error "busy"` |
-| `brain.owner` | — | brain | el dueño preguntó algo desde la web. **No dice qué**, y no hay que contestarle: la pregunta ya va en camino. Las suyas son las únicas que pueden hacer algo, como poner un temporizador; un `brain.ask` solo consigue palabras |
-| `brain.thinking` | — | brain | empezó a procesar un `brain.ask`. **Intención, no mood**: el brain ya no publica `led.mood "thinking"`; el pack decide con qué mood se ve pensar (ver abajo) |
+| `brain.owner` | — | brain | el dueño preguntó algo en persona; hoy, desde la web. **No dice qué**, y no hay que contestarle: la pregunta ya va en camino. Las suyas son las únicas que pueden hacer algo, como poner un temporizador; un `brain.ask` solo consigue palabras |
+| `brain.thinking` | — | brain | empezó a procesar un `brain.ask` o una pregunta del dueño. **Intención, no mood**: el brain ya no publica `led.mood "thinking"`; el pack decide con qué mood se ve pensar (ver abajo) |
 | `brain.reasoned` | — | brain | la respuesta trae la marca de que el modelo **razonó de verdad**. `brain.thinking` sale siempre al empezar; este, solo cuando el modelo decide razonar. Llega **con** la respuesta, no durante la espera: antes de `brain.reply`, o antes de `brain.idle` y `brain.error` si no hubo palabras. Que no salga no prueba que no razonó. Nadie lo escucha todavía |
 | `brain.reply` | JSON `{"emotion": "...", "utterance": "..."}` | brain | el modelo contestó. `emotion` debería ser una de las expresiones del pack, pero puede llegar con otras mayúsculas o no servir: el nombre ya validado es el de `face.emotion`. Va primero para que al transmitir en streaming la cara la reciba antes que las palabras. Si el texto no trae nada que expresar, después llega `brain.error "bad_reply"` |
 | `brain.error` | `offline` \| `no_key` \| `auth` \| `rate_limit` \| `timeout` \| `bad_reply` \| `busy` | brain, main | la pregunta no produjo respuesta. **Siempre se publica**: sin clave, sin red o con la cola llena, un `brain.ask` produce esto y no silencio |
@@ -145,8 +145,7 @@ no-ops por no declarar `calm` o `thinking`.
 | `face.emotion` | nombre de expresión, **el que declare el pack** | round_face, led_ring, main | el anillo copia el color de la cara **y adopta el mood que esa expresión declare**, salvo que llegue un `led.mood` explícito después |
 | `face.say` | texto | round_face | palabras **en pantalla**. Es lo que publica `buddy.hint()` |
 | `face.look` | `"x,y"`, de −100 a 100: `x` hacia la derecha, `y` hacia abajo | round_face | los ojos van ahí durante 1,5 s y vuelven a lo suyo. Lo publican los reflejos, con `buddy.face.look(x, y)` |
-| `face.notice` | texto | round_face | un aviso que no debe pasar sin que lo vean: queda en la pantalla hasta que alguien toque el buddy, un minuto como máximo, y vuelve si el buddy dice otra cosa en medio |
-| `face.clock` | `"on"` u `"off"` | round_face | la hora y la fecha en lugar de los ojos. Se quita sola con un toque o una pregunta del dueño. Sin hora o sin zona horaria, sigue la cara |
+| `face.clock` | `"on"` u `"off"` | round_face | la hora y la fecha en lugar de los ojos. Se quita sola con un toque, una tarjeta o una pregunta del dueño. Un pack puede usarlo: con `"off"` en `timer.idle` se queda la cara. Sin hora o sin zona horaria, sigue la cara |
 | `led.mood` | nombre de mood, **abierto: lo define el pack** | led_ring | estilo de animación, no color. Ya **no** es una lista cerrada: un pack declara los suyos sobre primitivas cerradas del firmware (`breathe`, `spin`, `flow`, `pulse`, `solid`, `off`). Un nombre desconocido deja el mood actual y avisa |
 
 ### Habla
@@ -241,8 +240,9 @@ y estado.*
    reflejos del pack semilla, así que la garantía sobrevive. Y ahora se publica
    en todas las rutas, incluidas las dos que antes retornaban en silencio.
 
-3. **`time.synced` no tiene suscriptor.** Inofensivo hoy, pero significa que
-   nada espera al reloj; cualquier cosa basada en la hora lo necesitará.
+3. **`time.synced` no tiene suscriptor**, a propósito. Quien necesita la hora la
+   pide con `clock_local()`, que dice si todavía no se sabe: un evento se puede
+   perder.
 4. **`config.changed` tampoco.** El cerebro pide la configuración en cada
    pregunta, a propósito: un evento se puede perder con la cola llena.
 

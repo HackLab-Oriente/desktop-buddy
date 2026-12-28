@@ -2,8 +2,9 @@
 // What the buddy can do when its owner asks. Claude proposes, in the "actions" of a
 // reply; here it is checked against a closed list and done.
 //
-// They never travel on the bus, where any reflex could publish one: the brain hands
-// them over by call, and only from a question of the owner's.
+// They do not come by the bus, where any reflex could publish one: the brain hands
+// them over by call, and only from a question of the owner's. What they do to the
+// screen does go by it, and a pack may do the same.
 //
 // Emits: face.clock ("on" or "off")
 

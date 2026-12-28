@@ -9,12 +9,12 @@
 //                          which one to go back to after a moment)
 //           voice.listening · voice.thinking  (the face the pack has for them)
 //           voice.idle · brain.idle  (and the one there was, if none came since)
-//           timer.done   (says so, and leaves it on the screen)
+//           timer.done   (puts the face for it, and says so)
 //           timer.idle   (shows the clock, if the owner wants it)
 //           brain.thinking · brain.idle  (only on a board with NO reflexes, to
 //                          map the brain's mood intent to the built-in moods)
 // Emits:    boot.status · boot.ready · face.emotion · face.say · led.mood ·
-//           face.notice · face.clock ·
+//           face.clock ·
 //           speech.say ·
 //           brain.idle   (when a reply sets no mood-bearing expression) ·
 //           brain.error  (when a reply says nothing we can express)
@@ -154,6 +154,13 @@ void begin_moment(buddy::Moment moment) {
   s_face.begin(moment, face);
   buddy::bus().publish("face.emotion", face);
 }
+
+std::string timer_text(uint32_t seconds) {
+  return buddy::timer_done_text(seconds, buddy::pack_phrase(buddy::Phrase::kTimer));
+}
+
+// Not by the bus: with it full, a countdown would end without a word.
+void timer_over(uint32_t seconds) { buddy::face_notice(timer_text(seconds)); }
 
 // `face`: the one s_face goes back to.
 void end_moment(const std::string &face) {
@@ -300,13 +307,10 @@ extern "C" void app_main() {
     if (ev.payload != buddy::brain_error::kBusy) end_moment(s_face.end(buddy::Moment::kThinking));
   });
 
-  // Whatever the pack does about it, the owner finds out: a reflex can add to this,
-  // but not be the only one that knows.
+  // The words are on the screen already, see timer_over(). This is for the rest.
   buddy::bus().subscribe("timer.done", [](const buddy::Event &ev) {
-    const std::string text = buddy::timer_done_text(strtoul(ev.payload.c_str(), nullptr, 10));
     buddy::bus().publish("face.emotion", buddy::pack_moment(buddy::Moment::kTimer));
-    buddy::bus().publish("face.notice", text);
-    buddy::bus().publish("speech.say", text);
+    buddy::bus().publish("speech.say", timer_text(strtoul(ev.payload.c_str(), nullptr, 10)));
   });
   buddy::bus().subscribe("timer.idle", [](const buddy::Event &) {
     if (buddy::config_get().clock_show == "idle") buddy::bus().publish("face.clock", "on");
@@ -420,7 +424,7 @@ extern "C" void app_main() {
   buddy::bus().subscribe("speech.line", say_line);
 
   // Before the senses, which say that somebody is here.
-  buddy::timers_start();
+  buddy::timers_start(timer_over);
 
   // Senses.
   buddy::bus().publish("boot.status", "waking senses");

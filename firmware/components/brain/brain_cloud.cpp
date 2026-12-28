@@ -35,6 +35,7 @@ QueueHandle_t s_asks;  // of Ask, so the bus task never blocks on TLS
 
 // One more than can be waiting, for the one in flight, and as many already answered.
 constexpr uint32_t kRemembered = 2 * (kQueued + 1);
+constexpr size_t kMaxAnswer = 512;   // bytes of each: they stay in memory
 std::mutex s_answers_mu;
 uint32_t s_last_id = 0;
 struct { uint32_t id; OwnerAnswer answer; } s_answers[kRemembered];
@@ -188,7 +189,7 @@ bool give(const Ask& ask, const char* text) {
   };
   if (!take_actions(text, act, &reply)) return false;
   bus().publish("brain.reply", reply.event);
-  answer_owner(ask.owner, OwnerAnswer::State::kSaid, reply.words);
+  answer_owner(ask.owner, OwnerAnswer::State::kSaid, cut_text(reply.words, kMaxAnswer));
   return true;
 }
 
@@ -263,22 +264,21 @@ bool brain_start(const BrainConfig& cfg) {
 
 const char* brain_ask_owner(const std::string& text, uint32_t* id) {
   if (!s_started) return brain_error::kOffline;
-  uint32_t mine;
-  {
-    // Before it is in the queue: the answer could come first.
-    std::lock_guard<std::mutex> lock(s_answers_mu);
-    if (++s_last_id == 0) ++s_last_id;
-    mine = s_last_id;
-    s_answers[mine % kRemembered] = {mine, {OwnerAnswer::State::kWaiting, ""}};
-  }
   bus().publish("brain.owner");
-  if (const char* reason = enqueue(text, mine)) {
-    answer_owner(mine, OwnerAnswer::State::kFailed, reason);
-    bus().publish("brain.error", reason);
-    return reason;
+  const char* reason;
+  {
+    // Held until its place is taken: the answer could come first. One that is turned
+    // away takes none, or a few of them would push out answers still to come.
+    std::lock_guard<std::mutex> lock(s_answers_mu);
+    const uint32_t mine = s_last_id + 1 ? s_last_id + 1 : 1;
+    reason = enqueue(text, mine);
+    if (!reason) {
+      *id = s_last_id = mine;
+      s_answers[mine % kRemembered] = {mine, {OwnerAnswer::State::kWaiting, ""}};
+    }
   }
-  *id = mine;
-  return nullptr;
+  if (reason) bus().publish("brain.error", reason);
+  return reason;
 }
 
 OwnerAnswer brain_owner_answer(uint32_t id) {

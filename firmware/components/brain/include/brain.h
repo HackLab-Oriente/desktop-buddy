@@ -61,7 +61,8 @@ struct BrainConfig {
   bool (*online)() = nullptr;
   // For the owner's questions only: the names of the actions Claude may propose, what
   // it has to know to do it, and who does them. `act` returns what to say instead of
-  // Claude's words when it could not. All from the brain's task.
+  // Claude's words when it could not, and the list is gone after it. All from the
+  // brain's task.
   std::vector<std::string> (*action_names)() = nullptr;
   std::string (*action_prompt)() = nullptr;
   std::string (*act)(const cJSON* actions) = nullptr;

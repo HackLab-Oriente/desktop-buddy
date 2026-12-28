@@ -3,7 +3,9 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 
-const { posixRule, zones } = await import(new URL('../components/webui/www/zone.js', import.meta.url));
+const { knowsZone, posixRule, zones } = await import(new URL('../components/webui/www/zone.js', import.meta.url));
+
+assert(knowsZone('America/Bogota') && !knowsZone('Foo/Bar'));
 
 const now = Date.UTC(2026, 11, 28);
 assert.equal(posixRule('America/Bogota', now), '<-05>5');

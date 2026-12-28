@@ -16,7 +16,7 @@ const EVENTS = [
   ['termine de pensar sin poner cara', 'brain.idle'],
   ['no pueda pensar', 'brain.error'],
   ['termine un temporizador', 'timer.done'],
-  ['pasen 5 minutos sin nadie', 'timer.idle'],
+  ['pase un rato sin nadie', 'timer.idle'],
   ['vuelva alguien', 'timer.active'],
 ];
 

@@ -145,7 +145,7 @@ bool owner_only(httpd_req_t* req) {
 
 // For everything that changes something here: owner_only, and in the modes that
 // ask for a PIN or a password, a browser that already gave it. Reading asks for
-// nothing in any mode. The 401 says which mode, so that the page knows what to
+// nothing in any mode, except for the answers in GET /ask. The 401 says which mode, so that the page knows what to
 // ask for.
 bool may_change(httpd_req_t* req) {
   if (!owner_only(req)) return false;
@@ -792,6 +792,7 @@ esp_err_t get_ask(httpd_req_t* req) {
   return send_text(req, "404 Not Found", "id");
 }
 
+// How long they are and nothing else, so open like every other reading.
 esp_err_t get_timers(httpd_req_t* req) {
   if (!owner_only(req)) return ESP_OK;
   std::string text = "[";
@@ -807,16 +808,22 @@ esp_err_t get_timers(httpd_req_t* req) {
   return httpd_resp_send(req, text.data(), text.size());
 }
 
-// The body is the id of the one to cancel.
+// {"cancel": id}. An object and not the bare id: one day there will be a way to add.
 esp_err_t post_timers(httpd_req_t* req) {
   if (!may_change(req)) return ESP_OK;
   if (!content_type_ok(req))
     return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "send content-type: application/json");
-  if (req->content_len == 0 || req->content_len > 9)
-    return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "body must be an id");
-  std::string id(req->content_len, '\0');
-  if (!read_body(req, id.data())) return ESP_FAIL;
-  return timers_cancel(id_of(id)) ? send_text(req, "200 OK", "cancelled") : send_text(req, "404 Not Found", "id");
+  if (req->content_len == 0 || req->content_len > 64)
+    return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "body must be 1..64 bytes");
+  std::string body(req->content_len, '\0');
+  if (!read_body(req, body.data())) return ESP_FAIL;
+  cJSON* order = cJSON_ParseWithLength(body.data(), body.size());
+  const cJSON* cancel = cJSON_GetObjectItemCaseSensitive(order, "cancel");
+  // cJSON cuts a number to an int by itself, so anything else is just no id.
+  const uint32_t id = cJSON_IsNumber(cancel) && cancel->valueint > 0 ? static_cast<uint32_t>(cancel->valueint) : 0;
+  cJSON_Delete(order);
+  if (!id) return send_text(req, "422 Unprocessable Content", "cancel");
+  return timers_cancel(id) ? send_text(req, "200 OK", "cancelled") : send_text(req, "404 Not Found", "id");
 }
 
 struct Route {

@@ -46,6 +46,11 @@ std::string pack_system_prompt();
 // The face the pack wants for it, one that exists. From any task.
 std::string pack_moment(Moment moment);
 
+// What the firmware has to say in the words of the pack ("phrases" in pack.json), or
+// empty if it has none for that: then it says its own, in Spanish.
+enum class Phrase { kTimer, kCannot, kTimersFull, kNoClock };
+std::string pack_phrase(Phrase phrase);
+
 // Makes the active pack one that can be written to, copying zero if that is the
 // one. On the bus task only.
 bool pack_make_own();

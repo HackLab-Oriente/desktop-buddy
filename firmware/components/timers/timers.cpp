@@ -18,6 +18,8 @@ constexpr int64_t kTickUs = 500 * 1000;
 std::mutex s_mu;
 TimerSet s_set;
 IdleWatch s_idle(kIdleMs);
+void (*s_done)(uint32_t) = nullptr;
+bool s_running = false;
 
 int64_t now_ms() { return esp_timer_get_time() / 1000; }
 
@@ -32,6 +34,7 @@ void tick(void*) {
       total = s_set.take_done(now);
     }
     if (!total) break;
+    s_done(total);
     bus().publish("timer.done", std::to_string(total));
   }
   bool idle;
@@ -44,7 +47,8 @@ void tick(void*) {
 
 }  // namespace
 
-bool timers_start() {
+bool timers_start(void (*done)(uint32_t seconds)) {
+  s_done = done;
   for (const char* here : {"touch.down", "nfc.tag", "voice.listening", "brain.owner"})
     bus().subscribe(here, [](const Event&) {
       bool back;
@@ -62,12 +66,13 @@ bool timers_start() {
   esp_err_t err = esp_timer_create(&args, &timer);
   if (err == ESP_OK) err = esp_timer_start_periodic(timer, kTickUs);
   if (err != ESP_OK) ESP_LOGE(TAG, "no countdowns: %s", esp_err_to_name(err));
-  return err == ESP_OK;
+  std::lock_guard<std::mutex> lock(s_mu);
+  return s_running = err == ESP_OK;
 }
 
 uint32_t timers_add(uint32_t seconds) {
   std::lock_guard<std::mutex> lock(s_mu);
-  return s_set.add(now_ms(), seconds);
+  return s_running ? s_set.add(now_ms(), seconds) : 0;
 }
 
 bool timers_cancel(uint32_t id) {

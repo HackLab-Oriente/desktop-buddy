@@ -95,6 +95,9 @@ int main() {
   answer = "No pude.";
   owner("it failed", kTimer, true, 1, R"({"emotion":"happy","utterance":"No pude."})", "No pude.");
 
+  if (buddy::cut_text("año", 9) != "año" || buddy::cut_text("año", 2) != "a" || buddy::cut_text("año", 3) != "añ" ||
+      buddy::cut_text("ñ", 1) != "") { printf("FAIL cut\n"); failures++; }
+
   if (failures) return 1;
   printf("brain reply: ok\n");
   return 0;

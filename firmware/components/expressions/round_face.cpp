@@ -87,6 +87,10 @@ void follow_face() {
   s_dirty = true;
 }
 
+// Not esp_log_timestamp(): that one starts again after 49 days, and a clock on the
+// screen would stay at that minute.
+int64_t now_ms() { return esp_timer_get_time() / 1000; }
+
 inline uint16_t* row_ptr(int y) { return &fb[y * W]; }
 
 // Paint one whole screen and push it.
@@ -169,6 +173,14 @@ void draw_eyes(int open_pct, int gx, int gy) {
 #endif
 }
 
+// The expression's colour for what has to be read. A pack can make it black, and a
+// face with a rainbow in it would still look fine.
+uint32_t ink() {
+  const Emotion& em = *s_face;
+  if (em.r < 80 && em.g < 80 && em.b < 80) return spr.color565(255, 255, 255);
+  return spr.color565(em.r, em.g, em.b);
+}
+
 // ===== speech =====
 // LovyanGFX fonts, replacing the hand-rolled 5x7 bitmap font. That font also
 // shipped a buffer overrun that rebooted the device on long replies; letting
@@ -177,8 +189,6 @@ void draw_text(const char* text) {
   // Wrapping is measured before any drawing — it only needs the font metrics,
   // not the pixels.
   spr.setFont(&FontLatin);
-  const Emotion& em = *s_face;
-  spr.setTextColor(spr.color565(em.r, em.g, em.b));
   spr.setTextDatum(middle_center);
 
   constexpr int kMaxW = 196;  // chord of the round panel, with a margin
@@ -223,7 +233,7 @@ void draw_text(const char* text) {
   const int y_top = CY - (used - 1) * pitch / 2;
   render_frame([&] {
     spr.setFont(&FontLatin);
-    spr.setTextColor(spr.color565(em.r, em.g, em.b));
+    spr.setTextColor(ink());
     spr.setTextDatum(middle_center);
     int y = y_top;
     for (int i = 0; i < used; i++) {
@@ -253,8 +263,7 @@ void draw_pin(const std::string& pin) {
 // ===== clock =====
 void draw_clock(const ClockText& text) {
   render_frame([&] {
-    const Emotion& em = *s_face;
-    spr.setTextColor(spr.color565(em.r, em.g, em.b));
+    spr.setTextColor(ink());
     spr.setTextDatum(middle_center);
     spr.setFont(&fonts::DejaVu72);
     spr.drawString(text.time.c_str(), CX, H / 2 - 8);
@@ -424,8 +433,17 @@ volatile bool s_say_dirty = false;
 // What must not go by unseen: it stays until somebody touches the buddy, and comes
 // back after anything it says meanwhile.
 constexpr int64_t kNoticeMs = 60 * 1000;
-char s_notice_text[128];               // s_say_mu
-volatile int64_t s_notice_until = 0;
+std::mutex s_notice_mu;                // short: face_notice() cannot wait for a frame
+char s_notice_text[128];
+int64_t s_notice_until = 0;            // 0: there is none
+
+// Whether there is one now. While something covers it, its time does not run.
+bool notice_now(int64_t now, bool covered) {
+  std::lock_guard<std::mutex> lock(s_notice_mu);
+  if (now >= s_notice_until) s_notice_until = 0;
+  else if (covered) s_notice_until = now + kNoticeMs;
+  return s_notice_until != 0;
+}
 
 volatile bool s_clock_on = false;
 
@@ -452,7 +470,7 @@ void face_task(void*) {
   std::string drew_pin;
   int64_t next_blink = 2000, next_saccade = 1500;
   for (;;) {
-    const int64_t now = esp_log_timestamp();
+    const int64_t now = now_ms();
     follow_face();
 
     // Before speech: somebody is waiting to type it, and a pack that talks all
@@ -469,6 +487,7 @@ void face_task(void*) {
       }
     }
     if (!pin.empty()) {
+      notice_now(now, true);
       vTaskDelay(pdMS_TO_TICKS(100));
       continue;
     }
@@ -486,13 +505,17 @@ void face_task(void*) {
     if (was_saying) { was_saying = false; s_dirty = true; }
 
     // Not over the QR: that is somebody in the middle of something.
-    const bool notice = now < s_notice_until && !s_ap_mode;
+    const bool notice = notice_now(now, s_ap_mode) && !s_ap_mode;
     if (notice != drew_notice) { drew_notice = notice; s_dirty = true; }
     if (notice) {
       if (s_dirty) {
         s_dirty = false;
-        std::lock_guard<std::mutex> lock(s_say_mu);
-        draw_text(s_notice_text);
+        char text[sizeof s_notice_text];
+        {
+          std::lock_guard<std::mutex> lock(s_notice_mu);
+          memcpy(text, s_notice_text, sizeof text);
+        }
+        draw_text(text);
       }
       vTaskDelay(pdMS_TO_TICKS(40));
       continue;
@@ -526,7 +549,7 @@ void face_task(void*) {
 
     // No eyes: only the hour, big enough to read from across the room. If it is
     // not known, the face stays.
-    if (s_clock_on != !drew_clock.empty() || (s_clock_on && (s_dirty || now >= next_clock))) {
+    if (s_clock_on ? now >= next_clock || (s_dirty && !drew_clock.empty()) : !drew_clock.empty()) {
       ClockText text;
       if (!s_clock_on || !clock_face(&text)) {
         if (!drew_clock.empty()) s_dirty = true;
@@ -581,6 +604,15 @@ void face_task(void*) {
 }
 
 }  // namespace
+
+void face_notice(const std::string& text) {
+  {
+    std::lock_guard<std::mutex> lock(s_notice_mu);
+    latin1::copy_display_text(s_notice_text, sizeof s_notice_text, text.c_str());
+    s_notice_until = now_ms() + kNoticeMs;
+  }
+  s_dirty = true;
+}
 
 void face_start() {
   lcd.claim_bus();  // before init(); see the comment on the method
@@ -638,23 +670,20 @@ void face_start() {
     std::lock_guard<std::mutex> lock(s_say_mu);
     latin1::copy_display_text(s_say_text, sizeof s_say_text, ev.payload.c_str());
     const int64_t hold = 1500 + 60 * static_cast<int64_t>(ev.payload.size());
-    s_say_until = esp_log_timestamp() + (hold > 8000 ? 8000 : hold);
+    s_say_until = now_ms() + (hold > 8000 ? 8000 : hold);
     s_say_dirty = true;
-  });
-  bus().subscribe("face.notice", [](const Event& ev) {
-    std::lock_guard<std::mutex> lock(s_say_mu);
-    latin1::copy_display_text(s_notice_text, sizeof s_notice_text, ev.payload.c_str());
-    s_notice_until = esp_log_timestamp() + kNoticeMs;
-    s_dirty = true;
   });
   bus().subscribe("face.clock", [](const Event& ev) { s_clock_on = ev.payload == "on"; });
   // A finger is somebody who saw it, and who wants the face back.
   bus().subscribe("touch.down", [](const Event&) {
-    if (esp_log_timestamp() < s_notice_until) s_say_until = 0;
-    s_notice_until = 0;
+    if (notice_now(now_ms(), false)) s_say_until = 0;
+    {
+      std::lock_guard<std::mutex> lock(s_notice_mu);
+      s_notice_until = 0;
+    }
     s_clock_on = false;
   });
-  for (const char* talking : {"brain.owner", "voice.listening"})
+  for (const char* talking : {"brain.owner", "nfc.tag", "voice.listening"})
     bus().subscribe(talking, [](const Event&) { s_clock_on = false; });
   // face.look "x,y" (each -100..100) points the eyes at a spot on the screen.
   bus().subscribe("face.look", [](const Event& ev) {
@@ -664,7 +693,7 @@ void face_start() {
     if (y < -100) y = -100; else if (y > 100) y = 100;
     s_look_tx = x * 30 / 100;
     s_look_ty = y * 22 / 100;
-    s_look_until = esp_log_timestamp() + 1500;
+    s_look_until = now_ms() + 1500;
   });
   // The boot splash's status line is driven by whatever app_main is actually
   // doing — a real step, not a timer.

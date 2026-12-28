@@ -189,8 +189,8 @@ const EV = [
   en:"Something wants a reply. Published by a pack reflex through buddy.ask().",
   pub:["packs/zero/reflexes/main.be"], sub:["firmware/components/brain/brain_cloud.cpp"]},
  {n:"brain.owner", pl:'—', own:"Firmware", ns:"brain",
-  es:"El dueño preguntó algo desde la web. No dice qué. Solo sus preguntas pueden hacer algo, como poner un temporizador.",
-  en:"The owner asked something from the web. It does not say what. Only their questions can do things, like setting a timer.",
+  es:"El dueño preguntó algo en persona; hoy, desde la web. No dice qué. Solo sus preguntas pueden hacer algo, como poner un temporizador.",
+  en:"The owner asked something in person; today, from the web. It does not say what. Only their questions can do things, like setting a timer.",
   pub:["firmware/components/brain/brain_cloud.cpp"], sub:["firmware/components/timers/timers.cpp","firmware/components/expressions/round_face.cpp"]},
  {n:"brain.thinking", pl:"—", own:"Firmware", ns:"brain",
   es:"El brain empezó a procesar una pregunta. Es intención, no mood: el pack decide cómo se ve pensar.",
@@ -224,10 +224,6 @@ const EV = [
   es:"Los ojos miran a un punto durante 1,5 s. Es lo que publica buddy.face.look().",
   en:"The eyes look at a point for 1.5 s. It is what buddy.face.look() publishes.",
   pub:["packs/zero/reflexes/main.be"], sub:["firmware/components/expressions/round_face.cpp"]},
- {n:"face.notice", pl:'texto / text', own:"Personalidad + Firmware", ns:"face",
-  es:"Un aviso que se queda en la pantalla hasta que alguien toque el buddy, un minuto como máximo.",
-  en:"A notice that stays on the screen until somebody touches the buddy, a minute at most.",
-  pub:["firmware/main/main.cpp"], sub:["firmware/components/expressions/round_face.cpp"]},
  {n:"face.clock", pl:'on · off', own:"Personalidad + Firmware", ns:"face",
   es:"La hora y la fecha en lugar de los ojos. Se quita con un toque o una pregunta del dueño.",
   en:"The time and date instead of the eyes. A touch or a question from the owner takes it away.",
@@ -262,8 +258,6 @@ const GAPS = [
   en:"<b>The docs describe events that do not exist</b>: sound.done, storage.sd.gone or webhook.*. They are proposals, listed as such in event-registry.md."},
  {es:"<b>Los eventos del bucle de voz están propuestos, no implementados</b>: voice.listening y voice.thinking, para tapar la espera de 1,5–3 s.",
   en:"<b>The voice loop events are proposed, not implemented</b>: voice.listening and voice.thinking, to cover the 1.5–3 s wait."},
- {es:"<b>time.synced</b> no lo escucha nadie. Inofensivo, pero cualquier cosa basada en la hora lo necesitará.",
-  en:"<b>time.synced</b> has no subscriber. Harmless, but anything time-based will need it."},
 ];
 
 const T = () => document.documentElement.lang;

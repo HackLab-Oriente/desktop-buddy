@@ -193,10 +193,14 @@ export async function askBuddy(text) {
   // As long as four questions in front of it could take, and no longer.
   for (const until = Date.now() + 120000; res.status === 202 && Date.now() < until;) {
     await later(700);
-    res = await request('/ask?id=' + sent.text, { cache: 'no-store' });
+    try {
+      res = await request('/ask?id=' + sent.text, { cache: 'no-store' });
+    } catch (err) {
+      console.error(err);   // one lost poll is not a lost answer
+    }
   }
   if (res.ok && res.status !== 202) return { ok: true, text: res.text || 'Contestó sin palabras.' };
-  return { ok: false, text: UNANSWERED[res.text] || 'No llegó ninguna respuesta. Pregúntale otra vez.' };
+  return { ok: false, text: UNANSWERED[res.text] || 'No llegó la respuesta. Si le pediste algo, mira en Acciones si lo hizo antes de repetirlo.' };
 }
 
 try {

@@ -85,12 +85,18 @@ El comando `/pregunta` de la terminal y la página `/actions` usan estas rutas.
 | `POST /ask` | una pregunta del dueño, tal cual, de 500 bytes como máximo. Responde 202 y un número, o 503 y [la razón](event-registry.md#brain--el-viaje-de-pensar), como `no_key` |
 | `GET /ask?id=…` | 202 mientras piensa, 200 y lo que contestó, o 502 y la razón. 404 si ya no la recuerda: guarda las últimas diez |
 | `GET /timers` | las cuentas atrás, la que termina antes primero: `[{"id": 3, "total": 600, "left": 372}]`, en segundos |
-| `POST /timers` | el cuerpo es el `id` de la que se cancela. 404 si ya no está |
+| `POST /timers` | `{"cancel": 3}` cancela la de ese `id`. 404 si ya no está |
 
 **Solo estas preguntas pueden hacer algo.** Claude contesta con palabras y con una
 lista de acciones, y el firmware las revisa contra una lista cerrada: hoy, poner o
 cancelar un temporizador y mostrar o quitar el reloj. Lo que un pack pregunta con
 `buddy.ask()` va sin esa lista, porque puede llevar el texto de cualquier tarjeta.
+
+El pack no pide acciones, pero **sí puede influir**: su `system_prompt` viaja en la
+misma pregunta, y sus reflejos oyen la respuesta en `brain.reply`. Las reglas le
+dicen a Claude que solo haga lo que pide el dueño, y eso ayuda, no lo garantiza.
+Por eso una acción con consecuencias de verdad, como abrir una puerta, necesita una
+confirmación que no pase por el modelo.
 
 Los dos `POST` piden `content-type: application/json` y, como `GET /ask`,
 responden 401 a quien no ha entrado. Los temporizadores no se guardan en flash: un
@@ -416,7 +422,9 @@ firmware solo pone el valor de fábrica:
 | `pin` | un PIN de 6 dígitos que sale **en la pantalla** | un taller, un congreso: presencia física como factor |
 | `password` | una contraseña que el dueño fija en la configuración | quien administra su buddy sin estar delante |
 
-Las lecturas no piden nada en ningún modo; el selector cubre las escrituras.
+Las lecturas no piden nada en ningún modo; el selector cubre las escrituras. La
+excepción es `GET /ask`: lo que el buddy le contesta al dueño no es para toda la red.
+En el modo `none` sí lo puede leer cualquiera. `GET /timers` solo dice cuánto falta.
 `GET /config` no devuelve secretos, así que no hay nada que proteger ahí. `GET
 /pack`, `GET /packs/file` y `GET /reflex` sí llevan texto del dueño: la página avisa de no poner
 datos privados en el carácter.

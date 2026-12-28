@@ -188,7 +188,9 @@ struct Reader {
       }
     }
     // One without the other is a page that names a zone the buddy is not in.
-    return change.clock_zone.has_value() == change.clock_tz.has_value() || fail("clock.tz");
+    const bool both = change.clock_zone.has_value() == change.clock_tz.has_value() &&
+                      change.clock_zone.value_or("").empty() == change.clock_tz.value_or("").empty();
+    return both || fail("clock.tz");
   }
 
   // Not inline: its copy of the settings would be on the stack while cJSON

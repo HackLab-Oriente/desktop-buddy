@@ -16,10 +16,15 @@
 
 namespace buddy {
 
-// After bus_start(). False if there is no memory for it.
-bool timers_start();
+// After bus_start(). False if there is no memory for it, and then none can be added.
+//
+// `done` is called for each one that ends, before its event: a full bus drops events,
+// and this is the one its owner is waiting for. It runs on esp_timer's task, so it
+// must be quick.
+bool timers_start(void (*done)(uint32_t seconds));
 
-// The id, or 0 if there are too many or it is over a day. From any task, like the rest.
+// The id, or 0 if it cannot be counted: too many, too long, or no memory at the
+// start. From any task, like the rest.
 uint32_t timers_add(uint32_t seconds);
 bool timers_cancel(uint32_t id);
 void timers_clear();

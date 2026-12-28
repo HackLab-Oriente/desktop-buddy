@@ -22,6 +22,12 @@ BrainReply read_reply(const cJSON* resp) {
   return out;
 }
 
+std::string cut_text(const std::string& text, size_t max) {
+  if (text.size() <= max) return text;
+  while (max > 0 && (static_cast<unsigned char>(text[max]) & 0xC0) == 0x80) max--;
+  return text.substr(0, max);
+}
+
 bool take_actions(const char* text, const std::function<std::string(const cJSON*)>& act,
                   OwnerReply* out) {
   cJSON* reply = cJSON_Parse(text);

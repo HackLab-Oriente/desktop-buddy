@@ -50,6 +50,8 @@ int main() {
   CHECK(timer_done_text(90) == "¡Tiempo! Pasaron 1 minuto y 30 segundos.");
   CHECK(timer_done_text(3600) == "¡Tiempo! Pasó 1 hora.");
   CHECK(timer_done_text(5403) == "¡Tiempo! Pasaron 1 hora y 30 minutos.");
+  CHECK(timer_done_text(605, "Time! {time}.") == "Time! 10:05." && timer_done_text(5, "Ya.") == "Ya.");
+  CHECK(timer_done_text(86400, "{time}") == "24:00:00" && timer_done_text(5, "{time} {time}") == "0:05 {time}");
   CHECK(timer_done_text(0) == "¡Tiempo!");
   std::printf(failed ? "%d FAILED\n" : "timers: all tests passed\n", failed);
   return failed != 0;

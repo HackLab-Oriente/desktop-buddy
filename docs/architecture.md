@@ -90,7 +90,9 @@ es [event-registry.md](event-registry.md).
 - Los **Reflexes** son handlers Berry — aquí ocurre el 90% del hackeo.
 - Las **Skills** son herramientas expuestas al LLM por el Brain que esté
   activo. El cerebro dispositivo-cloud no trae ninguna (v1); el del hub aloja
-  las de la comunidad.
+  las de la comunidad. Lo que sí trae es una lista cerrada de **acciones** del
+  dueño (temporizadores y reloj): van en la misma respuesta que la emoción y las
+  palabras, las revisa el firmware, y un pack no puede sumar otras.
 
 ## 5. Packs de personalidad
 
@@ -134,8 +136,8 @@ Servida por el propio dispositivo (sin app, sin cuenta cloud):
 - una pestaña de chat/consola: hablar con el buddy por texto y ver el bus de
   eventos en directo (a la vez es la herramienta de depuración — disfrutable
   para hackers). Ya existe la terminal, que se abre con `/` en cualquier página
-  y solo cambia ajustes. El chat y los eventos van ahí mismo: `/algo` es un
-  comando, y el texto sin barra queda reservado para hablar con el buddy
+  y cambia ajustes. Para hablar con el buddy, `/pregunta` y lo que quieras. Los
+  eventos irán ahí mismo
 
 ### Aprovisionamiento WiFi por NFC (mejora, no reemplazo)
 

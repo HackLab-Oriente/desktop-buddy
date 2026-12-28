@@ -1,7 +1,7 @@
 // The clock and the countdowns.
 
 import { change, config, el, loadConfig, request, restarting, saveConfig } from './buddy.js';
-import { browserZone, posixRule, zones } from './zone.js';
+import { browserZone, knowsZone, posixRule, zones } from './zone.js';
 import './terminal.js';
 
 const $ = (id) => document.getElementById(id);
@@ -38,7 +38,7 @@ function explain() {
   const zone = $('zone').value;
   $('zone-hint').textContent = !config.clock.zone && zone === browserZone()
     ? 'Tomada de este navegador. Guárdala para que el buddy sepa la hora.'
-    : '';
+    : knowsZone(zone) ? '' : 'El buddy la usa, pero este navegador no la conoce.';
   $('preview-hint').textContent = $('show').value === 'never' ? 'El reloj no sale nunca' : 'Así se ve en su pantalla';
   drawClock();
 }
@@ -46,6 +46,10 @@ function explain() {
 // The same as clock_text() in the firmware.
 function drawClock() {
   if (!config) return;
+  if (!knowsZone($('zone').value)) {   // saved from a newer browser
+    $('preview-time').textContent = $('preview-date').textContent = '';
+    return;
+  }
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone: $('zone').value, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric',
   }).formatToParts(new Date());
@@ -66,7 +70,8 @@ $('form').addEventListener('change', (ev) => {
 $('form').addEventListener('submit', async (ev) => {
   ev.preventDefault();
   const zone = $('zone').value;
-  const clock = { zone, tz: posixRule(zone), format: $('format').value, show: $('show').value };
+  const clock = { format: $('format').value, show: $('show').value };
+  if (knowsZone(zone)) Object.assign(clock, { zone, tz: posixRule(zone) });
   busy = true;
   for (const id of [...FIELDS, 'save']) $(id).disabled = true;
   $('message').className = 'message';
@@ -134,7 +139,7 @@ async function cancel(id) {
   const message = $('timers-message');
   message.textContent = '';
   try {
-    const res = await change('/timers', String(id));
+    const res = await change('/timers', JSON.stringify({ cancel: id }));
     if (res.status === 401) message.textContent = 'No se canceló: el buddy no sabe si eres tú.';
     else if (!res.ok && res.status !== 404) throw new Error('HTTP ' + res.status);
     // 404: it was over already, which is what the list will show.

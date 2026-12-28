@@ -91,6 +91,14 @@ export function browserZone() {
   return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 }
 
+export function knowsZone(zone) {
+  try {
+    return Boolean(new Intl.DateTimeFormat('en-US', { timeZone: zone }));
+  } catch (err) {
+    return false;
+  }
+}
+
 // Old phones have no list: then, the browser's and the one that is saved.
 export function zones(saved) {
   const all = Intl.supportedValuesOf ? Intl.supportedValuesOf('timeZone') : [];

@@ -193,6 +193,28 @@ expresiones del pack usar ([#74](https://github.com/HackLab-Oriente/desktop-budd
 un reflejo, la cara la pone el reflejo, como hasta ahora. El buddy todavía no tiene
 micrófono: nadie publica aún esos eventos.
 
+### Las frases del firmware
+
+Unas pocas cosas las tiene que decir el buddy aunque no haya internet ni reflejos.
+De fábrica salen en español. `phrases`, en `pack.json`, las cambia por las del
+personaje, o por las de otro idioma:
+
+```json
+"phrases": {
+  "timer": "¡Tiempo! {time}",
+  "cannot": "Eso no lo puedo hacer.",
+  "timers_full": "No puedo contar más tiempos a la vez.",
+  "no_clock": "No sé qué hora es."
+}
+```
+
+- `timer`: terminó un temporizador. `{time}` es lo que duraba, como `10:00`.
+- `cannot`: el dueño pidió algo que no se pudo hacer. `timers_full`: ya hay ocho
+  temporizadores. `no_clock`: no sabe la hora, o el dueño eligió no mostrarla.
+- Todas son opcionales, de 120 bytes como máximo.
+
+Los días y los meses del reloj son texto del sistema y salen en español.
+
 ### El registro: por qué se pospone
 
 El registro —una *manera de hablar*: seco, cálido, urgente— tenía un solo
