@@ -63,6 +63,8 @@ VoiceConfig s_cfg;
 i2s_chan_handle_t s_rx = nullptr;
 i2s_chan_handle_t s_tx = nullptr;
 std::atomic<const char*> s_problem{nullptr};
+std::atomic<bool> s_no_speaker{false};   // the last time it was needed
+std::atomic<bool> s_started{false};
 TaskHandle_t s_speech = nullptr;
 
 // The recording. s_turn moves on when a new one takes its place.
@@ -77,6 +79,7 @@ std::atomic<bool> s_recorded{true};
 std::mutex s_mu;
 bool s_hear = false;
 std::string s_say;
+std::string s_notice;   // see voice_notice(): a turn delays it, and nothing replaces it
 
 // The sentence that is sounding. speech_task leaves kSilent, and only then
 // touches the stream from the start; voice_task goes back to it, at the end or
@@ -224,7 +227,11 @@ class Highpass {
 void play() {
   const int rate = s_rate;
   close(s_rx);
-  if (open(s_tx, rate, false)) {
+  if (!open(s_tx, rate, false)) {
+    s_no_speaker = true;
+    s_problem = "no_audio";
+  } else {
+    if (s_no_speaker.exchange(false)) s_problem = nullptr;
     amp(true);
     vTaskDelay(pdMS_TO_TICKS(20));
     Highpass filter(rate);
@@ -310,17 +317,18 @@ bool interrupted() {
   return s_hear;
 }
 
-void say(const std::string& text) {
+// False when somebody began to talk before it could start.
+bool say(const std::string& text) {
   const SpeechAccess access = s_cfg.speaking();
-  if (access.api_key.empty() || access.voice.empty() || !s_cfg.online()) return;   // it is on the screen
+  if (access.api_key.empty() || access.voice.empty() || !s_cfg.online()) return true;   // it is on the screen
   while (s_playback != Playback::kSilent) {   // the one before
-    if (interrupted()) return;
+    if (interrupted()) return false;
     vTaskDelay(pdMS_TO_TICKS(20));
   }
   {
     // With the lock, or a turn that begins right now would not silence it.
     std::lock_guard<std::mutex> lock(s_mu);
-    if (s_hear) return;
+    if (s_hear) return false;
     xStreamBufferReset(s_stream);
     s_rate = speech_rate(access.provider);
     s_playback = Playback::kFilling;
@@ -356,8 +364,9 @@ void say(const std::string& text) {
   // Only if nobody cut in.
   Playback filling = Playback::kFilling;
   s_playback.compare_exchange_strong(filling, Playback::kFilled);
-  s_problem = reason;
+  if (reason || !s_no_speaker) s_problem = reason;
   if (reason) ESP_LOGE(TAG, "not said: %s", reason);
+  return true;
 }
 
 void speech_task(void*) {
@@ -366,16 +375,23 @@ void speech_task(void*) {
     for (;;) {
       bool hear = false;
       uint32_t turn = 0;
+      bool notice = false;
       std::string text;
       {
         std::lock_guard<std::mutex> lock(s_mu);
         hear = std::exchange(s_hear, false);
         turn = s_turn;
-        if (!hear) text = std::exchange(s_say, {});
+        notice = !hear && !s_notice.empty();
+        if (!hear) text = std::exchange(notice ? s_notice : s_say, {});
       }
-      if (hear) hear_turn(turn);
-      else if (!text.empty()) say(text);
-      else break;
+      if (hear) {
+        hear_turn(turn);
+      } else if (text.empty()) {
+        break;
+      } else if (!say(text) && notice) {
+        std::lock_guard<std::mutex> lock(s_mu);
+        if (s_notice.empty()) s_notice = std::move(text);
+      }
       // What this board runs out of. Voice has the brain and the web UI beside it.
       ESP_LOGI(TAG, "internal RAM: %u bytes free, %u at the lowest",
                static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)),
@@ -445,7 +461,17 @@ bool voice_start(const VoiceConfig& cfg) {
     }
     xTaskNotifyGive(s_speech);
   });
+  s_started = true;
   return true;
+}
+
+void voice_notice(const std::string& text) {
+  if (!s_started) return;
+  {
+    std::lock_guard<std::mutex> lock(s_mu);
+    s_notice = text;
+  }
+  xTaskNotifyGive(s_speech);
 }
 
 const char* voice_problem() { return s_problem; }

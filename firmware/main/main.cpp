@@ -9,7 +9,7 @@
 //                          which one to go back to after a moment)
 //           voice.listening · voice.thinking  (the face the pack has for them)
 //           voice.idle · brain.idle  (and the one there was, if none came since)
-//           timer.done   (puts the face for it, and says so)
+//           timer.done   (puts the face for it)
 //           timer.idle   (shows the clock, if the owner wants it)
 //           brain.thinking · brain.idle  (only on a board with NO reflexes, to
 //                          map the brain's mood intent to the built-in moods)
@@ -161,12 +161,15 @@ void begin_moment(buddy::Moment moment) {
   buddy::bus().publish("face.emotion", face);
 }
 
-std::string timer_text(uint32_t seconds) {
-  return buddy::timer_done_text(seconds, buddy::pack_phrase(buddy::Phrase::kTimer));
-}
-
 // Not by the bus: with it full, a countdown would end without a word.
-void timer_over(uint32_t seconds) { buddy::face_notice(timer_text(seconds)); }
+void timer_over(uint32_t seconds) {
+  const std::string text =
+      buddy::timer_done_text(seconds, buddy::pack_phrase(buddy::Phrase::kTimer));
+  buddy::face_notice(text);
+#if CONFIG_BUDDY_VOICE_ENABLED
+  buddy::voice_notice(text);
+#endif
+}
 
 // `face`: the one s_face goes back to.
 void end_moment(const std::string &face) {
@@ -331,10 +334,9 @@ extern "C" void app_main() {
     if (ev.payload != buddy::brain_error::kBusy) end_moment(s_face.end(buddy::Moment::kThinking));
   });
 
-  // The words are on the screen already, see timer_over(). This is for the rest.
-  buddy::bus().subscribe("timer.done", [](const buddy::Event &ev) {
+  // The words are out already, see timer_over().
+  buddy::bus().subscribe("timer.done", [](const buddy::Event &) {
     buddy::bus().publish("face.emotion", buddy::pack_moment(buddy::Moment::kTimer));
-    buddy::bus().publish("speech.say", timer_text(strtoul(ev.payload.c_str(), nullptr, 10)));
   });
   buddy::bus().subscribe("timer.idle", [](const buddy::Event &) {
     if (buddy::config_get().clock_show == "idle") buddy::bus().publish("face.clock", "idle");
@@ -506,8 +508,7 @@ extern "C" void app_main() {
       .speaking = [] { return speech_access(&buddy::Config::tts); },
       .online = buddy::wifi_online,
       .ask = [](const std::string& text) {
-        uint32_t id;
-        buddy::brain_ask_owner(text, &id);   // it publishes its own errors
+        buddy::brain_ask_owner(text);   // it publishes its own errors
       },
   });
 #endif

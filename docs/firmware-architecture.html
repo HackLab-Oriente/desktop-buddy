@@ -249,7 +249,7 @@
               <tr><td class="name">bus/</td><td>núcleo</td><td class="m">—</td><td class="m">—</td></tr>
               <tr><td class="name">senses/touch_sense</td><td>Sense</td><td class="m">touch.down · touch.poke · touch.pet · touch.hold</td><td class="m">—</td></tr>
               <tr><td class="name">senses/rc522</td><td>Sense</td><td class="m">nfc.tag · nfc.text · nfc.gone</td><td class="m">—</td></tr>
-              <tr><td class="name">expressions/round_face</td><td>Expression</td><td class="m">—</td><td class="m">face.* · touch.down · nfc.tag · brain.owner · brain.thinking · brain.reply · brain.idle · voice.listening · boot.* · config.*</td></tr>
+              <tr><td class="name">expressions/round_face</td><td>Expression</td><td class="m">—</td><td class="m">face.* · touch.down · nfc.tag · brain.owner · brain.thinking · brain.reply · brain.idle · brain.error · voice.listening · voice.thinking · voice.idle · boot.* · config.*</td></tr>
               <tr><td class="name">expressions/led_ring</td><td>Expression</td><td class="m">—</td><td class="m">face.emotion · led.mood</td></tr>
               <tr><td class="name">brain/brain_cloud</td><td>Brain</td><td class="m">brain.owner · brain.thinking · brain.reasoned · brain.reply · brain.error · brain.idle</td><td class="m">brain.ask</td></tr>
               <tr><td class="name">voice</td><td>Sense + Expression</td><td class="m">voice.*</td><td class="m">speech.say</td></tr>
@@ -260,7 +260,7 @@
               <tr><td class="name">config</td><td>núcleo</td><td class="m">config.changed</td><td class="m">—</td></tr>
               <tr><td class="name">net</td><td>núcleo</td><td class="m">time.synced · config.setup · config.closed</td><td class="m">touch.hold</td></tr>
               <tr><td class="name">webui</td><td>núcleo</td><td class="m">—</td><td class="m">—</td></tr>
-              <tr><td class="name">main</td><td>cableado</td><td class="m">face.emotion · face.say · speech.say · brain.idle · brain.error · boot.*</td><td class="m">brain.reply · face.emotion · speech.say · speech.line · *(traza)</td></tr>
+              <tr><td class="name">main</td><td>cableado</td><td class="m">face.emotion · face.say · face.clock · led.mood · speech.say · brain.idle · brain.error · boot.*</td><td class="m">brain.* · voice.* · timer.* · face.emotion · speech.say · speech.line · *(traza)</td></tr>
             </tbody>
           </table>
         </div>
@@ -280,7 +280,7 @@
     <section>
       <div class="wrap">
         <div class="snum"><b>§3</b> Concurrencia</div>
-        <h2>Diez tareas en dos núcleos</h2>
+        <h2>Doce tareas en dos núcleos</h2>
         <p>La red y TLS viven en el núcleo 0 junto al despachador del bus; todo lo que debe ir fluido —
           el renderizado, los sensores, el anillo LED — vive en el núcleo 1. La regla general:
           cualquier cosa que pueda bloquear durante segundos va al núcleo 0 y habla con el resto del
@@ -293,11 +293,13 @@
               <tr><td class="name">main</td><td><span class="pill p0">0</span></td><td class="m">8192</td><td class="m">1</td><td class="m">una vez</td><td>levanta cada subsistema y termina</td></tr>
               <tr><td class="name">bus</td><td><span class="pill p0">0</span></td><td class="m">8192</td><td class="m">5</td><td class="m">10 ms ocioso</td><td>drena la cola; todos los handlers corren aquí</td></tr>
               <tr><td class="name">brain</td><td><span class="pill p0">0</span></td><td class="m">10240</td><td class="m">4</td><td class="m">bloqueante</td><td>TLS + HTTP a Claude; stack profundo para mbedTLS</td></tr>
+              <tr><td class="name">speech</td><td><span class="pill p0">0</span></td><td class="m">10240, en PSRAM</td><td class="m">4</td><td class="m">bloqueante</td><td>manda lo que oyó y baja lo que va a decir; no puede escribir en la flash</td></tr>
               <tr><td class="name">net</td><td><span class="pill p0">0</span></td><td class="m">5120</td><td class="m">4</td><td class="m">200 ms</td><td>conecta el WiFi, reintenta y decide cuándo abrir el portal</td></tr>
               <tr><td class="name">portal</td><td><span class="pill p0">0</span></td><td class="m">4096</td><td class="m">5</td><td class="m">solo con el portal abierto</td><td>responde el DNS del portal cautivo</td></tr>
               <tr><td class="name">boot_button</td><td><span class="pill p0">0</span></td><td class="m">3072</td><td class="m">5</td><td class="m">100 ms</td><td>BOOT: 3 s abre el portal, 10 s borra la configuración</td></tr>
               <tr><td class="name">face</td><td><span class="pill p1">1</span></td><td class="m">6144</td><td class="m">4</td><td class="m">40 ms</td><td>parpadeo, sacada, render, push del frame</td></tr>
               <tr><td class="name">ring</td><td><span class="pill p1">1</span></td><td class="m">3072</td><td class="m">3</td><td class="m">40 ms</td><td>animación de respiración / cometa en el WS2812</td></tr>
+              <tr><td class="name">voice</td><td><span class="pill p1">1</span></td><td class="m">6144, en PSRAM</td><td class="m">5</td><td class="m">10 ms</td><td>botón, micrófono y parlante; no puede escribir en la flash</td></tr>
               <tr><td class="name">touch</td><td><span class="pill p1">1</span></td><td class="m">3072</td><td class="m">4</td><td class="m">25 ms</td><td>almohadilla capacitiva, antirrebote de 2 muestras</td></tr>
               <tr><td class="name">rc522</td><td><span class="pill p1">1</span></td><td class="m">4096</td><td class="m">4</td><td class="m">200 ms</td><td>sondea tags NFC por SPI; solo si el lector está habilitado</td></tr>
             </tbody>

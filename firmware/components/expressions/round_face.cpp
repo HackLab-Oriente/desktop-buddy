@@ -404,6 +404,13 @@ bool notice_now(int64_t now, bool covered) {
   return s_notice_until != 0;
 }
 
+bool drop_notice() {
+  std::lock_guard<std::mutex> lock(s_notice_mu);
+  const bool there = now_ms() < s_notice_until;
+  s_notice_until = 0;
+  return there;
+}
+
 std::mutex s_clock_mu;
 ClockShow s_clock;
 
@@ -650,28 +657,35 @@ void face_start() {
   });
   // A finger is somebody who saw it, and who wants the face back.
   bus().subscribe("touch.down", [](const Event&) {
-    if (!notice_now(now_ms(), false)) {
-      std::lock_guard<std::mutex> lock(s_clock_mu);
-      s_clock.touched();
+    if (drop_notice()) {
+      s_say_until = 0;
       return;
     }
-    s_say_until = 0;
-    std::lock_guard<std::mutex> lock(s_notice_mu);
-    s_notice_until = 0;
+    std::lock_guard<std::mutex> lock(s_clock_mu);
+    s_clock.touched();
   });
+  // So is whoever holds the button to talk. One that ends after this stays.
+  bus().subscribe("voice.listening", [](const Event&) { drop_notice(); });
   for (const char* here : {"brain.owner", "nfc.tag", "voice.listening"})
     bus().subscribe(here, [](const Event&) {
       std::lock_guard<std::mutex> lock(s_clock_mu);
       s_clock.somebody();
     });
-  bus().subscribe("brain.thinking", [](const Event&) {
+  for (const char* wait : {"voice.thinking", "brain.thinking"})
+    bus().subscribe(wait, [](const Event&) {
+      std::lock_guard<std::mutex> lock(s_clock_mu);
+      s_clock.thinking(now_ms());
+    });
+  // Without a key or a network a question has an error and no brain.idle. "busy" is
+  // about one that was turned away while this one goes on.
+  bus().subscribe("brain.error", [](const Event& ev) {
+    if (ev.payload == "busy") return;
     std::lock_guard<std::mutex> lock(s_clock_mu);
-    s_clock.thinking(now_ms());
+    s_clock.answered();
   });
-  // Not brain.error: that is also for a question turned away while this one goes on.
   // main's own brain.idle can land after the next queued question began, and then its
   // dots are missing. The ring has the same gap.
-  for (const char* over : {"brain.reply", "brain.idle"})
+  for (const char* over : {"voice.idle", "brain.reply", "brain.idle"})
     bus().subscribe(over, [](const Event&) {
       std::lock_guard<std::mutex> lock(s_clock_mu);
       s_clock.answered();

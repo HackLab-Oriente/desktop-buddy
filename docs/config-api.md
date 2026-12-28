@@ -86,7 +86,7 @@ El comando `/pregunta` de la terminal y la página `/actions` usan estas rutas.
 | `GET /timers` | las cuentas atrás, la que termina antes primero: `[{"id": 3, "total": 600, "left": 372}]`, en segundos |
 | `POST /timers` | `{"cancel": 3}` cancela la de ese `id`. 404 si ya no está |
 
-**Solo estas preguntas pueden hacer algo.** Claude contesta con palabras y con una
+**Solo estas preguntas, y las que se hacen de viva voz, pueden hacer algo.** Claude contesta con palabras y con una
 lista de acciones, y el firmware las revisa contra una lista cerrada: hoy, poner o
 cancelar un temporizador y mostrar o quitar el reloj. Lo que un pack pregunta con
 `buddy.ask()` va sin esa lista, porque puede llevar el texto de cualquier tarjeta.
@@ -155,7 +155,7 @@ otro, y usar el mismo para las dos cosas pediría pegarla dos veces. Los modelos
 no se eligen: van con el firmware, que es el que sabe hablar con ellos. `voice`
 no sale en `GET /config` si el firmware se compiló sin voz. Cuando la última
 frase no se pudo pronunciar trae además `problem`, con las palabras de
-`voice.error`, o `no_audio` si el micrófono no arrancó.
+`voice.error`, o `no_audio` si no arrancó el micrófono o el parlante.
 
 **Los proveedores se validan contra una lista, no son texto libre.** Una errata
 en `"opanai"` no debe descubrirse como un 401 raro tres capas más abajo; se

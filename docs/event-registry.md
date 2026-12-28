@@ -92,8 +92,8 @@ web que los reciba en vivo, o si un evento necesita datos dentro de otros datos.
 | `nfc.text` | texto NDEF decodificado (máx. 128) | rc522 | **solo si** la tarjeta lleva contenido legible y en UTF-8; una etiqueta en UTF-16 cuenta como sin contenido |
 | `nfc.gone` | — | rc522 | la tarjeta salió del campo |
 | `time.synced` | — | net | reloj puesto en hora por primera vez. Una vez por arranque, y puede llegar mucho después de `boot.ready` si el WiFi tarda |
-| `timer.done` | cuánto duraba, en segundos (`"600"`) | timers | terminó una cuenta atrás. Se piden hablándole al buddy, desde la terminal web. El firmware ya lo dice, con la frase del pack si trae una ([`phrases`](pack-format.md#las-frases-del-firmware)), y la deja en la pantalla hasta que alguien toque el buddy, un minuto como máximo. Un reflejo puede sumar algo, no hace falta que avise |
-| `timer.idle` | — | timers | cinco minutos sin nadie: ni un toque, ni una tarjeta, ni una pregunta del dueño |
+| `timer.done` | cuánto duraba, en segundos (`"600"`) | timers | terminó una cuenta atrás. Se piden hablándole al buddy, de viva voz o desde la terminal web. El firmware ya lo dice, también en voz alta si la tiene, con la frase del pack si trae una ([`phrases`](pack-format.md#las-frases-del-firmware)), y la deja en la pantalla hasta que alguien toque el buddy o le hable, un minuto como máximo. Un reflejo puede sumar algo, no hace falta que avise |
+| `timer.idle` | — | timers | cinco minutos sin nadie: ni un toque, ni una tarjeta, ni nadie que le hable, ni una pregunta del dueño |
 | `timer.active` | — | timers | volvió alguien. **Va en pareja con `timer.idle`** y sale una sola vez por cada uno |
 
 Tres garantías de los eventos `nfc.*` que conviene tener por escrito, porque no
@@ -158,7 +158,9 @@ respuesta llega igual: no se pronuncia si cae mientras le hablan, y sí si cae
 después.
 
 **Ni la grabación ni lo que se entendió salen por el bus**, que lo oyen todos los
-packs. Quien habla es el dueño, así que puede pedir acciones, como un temporizador.
+packs. La respuesta sí sale, y un pack puede
+pedir que repita lo que oyó. Quien habla es el dueño, así que puede pedir acciones,
+como un temporizador.
 
 **Una frase que no se pudo pronunciar no publica nada**, solo lo dicen el log y la página
 de ajustes. Ya está en la pantalla, y un pack contesta a `voice.error` con otra frase, que

@@ -76,11 +76,11 @@ bool brain_start(const BrainConfig& cfg);
 // A question from the owner in person, the only kind that can make the buddy do
 // something. A call and not an event, because any reflex can publish brain.ask, with
 // the text of whatever card is on the desk. The answer goes out like any other, and
-// brain_owner_answer() has it too.
+// brain_owner_answer() has it too, for whoever wants its number in `id`.
 //
-// Null if it is on its way, with its number in `id`; or one of brain_error, which is
+// Null if it is on its way; or one of brain_error, which is
 // also published. From any task.
-const char* brain_ask_owner(const std::string& text, uint32_t* id);
+const char* brain_ask_owner(const std::string& text, uint32_t* id = nullptr);
 
 struct OwnerAnswer {
   enum class State { kUnknown, kWaiting, kSaid, kFailed } state = State::kUnknown;

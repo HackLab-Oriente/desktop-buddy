@@ -54,7 +54,9 @@ struct VoiceConfig {
   SpeechAccess (*hearing)();
   SpeechAccess (*speaking)();
   bool (*online)();
-  // What was understood. A call and not an event, see brain_ask_owner().
+  // What was understood. A call and not an event, see brain_ask_owner(). It must
+  // return soon and not write to flash: the stack it runs on is in PSRAM. Whoever
+  // takes it ends the wait, with a brain.* event: voice says no more of that turn.
   void (*ask)(const std::string& text);
 };
 
@@ -62,8 +64,13 @@ struct VoiceConfig {
 // hardware must not cost the creature its face.
 bool voice_start(const VoiceConfig& cfg);
 
+// A sentence that must not be lost, like the end of a countdown: it waits for
+// whoever is talking, and goes before other sentences. face_notice() shows it.
+// From any task; nothing happens without audio.
+void voice_notice(const std::string& text);
+
 // Why the last sentence was not said, in the same words, or "no_audio" if
-// voice_start() failed. Null when all is well. For the settings page and not an
+// voice_start() failed or the amplifier could not be opened. Null when all is well. For the settings page and not an
 // event: a pack that answered it with another sentence would never stop.
 const char* voice_problem();
 

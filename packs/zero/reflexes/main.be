@@ -130,10 +130,6 @@ end)
 # --- Voz -------------------------------------------------------------------
 # Lo que te dicen va solo al cerebro. Aquí se decide qué pasa alrededor.
 
-buddy.on("voice.listening", def (ev)
-  petted = false                  # lo próximo que conteste es para quien habla
-end)
-
 buddy.on("voice.error", def (ev)
   if ev['payload'] == "no_key"
     buddy.face.emotion("sleepy")

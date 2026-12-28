@@ -273,8 +273,11 @@ const char* brain_ask_owner(const std::string& text, uint32_t* id) {
     const uint32_t mine = s_last_id + 1 ? s_last_id + 1 : 1;
     reason = enqueue(text, mine);
     if (!reason) {
-      *id = s_last_id = mine;
-      s_answers[mine % kRemembered] = {mine, {OwnerAnswer::State::kWaiting, ""}};
+      s_last_id = mine;
+      if (id) {
+        *id = mine;
+        s_answers[mine % kRemembered] = {mine, {OwnerAnswer::State::kWaiting, ""}};
+      }
     }
   }
   if (reason) bus().publish("brain.error", reason);

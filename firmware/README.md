@@ -172,6 +172,7 @@ components/lines/        las frases del pack: escritas y recombinadas
 components/markov/       el generador que las recombina (librería C)
 components/brain/        contrato de cerebro: adaptador cloud (Claude)
 components/actions/      lo que el buddy hace cuando se lo pide su dueño: una lista cerrada
+components/voice/        micrófono, parlante y los servicios que oyen y hablan (opcional)
 components/timers/       cuentas atrás, y si hay alguien cerca
 components/clock/        la hora local
 components/config/       ajustes del dueño (validación y NVS) y quién puede cambiarlos (contrato en docs/config-api.md)
