@@ -66,8 +66,16 @@ int main() {
   // the widest hours and dates of the clock, where round_face.cpp puts them
   for (const char* time : {"0:00", "20:00", "20:08", "23:38", "10:44"}) {
     memset(fb, 0, sizeof fb);
-    draw(fb, kDigits, time, 120, 108, 0xFFFF);
+    draw(fb, kTime, time, 120, 108, 0xFFFF);
     draw(fb, kMedium, "mié 28 may p. m.", 120, 168, 0xFFFF);
+    CHECK(on_panel());
+  }
+  for (const char* two : {"00", "20", "23", "08", "38", "44", "59"}) {
+    memset(fb, 0, sizeof fb);
+    draw(fb, kDigits, two, 120, 58, 0xFFFF);
+    draw(fb, kDigits, two, 120, 149, 0xFFFF);
+    draw(fb, kSmall, "p. m.", 210, 104, 0xFFFF);
+    draw(fb, kSmall, "mié 28 may", 120, 211, 0xFFFF);
     CHECK(on_panel());
   }
   printf("face text: all tests passed\n");

@@ -28,7 +28,8 @@ WEB = os.path.join(ROOT, "webui", "www", "clock.woff2")
 
 LATIN = [chr(c) for c in range(0x20, 0x100)]
 FACES = [("kSmall", 18, LATIN), ("kMedium", 23, LATIN), ("kLarge", 30, LATIN),
-         ("kDigits", 80, [chr(c) for c in range(0x30, 0x3B)])]
+         ("kTime", 80, [chr(c) for c in range(0x30, 0x3B)]),
+         ("kDigits", 110, [chr(c) for c in range(0x30, 0x3A)])]
 
 
 def face(ttf, name, size, chars):

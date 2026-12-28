@@ -22,8 +22,8 @@ int main() {
   using buddy::clock_text;
   CHECK(clock_text(at(10, 45), false).time == "10:45" && clock_text(at(10, 45), false).date == "lun 28 dic");
   CHECK(clock_text(at(0, 5), false).time == "0:05");
-  CHECK(clock_text(at(0, 5), true).time == "12:05" && clock_text(at(0, 5), true).date == "lun 28 dic a. m.");
-  CHECK(clock_text(at(12, 0), true).time == "12:00" && clock_text(at(12, 0), true).date == "lun 28 dic p. m.");
+  CHECK(clock_text(at(0, 5), true).time == "12:05" && clock_text(at(0, 5), true).half == "a. m.");
+  CHECK(clock_text(at(12, 0), true).time == "12:00" && clock_text(at(12, 0), true).half == "p. m.");
   CHECK(clock_text(at(23, 59), true).time == "11:59");
   tm odd;
   memset(&odd, 0xff, sizeof odd);   // what localtime_r leaves when it fails is anything

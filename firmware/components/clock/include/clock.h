@@ -13,7 +13,9 @@ bool clock_local(struct tm* out);
 
 struct ClockText {
   std::string time;   // "10:45"
-  std::string date;   // "lun 28 dic", with " a. m." after it on a 12-hour clock
+  std::string date;   // "lun 28 dic"
+  std::string half;   // "a. m." on a 12-hour clock
+  bool stacked = false;   // the hour over the minutes
 };
 ClockText clock_text(const struct tm& now, bool twelve_hours);
 

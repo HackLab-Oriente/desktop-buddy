@@ -8,36 +8,31 @@ namespace buddy {
 
 class ClockShow {
  public:
-  // The one somebody asked for ("on") makes room for a conversation and comes back
-  // after it. The one that shows by itself ("idle") goes for good when somebody comes,
-  // and never takes the place of the other.
+  // The one somebody asked for ("on") stays through a conversation. The one that shows
+  // by itself ("idle") goes for good when somebody comes, and never takes the place of
+  // the other.
   void event(const std::string& payload) {
-    if (payload == "idle") {
-      if (state_ == State::kOff) state_ = State::kUntilSomebody, from_ = 0;
-      return;
-    }
-    state_ = payload == "on" ? State::kAsked : State::kOff;
-    from_ = 0;
+    if (payload != "idle") state_ = payload == "on" ? State::kAsked : State::kOff;
+    else if (state_ == State::kOff) state_ = State::kUntilSomebody;
   }
-  void somebody(int64_t now) {
+  void somebody() {
     if (state_ == State::kUntilSomebody) state_ = State::kOff;
-    from_ = now + kSomebodyMs;
   }
-  // The answer can take as long as the request may. After it there is a moment for
-  // its words to reach the screen, which cover the clock on their own.
-  void thinking(int64_t now) { from_ = now + kThinkingMs; }
-  void answered(int64_t now) { from_ = now + kWordsMs; }
   void touched() { state_ = State::kOff; }
 
-  bool visible(int64_t now) const { return state_ != State::kOff && now >= from_; }
+  // With no eyes to see it think, the clock says so itself. For as long as a request
+  // may take, in case the end of it is lost.
+  void thinking(int64_t now) { busy_until_ = now + kThinkingMs; }
+  void answered() { busy_until_ = 0; }
+
+  bool visible() const { return state_ != State::kOff; }
+  bool busy(int64_t now) const { return now < busy_until_; }
 
  private:
-  static constexpr int64_t kSomebodyMs = 8000;
   static constexpr int64_t kThinkingMs = 35000;
-  static constexpr int64_t kWordsMs = 1000;
   enum class State { kOff, kUntilSomebody, kAsked };
   State state_ = State::kOff;
-  int64_t from_ = 0;
+  int64_t busy_until_ = 0;
 };
 
 }  // namespace buddy

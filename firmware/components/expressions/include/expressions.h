@@ -18,7 +18,7 @@ namespace buddy {
 //           face.clock   (the time instead of the eyes: "on", "off", or "idle"
 //                         for one that goes for good as soon as somebody talks)
 //           touch.down · nfc.tag · brain.owner · voice.listening  (somebody is here:
-//                         the clock makes room, and touch.down takes it away, or
+//                         the idle clock goes, and touch.down takes either away, or
 //                         only the notice if there is one over it)
 // Asks:     access_pin(), the web UI's PIN, which covers the face while it lasts
 // Follows the expression table: when it changes, so does the face.

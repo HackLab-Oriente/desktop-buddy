@@ -210,11 +210,28 @@ void draw_pin(const std::string& pin) {
 }
 
 // ===== clock =====
-// www/actions.html draws the same.
-void draw_clock(const ClockText& text) {
+// In the two styles of clock.style; www/actions.html draws the same. `dots`: which of
+// three is lit, in the place of the date, or -1 for none.
+void draw_clock(const ClockText& text, int dots) {
   render_frame([&] {
-    facetext::draw(fb, facetext::kDigits, text.time, CX, 108, 0xFFFF);
-    facetext::draw(fb, facetext::kMedium, text.date, CX, 168, ink());
+    int y = 168;
+    if (text.stacked) {
+      const size_t colon = text.time.find(':');
+      facetext::draw(fb, facetext::kDigits, text.time.substr(0, colon), CX, 58, 0xFFFF);
+      facetext::draw(fb, facetext::kDigits, text.time.substr(colon + 1), CX, 149, ink());
+      facetext::draw(fb, facetext::kSmall, text.half, 210, 104, 0xFFFF);
+      y = 211;
+    } else {
+      facetext::draw(fb, facetext::kTime, text.time, CX, 108, 0xFFFF);
+    }
+    if (dots >= 0) {
+      for (int i = 0; i < 3; i++)
+        spr.fillCircle(CX + (i - 1) * 24, y, i == dots ? 6 : 4, i == dots ? spr.color565(255, 255, 255) : spr.color565(80, 88, 92));
+    } else if (text.stacked) {
+      facetext::draw(fb, facetext::kSmall, text.date, CX, y, 0xFFFF);
+    } else {
+      facetext::draw(fb, facetext::kMedium, text.half.empty() ? text.date : text.date + ' ' + text.half, CX, y, ink());
+    }
   });
 }
 
@@ -494,21 +511,26 @@ void face_task(void*) {
     // No eyes: only the hour, big enough to read from across the room. If it is
     // not known, the face stays.
     bool clock;
+    int dots;
     {
       std::lock_guard<std::mutex> lock(s_clock_mu);
-      clock = s_clock.visible(now);
+      clock = s_clock.visible();
+      dots = s_clock.busy(now) ? static_cast<int>(now / 400 % 3) : -1;
     }
     if (clock ? now >= next_clock || (s_dirty && !drew_clock.empty()) : !drew_clock.empty()) {
       ClockText text;
       if (!clock || !clock_face(&text)) {
         if (!drew_clock.empty()) s_dirty = true;
         drew_clock.clear();
-      } else if (s_dirty || drew_clock != text.time + text.date) {
-        s_dirty = false;
-        drew_clock = text.time + text.date;
-        draw_clock(text);
+      } else {
+        const std::string all = text.time + text.date + text.half + (text.stacked ? '|' : ' ') + std::to_string(dots);
+        if (s_dirty || drew_clock != all) {
+          s_dirty = false;
+          drew_clock = all;
+          draw_clock(text, dots);
+        }
       }
-      next_clock = now + 500;
+      next_clock = now + (dots < 0 ? 500 : 200);
     }
     if (!drew_clock.empty()) {
       vTaskDelay(pdMS_TO_TICKS(40));
@@ -637,10 +659,10 @@ void face_start() {
     std::lock_guard<std::mutex> lock(s_notice_mu);
     s_notice_until = 0;
   });
-  for (const char* talking : {"brain.owner", "nfc.tag", "voice.listening"})
-    bus().subscribe(talking, [](const Event&) {
+  for (const char* here : {"brain.owner", "nfc.tag", "voice.listening"})
+    bus().subscribe(here, [](const Event&) {
       std::lock_guard<std::mutex> lock(s_clock_mu);
-      s_clock.somebody(now_ms());
+      s_clock.somebody();
     });
   bus().subscribe("brain.thinking", [](const Event&) {
     std::lock_guard<std::mutex> lock(s_clock_mu);
@@ -649,7 +671,7 @@ void face_start() {
   for (const char* over : {"brain.reply", "brain.error"})
     bus().subscribe(over, [](const Event&) {
       std::lock_guard<std::mutex> lock(s_clock_mu);
-      s_clock.answered(now_ms());
+      s_clock.answered();
     });
   // face.look "x,y" (each -100..100) points the eyes at a spot on the screen.
   bus().subscribe("face.look", [](const Event& ev) {

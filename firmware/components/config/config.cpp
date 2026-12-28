@@ -36,6 +36,7 @@ constexpr Stored kStored[] = {
     {"clock.tz", "clock", &Config::clock_tz, &ConfigChange::clock_tz},
     {"clock.format", "clock", &Config::clock_format, &ConfigChange::clock_format},
     {"clock.show", "clock", &Config::clock_show, &ConfigChange::clock_show},
+    {"clock.style", "clock", &Config::clock_style, &ConfigChange::clock_style},
 };
 
 std::mutex s_mu;
@@ -97,6 +98,8 @@ bool format_ok(const std::string& s) { return s.empty() || s == "24" || s == "12
 bool show_ok(const std::string& s) {
   return s.empty() || s == "idle" || s == "asked" || s == "never";
 }
+
+bool style_ok(const std::string& s) { return s.empty() || s == "line" || s == "stack"; }
 
 struct Reader {
   ConfigChange change;
@@ -183,6 +186,8 @@ struct Reader {
         if (!text(item, "clock.format", format_ok, &change.clock_format)) return false;
       } else if (key == "show") {
         if (!text(item, "clock.show", show_ok, &change.clock_show)) return false;
+      } else if (key == "style") {
+        if (!text(item, "clock.style", style_ok, &change.clock_style)) return false;
       } else {
         return fail("clock");
       }

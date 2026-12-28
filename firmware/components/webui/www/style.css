@@ -890,9 +890,26 @@ textarea::selection {
   text-anchor: middle;
 }
 
-.preview .big {
+.preview [hidden] {
+  display: none;
+}
+
+.preview .time {
   fill: #fff;
   font-size: 80px;
+}
+
+.preview #stack {
+  fill: #fff;
+  font-size: 18px;
+}
+
+.preview .digits {
+  font-size: 110px;
+}
+
+.preview .minute {
+  fill: var(--eyes);
 }
 
 .clock form {

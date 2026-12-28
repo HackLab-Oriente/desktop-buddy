@@ -31,8 +31,16 @@
           <svg viewBox="0 0 240 240" role="img" aria-labelledby="preview-title">
             <title id="preview-title">La pantalla del buddy con la hora</title>
             <circle cx="120" cy="120" r="118" fill="#101214"/>
-            <text class="big" id="preview-time" x="120" y="136"></text>
-            <text id="preview-date" x="120" y="176"></text>
+            <g id="line">
+              <text class="time" id="preview-time" x="120" y="136"></text>
+              <text id="preview-date" x="120" y="176"></text>
+            </g>
+            <g id="stack">
+              <text class="digits" id="preview-hour" x="120" y="96"></text>
+              <text class="digits minute" id="preview-minute" x="120" y="187"></text>
+              <text id="preview-half" x="210" y="110"></text>
+              <text id="preview-day" x="120" y="217"></text>
+            </g>
           </svg>
           <span class="hint" id="preview-hint"></span>
         </div>
@@ -43,11 +51,17 @@
               <option value="asked">Solo cuando lo pido</option>
               <option value="never">Nunca</option>
             </select>
-            <span class="hint">Un toque devuelve la cara. Si pediste el reloj, vuelve solo después de cada respuesta.</span>
+            <span class="hint">Un toque devuelve la cara. Si pediste el reloj, sigue ahí después de cada respuesta.</span>
           </label>
           <label for="zone">Zona horaria
             <select id="zone" disabled></select>
             <span class="hint" id="zone-hint"></span>
+          </label>
+          <label for="style">Estilo
+            <select id="style" disabled>
+              <option value="line">En una línea</option>
+              <option value="stack">En dos líneas</option>
+            </select>
           </label>
           <label for="format">Formato
             <select id="format" disabled>

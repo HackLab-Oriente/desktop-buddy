@@ -10,34 +10,30 @@ using buddy::ClockShow;
 int main() {
   {
     ClockShow c;
-    CHECK(!c.visible(0));
+    CHECK(!c.visible());
     c.event("on");
-    CHECK(c.visible(0));
+    CHECK(c.visible() && !c.busy(0));
     // Five minutes alone: this turned it into the one that does not come back.
     c.event("idle");
-    c.somebody(1000);
-    c.thinking(1100);
-    CHECK(!c.visible(20000));   // a slow answer
-    c.answered(20000);
-    CHECK(!c.visible(20500) && c.visible(21000));
+    c.somebody();
+    c.thinking(1000);
+    CHECK(c.visible() && c.busy(30000));
+    c.answered();
+    CHECK(c.visible() && !c.busy(1001));
+    c.thinking(2000);           // and its answer is lost
+    CHECK(!c.busy(37000));
     c.touched();
-    CHECK(!c.visible(99999999));
+    CHECK(!c.visible());
   }
   {
     ClockShow c;
     c.event("idle");
-    CHECK(c.visible(0));
-    c.somebody(1000);
-    CHECK(!c.visible(99999999));
-  }
-  {   // a card nobody answers, and an idle that comes in the middle of it
-    ClockShow c;
+    CHECK(c.visible());
+    c.somebody();
+    CHECK(!c.visible());
     c.event("on");
-    c.somebody(1000);
-    c.event("idle");
-    CHECK(!c.visible(8999) && c.visible(9000));
     c.event("off");
-    CHECK(!c.visible(9000));
+    CHECK(!c.visible());
   }
   printf("clock show: all tests passed\n");
 }

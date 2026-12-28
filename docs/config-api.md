@@ -139,7 +139,7 @@ imposible de retrofitear después.
     "tts": { "provider": "openai", "voice": "nova",      "api_key": "(solo escritura)" }
   },
   "pack": { "active": "zero" },
-  "clock": { "zone": "America/Bogota", "tz": "<-05>5", "format": "24", "show": "idle" },
+  "clock": { "zone": "America/Bogota", "tz": "<-05>5", "format": "24", "show": "idle", "style": "line" },
   "auth": { "mode": "pin", "password": "(solo escritura)" }
 }
 ```
@@ -183,6 +183,7 @@ plano, con una tabla de traducción:
 | `auth.mode` | `auth.mode` | | `auth.password` | `auth.pass` |
 | `clock.zone` | `clock.zone` | | `clock.tz` | `clock.tz` |
 | `clock.format` | `clock.format` | | `clock.show` | `clock.show` |
+| `clock.style` | `clock.style` | | | |
 
 `wifi.unproven` ya existe y no es configuración: es estado interno, dice que la
 red nueva, puesta en los ajustes, todavía no conectó nunca. `GET /config` no lo devuelve.

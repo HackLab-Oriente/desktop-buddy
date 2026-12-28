@@ -22,7 +22,7 @@ void check(bool ok, const std::string& what) {
   if (!ok) failed++;
 }
 
-const Config kFactory = {"buddy-a3f2", "claude-haiku-5-5", "", "pin", "", "zero", "", "", "24", "idle"};
+const Config kFactory = {"buddy-a3f2", "claude-haiku-5-5", "", "pin", "", "zero", "", "", "24", "idle", "line"};
 
 ConfigChange parsed(const std::string& json) {
   ConfigChange change;
@@ -156,7 +156,7 @@ int main() {
 
   check(applied(R"({"clock":{"zone":"America/Bogota","tz":"<-05>5"}})") == "clock", "the clock");
   check(config_get().clock_tz == "<-05>5" && config_get().clock_show == "idle", "the rest of it is the factory one");
-  check(applied(R"({"clock":{"format":"12","show":"never"}})") == "clock", "how it looks, alone");
+  check(applied(R"({"clock":{"format":"12","show":"never","style":"stack"}})") == "clock", "how it looks, alone");
   refused(R"({"clock":{"zone":"America/Bogota"}})", "clock.tz");
   refused(R"({"clock":{"zone":"America/Bogota","tz":""}})", "clock.tz");
   refused(R"({"clock":{"zone":"a b","tz":"<-05>5"}})", "clock.zone");
@@ -164,6 +164,7 @@ int main() {
   refused(R"({"clock":{"zone":"a","tz":")" + std::string(65, 'A') + "\"}}", "clock.tz");
   refused(R"({"clock":{"format":"13"}})", "clock.format");
   refused(R"({"clock":{"show":"si"}})", "clock.show");
+  refused(R"({"clock":{"style":"b"}})", "clock.style");
   refused(R"({"clock":{"x":"1"}})", "clock");
   refused(R"({"clock":5})", "clock");
 

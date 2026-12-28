@@ -5,7 +5,7 @@ import { browserZone, knowsZone, posixRule, zones } from './zone.js';
 import './terminal.js';
 
 const $ = (id) => document.getElementById(id);
-const FIELDS = ['show', 'zone', 'format'];
+const FIELDS = ['show', 'zone', 'style', 'format'];
 const DAYS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
 const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 
@@ -19,7 +19,7 @@ const zoneName = (zone) => zone.replace(/_/g, ' ');
 function fill() {
   if (!config || busy) return;
   const saved = config.clock;
-  const next = { show: saved.show, zone: saved.zone || browserZone(), format: saved.format };
+  const next = { show: saved.show, zone: saved.zone || browserZone(), style: saved.style, format: saved.format };
   $('zone').replaceChildren(...zones(next.zone).map((zone) => el('option', { value: zone }, zoneName(zone))));
   // The terminal, or another page, can change the same: what the owner has not
   // touched follows it.
@@ -47,7 +47,7 @@ function explain() {
 function drawClock() {
   if (!config) return;
   if (!knowsZone($('zone').value)) {   // saved from a newer browser
-    $('preview-time').textContent = $('preview-date').textContent = '';
+    for (const part of document.querySelectorAll('.preview text')) part.textContent = '';
     return;
   }
   const parts = new Intl.DateTimeFormat('en-US', {
@@ -56,9 +56,13 @@ function drawClock() {
   const now = Object.fromEntries(parts.map(({ type, value }) => [type, Number(value)]));
   const twelve = $('format').value === '12';
   const weekday = new Date(Date.UTC(now.year, now.month - 1, now.day)).getUTCDay();
-  $('preview-time').textContent = (twelve ? now.hour % 12 || 12 : now.hour) + ':' + String(now.minute).padStart(2, '0');
-  $('preview-date').textContent = `${DAYS[weekday]} ${now.day} ${MONTHS[now.month - 1]}` +
-    (!twelve ? '' : now.hour < 12 ? ' a. m.' : ' p. m.');
+  const hour = String(twelve ? now.hour % 12 || 12 : now.hour);
+  const minute = String(now.minute).padStart(2, '0');
+  const half = !twelve ? '' : now.hour < 12 ? 'a. m.' : 'p. m.';
+  const date = `${DAYS[weekday]} ${now.day} ${MONTHS[now.month - 1]}`;
+  const text = { time: `${hour}:${minute}`, date: `${date} ${half}`.trim(), hour, minute, half, day: date };
+  for (const [part, value] of Object.entries(text)) $('preview-' + part).textContent = value;
+  for (const style of ['line', 'stack']) $(style).toggleAttribute('hidden', $('style').value !== style);
 }
 
 $('form').addEventListener('change', (ev) => {
@@ -70,7 +74,7 @@ $('form').addEventListener('change', (ev) => {
 $('form').addEventListener('submit', async (ev) => {
   ev.preventDefault();
   const zone = $('zone').value;
-  const clock = { format: $('format').value, show: $('show').value };
+  const clock = { format: $('format').value, style: $('style').value, show: $('show').value };
   if (knowsZone(zone)) Object.assign(clock, { zone, tz: posixRule(zone) });
   busy = true;
   for (const id of [...FIELDS, 'save']) $(id).disabled = true;

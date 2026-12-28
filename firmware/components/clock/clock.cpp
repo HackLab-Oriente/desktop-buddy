@@ -35,10 +35,9 @@ ClockText clock_text(const struct tm& now, bool twelve_hours) {
   const unsigned shown = !twelve_hours ? hour : hour % 12 == 0 ? 12 : hour % 12;
   char time[8], date[32];
   snprintf(time, sizeof time, "%u:%02u", shown, static_cast<unsigned>(now.tm_min) % 60);
-  snprintf(date, sizeof date, "%s %u %s%s", kDays[static_cast<unsigned>(now.tm_wday) % 7],
-           static_cast<unsigned>(now.tm_mday) % 32, kMonths[static_cast<unsigned>(now.tm_mon) % 12],
-           !twelve_hours ? "" : hour < 12 ? " a. m." : " p. m.");
-  return {time, date};
+  snprintf(date, sizeof date, "%s %u %s", kDays[static_cast<unsigned>(now.tm_wday) % 7],
+           static_cast<unsigned>(now.tm_mday) % 32, kMonths[static_cast<unsigned>(now.tm_mon) % 12]);
+  return {time, date, !twelve_hours ? "" : hour < 12 ? "a. m." : "p. m."};
 }
 
 bool clock_face(ClockText* out) {
@@ -46,6 +45,7 @@ bool clock_face(ClockText* out) {
   struct tm now = {};
   if (config.clock_show == "never" || !clock_local(&now)) return false;
   *out = clock_text(now, config.clock_format == "12");
+  out->stacked = config.clock_style == "stack";
   return true;
 }
 

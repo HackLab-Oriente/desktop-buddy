@@ -558,6 +558,7 @@ esp_err_t get_config(httpd_req_t* req) {
   cJSON_AddStringToObject(clock, "tz", config.clock_tz.c_str());
   cJSON_AddStringToObject(clock, "format", config.clock_format.c_str());
   cJSON_AddStringToObject(clock, "show", config.clock_show.c_str());
+  cJSON_AddStringToObject(clock, "style", config.clock_style.c_str());
   cJSON* pack = cJSON_AddObjectToObject(root, "pack");
   cJSON_AddStringToObject(pack, "active", pack_active().c_str());
   char* text = cJSON_PrintUnformatted(root);

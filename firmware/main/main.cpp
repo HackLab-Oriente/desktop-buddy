@@ -207,6 +207,7 @@ void load_config() {
       .clock_tz = "",
       .clock_format = "24",
       .clock_show = "idle",
+      .clock_style = "line",
   });
 }
 
