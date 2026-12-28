@@ -48,6 +48,11 @@ int main() {
   for (const std::string& hard : {std::string(127, 'W'), std::string("Ñ") + std::string(125, 'M'),
                                   std::string("WWWWWWWWWWWWWWWWWWWW WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW WWWWWWWW")})
     CHECK(inside(*fit(hard, faces, &lines), lines));
+  // an address does not fit in a line: it goes on in the next, and only it is cut
+  CHECK(fit("Mira https://www.youtube.com/watch?v=dQw4w9WgXcQ", faces, &lines) == &kSmall);
+  CHECK(lines.size() <= 4 && !lines.back().empty() && inside(kSmall, lines));
+  fit("Configúralo desde http://192.168.0.122/personality.html cuando quieras, yo te espero aquí", faces, &lines);
+  CHECK(joined(lines).find("Configúralo desde") == 0 && joined(lines).find("espero aquí") != std::string::npos);
   // not UTF-8, cut in half, empty, only spaces, controls
   for (const char* bad : {"\xC3", "a\xC3", "\xFF\xFE", "", "   ", "\x01\x02", "\xE2\x82\xAC"}) {
     const Face* f = fit(bad, faces, &lines);

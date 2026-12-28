@@ -83,8 +83,11 @@ def main():
     # The preview of the clock: digits, and the letters of the days and the months.
     options = subset.Options()
     options.flavor = "woff2"
-    options.name_IDs = [0, 1, 2, 13, 14]   # who made it, and the licence
+    options.name_IDs = [0, 1, 2, 13, 14]
     font = subset.load_font(sys.argv[1], options)
+    # The buddy serves this one by itself, so it says its licence. npm's does not.
+    font["name"].setName("Licensed under the SIL Open Font License, Version 1.1", 13, 3, 1, 0x409)
+    font["name"].setName("https://openfontlicense.org", 14, 3, 1, 0x409)
     cut = subset.Subsetter(options)
     cut.populate(text="0123456789 .abcdefghijlmnopqrstuváé")
     cut.subset(font)

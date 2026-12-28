@@ -43,7 +43,9 @@ inline void copy_display_text(char* dst, size_t dst_size, const char* src) {
       case 0x00A0:                           put(" ");   continue;  // nbsp
       default: break;
     }
-    if (cp < 0x80) {
+    if (cp < 0x20) {   // a line break is a space between words
+      put(" ");
+    } else if (cp < 0x80) {
       dst[o++] = static_cast<char>(cp);
     } else if (cp <= 0xFF) {                      // back to UTF-8
       if (o + 2 >= dst_size) break;

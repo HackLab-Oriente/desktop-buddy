@@ -109,7 +109,7 @@ Un nombre que no existe no rompe nada: la cara o el anillo se quedan como estaba
 | `pack.failed` | id del pack | se pidió otro pack y no se pudo, o reinició la placa y volvió este |
 | `boot.ready` | vacío | terminó de arrancar |
 | `timer.done` | cuánto duraba, en segundos | terminó un temporizador que pidió el dueño. El buddy ya lo dice solo |
-| `timer.idle` | vacío | cinco minutos sin nadie. Sale el reloj, si el dueño lo quiere; `buddy.emit("face.clock", "off")` aquí deja la cara |
+| `timer.idle` | vacío | cinco minutos sin nadie. Sale el reloj, si el dueño lo quiere; `buddy.emit("face.clock", "off")` aquí deja la cara, y quita también el que el dueño haya pedido. Con `"on"` el reloj vuelve después de cada respuesta; con `"idle"` se va cuando alguien habla |
 | `timer.active` | vacío | volvió alguien, después de `timer.idle` |
 | `time.synced` | vacío | el reloj quedó en hora, una vez por arranque |
 

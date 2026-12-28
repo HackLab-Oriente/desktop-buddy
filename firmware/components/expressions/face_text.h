@@ -74,9 +74,9 @@ inline int room(const Face& face, int i, int n) {
   return far >= kRadius ? 0 : static_cast<int>(2 * sqrtf(kRadius * kRadius - far * far));
 }
 
-// The text in exactly n lines, or false if it does not fit. With `force`, a word that
-// is too long is cut and what is left at the end is lost.
-inline bool wrap(const Face& face, const std::string& text, int n, bool force, std::vector<std::string>* out) {
+// The text in exactly n lines, or false if it does not fit: then what is left at the
+// end is missing. With `cut`, a word too long for any line goes on in the next one.
+inline bool wrap(const Face& face, const std::string& text, int n, bool cut, std::vector<std::string>* out) {
   out->clear();
   size_t at = 0;
   for (int i = 0; i < n; i++) {
@@ -93,7 +93,8 @@ inline bool wrap(const Face& face, const std::string& text, int n, bool force, s
         continue;
       }
       if (!line.empty()) break;
-      if (!force) return false;
+      if (!cut) return false;
+      if (width(face, word) <= room(face, n / 2, n)) break;   // there is a wider line
       const char *p = word.data(), *end = p + word.size();
       const char* fits = p;
       while (p != end) {
@@ -108,7 +109,7 @@ inline bool wrap(const Face& face, const std::string& text, int n, bool force, s
     out->push_back(line);
   }
   while (at < text.size() && text[at] == ' ') at++;
-  return force || at == text.size();
+  return at == text.size();
 }
 
 // The text in the biggest of the faces that holds all of it, in as few lines as it
@@ -119,9 +120,7 @@ inline const Face* fit(const std::string& text, const std::vector<const Face*>& 
     for (int n = 1; room(*face, 0, n) > 0; n++)
       if (wrap(*face, text, n, false, lines)) return face;
   const Face& last = *faces.back();
-  int n = 1;
-  while (room(last, 0, n + 1) > 60) n++;
-  wrap(last, text, n, true, lines);
+  for (int n = 1; room(last, 0, n) > 0 && !wrap(last, text, n, true, lines);) n++;
   return &last;
 }
 

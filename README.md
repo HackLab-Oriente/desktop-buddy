@@ -209,5 +209,6 @@ y ahora se organiza por resultados: los milestones están en
 [CONTRIBUTING.md](CONTRIBUTING.md#dónde-está-el-trabajo). Todo lo que hay aquí
 es una propuesta — discútela. Licencia: [MIT](LICENSE). El firmware incluye
 [Blockly](firmware/components/webui/www/blockly/README.md), de Google, con
-licencia [Apache 2.0](firmware/components/webui/www/blockly/LICENSE): si repartes
-el binario o una placa grabada, acompáñalo de esa licencia.
+licencia [Apache 2.0](firmware/components/webui/www/blockly/LICENSE), y la letra
+Fredoka, con licencia [OFL 1.1](firmware/components/expressions/fredoka/OFL.txt):
+si repartes el binario o una placa grabada, acompáñalo de las dos.

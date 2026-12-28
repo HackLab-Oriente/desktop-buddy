@@ -4,7 +4,8 @@
 //   * the EYES are ours (face_paint.h) — a signed-distance-field renderer,
 //     because the brow slant and the happy squint are carved out of the shape as
 //     coverage, not drawn as shapes, and no library primitive can express that;
-//   * everything ELSE is LovyanGFX — panel driver, sprites, fonts, blitting.
+//   * the LETTERS are ours too (face_text.h), because none of its fonts has an á;
+//   * everything ELSE is LovyanGFX — panel driver, sprites, blitting.
 //
 // The eyes are CACHED. The SDF costs 40-100 ms per frame, but the eye image
 // only changes on a blink or an emotion change; a saccade is a *translation*
@@ -19,6 +20,7 @@
 #include "access.h"
 #include "bus.h"
 #include "clock.h"
+#include "clock_show.h"
 #include "expressions.h"
 #include "face_font.h"
 #include "latin1.h"
@@ -389,17 +391,8 @@ bool notice_now(int64_t now, bool covered) {
   return s_notice_until != 0;
 }
 
-// "Until somebody comes" is the one that shows by itself. The one that was asked for
-// makes room for a conversation and comes back after it.
-enum class Clock { kOff, kUntilSomebody, kAsked };
-volatile Clock s_clock = Clock::kOff;
-volatile int64_t s_clock_from = 0;         // and not before
-constexpr int64_t kConversationMs = 8000;  // at most, if there is no answer
-
-void somebody_talks() {
-  if (s_clock == Clock::kUntilSomebody) s_clock = Clock::kOff;
-  s_clock_from = now_ms() + kConversationMs;
-}
+std::mutex s_clock_mu;
+ClockShow s_clock;
 
 // ===== ap mode =====
 volatile bool s_ap_mode = false;
@@ -448,15 +441,19 @@ void face_task(void*) {
 
     if (now < s_say_until) {
       if (s_say_dirty) {
-        std::lock_guard<std::mutex> lock(s_say_mu);
-        s_say_dirty = false;
-        draw_text(s_say_text);
+        char text[sizeof s_say_text];
+        {
+          std::lock_guard<std::mutex> lock(s_say_mu);
+          s_say_dirty = false;
+          memcpy(text, s_say_text, sizeof text);
+        }
+        draw_text(text);
       }
       was_saying = true;
       vTaskDelay(pdMS_TO_TICKS(40));
       continue;
     }
-    if (was_saying) { was_saying = false; s_dirty = true; s_clock_from = 0; }
+    if (was_saying) { was_saying = false; s_dirty = true; }
 
     // Not over the QR: that is somebody in the middle of something.
     const bool notice = notice_now(now, s_ap_mode) && !s_ap_mode;
@@ -500,7 +497,11 @@ void face_task(void*) {
 
     // No eyes: only the hour, big enough to read from across the room. If it is
     // not known, the face stays.
-    const bool clock = s_clock != Clock::kOff && now >= s_clock_from;
+    bool clock;
+    {
+      std::lock_guard<std::mutex> lock(s_clock_mu);
+      clock = s_clock.visible(now);
+    }
     if (clock ? now >= next_clock || (s_dirty && !drew_clock.empty()) : !drew_clock.empty()) {
       ClockText text;
       if (!clock || !clock_face(&text)) {
@@ -626,13 +627,14 @@ void face_start() {
     s_say_dirty = true;
   });
   bus().subscribe("face.clock", [](const Event& ev) {
-    s_clock = ev.payload == "on" ? Clock::kAsked : ev.payload == "idle" ? Clock::kUntilSomebody : Clock::kOff;
-    s_clock_from = 0;
+    std::lock_guard<std::mutex> lock(s_clock_mu);
+    s_clock.event(ev.payload);
   });
   // A finger is somebody who saw it, and who wants the face back.
   bus().subscribe("touch.down", [](const Event&) {
     if (!notice_now(now_ms(), false)) {
-      s_clock = Clock::kOff;
+      std::lock_guard<std::mutex> lock(s_clock_mu);
+      s_clock.touched();
       return;
     }
     s_say_until = 0;
@@ -640,7 +642,19 @@ void face_start() {
     s_notice_until = 0;
   });
   for (const char* talking : {"brain.owner", "nfc.tag", "voice.listening"})
-    bus().subscribe(talking, [](const Event&) { somebody_talks(); });
+    bus().subscribe(talking, [](const Event&) {
+      std::lock_guard<std::mutex> lock(s_clock_mu);
+      s_clock.somebody(now_ms());
+    });
+  bus().subscribe("brain.thinking", [](const Event&) {
+    std::lock_guard<std::mutex> lock(s_clock_mu);
+    s_clock.thinking(now_ms());
+  });
+  for (const char* over : {"brain.reply", "brain.error"})
+    bus().subscribe(over, [](const Event&) {
+      std::lock_guard<std::mutex> lock(s_clock_mu);
+      s_clock.answered(now_ms());
+    });
   // face.look "x,y" (each -100..100) points the eyes at a spot on the screen.
   bus().subscribe("face.look", [](const Event& ev) {
     int x = 0, y = 0;
