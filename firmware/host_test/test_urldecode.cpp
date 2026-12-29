@@ -1,5 +1,5 @@
 // Host-side unit test for the urldecode utility. No ESP-IDF required:
-//   c++ -std=c++17 -I../components/webui/include test_urldecode.cpp && ./a.out
+//   c++ -std=c++17 -I../components/webui test_urldecode.cpp && ./a.out
 #include <cassert>
 #include <cstdio>
 #include <cstring>

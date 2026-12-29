@@ -1,4 +1,4 @@
-#include "../components/senses/include/touch_fsm.h"
+#include "touch_fsm.h"
 #include <cassert>
 #include <iostream>
 

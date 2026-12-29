@@ -676,6 +676,13 @@ bool wifi_online() { return s_has_ip; }
 
 bool wifi_portal_up() { return s_ap_mode; }
 
+std::string wifi_portal_password() {
+  wifi_config_t cfg = {};
+  if (esp_wifi_get_config(WIFI_IF_AP, &cfg) != ESP_OK) return {};
+  const char* pass = reinterpret_cast<const char*>(cfg.ap.password);
+  return {pass, strnlen(pass, sizeof cfg.ap.password)};
+}
+
 SavedNetwork wifi_saved() {
   wifi_config_t cfg = {};
   esp_wifi_get_config(WIFI_IF_STA, &cfg);
