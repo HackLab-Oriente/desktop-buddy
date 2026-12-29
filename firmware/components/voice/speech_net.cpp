@@ -22,6 +22,8 @@ namespace {
 
 constexpr char TAG[] = "speech";
 constexpr int kTimeoutMs = 15000;
+// For connecting ahead of time: a new turn waits until it gives up.
+constexpr int kEarlyTimeoutMs = 4000;
 
 // What is kept of a transcript: 30 s of talking is 1 KB, and ElevenLabs sends
 // 20 KB more with the timing of each word. Those are read and thrown away, so
@@ -225,7 +227,7 @@ esp_transport_handle_t s_tls = nullptr;
 // A WebSocket message can come in several frames, and a frame in several reads.
 class Socket {
  public:
-  explicit Socket(const std::string& api_key) : api_key_(api_key) {
+  explicit Socket(const std::string& api_key, int timeout_ms = kTimeoutMs) : api_key_(api_key) {
     if (!s_tls && (s_tls = esp_transport_ssl_init()))
       esp_transport_ssl_crt_bundle_attach(s_tls, esp_crt_bundle_attach);
     ws_ = s_tls ? esp_transport_ws_init(s_tls) : nullptr;
@@ -233,7 +235,7 @@ class Socket {
     if (!ws_ || !message_) return;
     esp_transport_ws_set_path(ws_, "/v1/realtime?model=gpt-realtime-2.1-mini");
     esp_transport_ws_set_auth(ws_, ("Bearer " + api_key).c_str());
-    connected_ = esp_transport_connect(ws_, "api.openai.com", 443, kTimeoutMs) >= 0;
+    connected_ = esp_transport_connect(ws_, "api.openai.com", 443, timeout_ms) >= 0;
   }
   ~Socket() {
     bool resumable = false;
@@ -302,9 +304,9 @@ class Socket {
 // Open and with nothing asked yet. Never two at a time: they share s_tls.
 std::unique_ptr<Socket> s_ready;
 
-// `heard` is set once there is sound.
+// `taken` is set once the server answers to the sentence.
 const char* speak_openai(Socket& socket, const SpeechAccess& access, const std::string& text,
-                         const SpeechSink& sink, bool* heard) {
+                         const SpeechSink& sink, bool* taken) {
   if (!socket.connected()) {
     const int status = socket.status();
     ESP_LOGE(TAG, "no realtime connection (HTTP %d)", status);
@@ -314,6 +316,8 @@ const char* speak_openai(Socket& socket, const SpeechAccess& access, const std::
   for (;;) {
     const std::string_view message = socket.receive(sink);
     if (message.empty()) return sink(nullptr, 0) ? voice_error::kTimeout : nullptr;
+    // The greeting, "session.created", can have been waiting there.
+    if (message.substr(0, 64).find("\"session.") == message.npos) *taken = true;
     const RealtimeEvent event = read_realtime_event(message);
     if (event.kind == RealtimeEvent::Kind::kDone) return nullptr;
     if (event.kind == RealtimeEvent::Kind::kFailed) {
@@ -324,7 +328,6 @@ const char* speak_openai(Socket& socket, const SpeechAccess& access, const std::
       return reason;
     }
     if (event.kind != RealtimeEvent::Kind::kAudio) continue;
-    *heard = true;
     // On top of itself: what comes out is always behind what goes in.
     auto* audio = reinterpret_cast<uint8_t*>(const_cast<char*>(event.audio.data()));
     size_t bytes = 0;
@@ -336,28 +339,28 @@ const char* speak_openai(Socket& socket, const SpeechAccess& access, const std::
 
 const char* speak_openai(const SpeechAccess& access, const std::string& text,
                          const SpeechSink& sink) {
-  bool heard = false;
+  bool taken = false;
   if (std::unique_ptr<Socket> ready = std::move(s_ready); ready && ready->api_key() == access.api_key) {
     const int64_t start_us = esp_timer_get_time();
-    const char* reason = speak_openai(*ready, access, text, sink, &heard);
+    const char* reason = speak_openai(*ready, access, text, sink, &taken);
     // The server can have hung up while it waited, and that is only found out by
-    // using it. One that took the sentence and says nothing does not get it again.
-    const bool hung_up = reason == voice_error::kTimeout && !heard &&
+    // using it. One that took the sentence does not get it again: it is paid.
+    const bool hung_up = reason == voice_error::kTimeout && !taken &&
                          esp_timer_get_time() - start_us < kTimeoutMs * 1000LL;
     if (!hung_up || !sink(nullptr, 0)) return reason;
     ESP_LOGW(TAG, "the connection that was ready is gone");
   }
   Socket socket(access.api_key);
-  return speak_openai(socket, access, text, sink, &heard);
+  return speak_openai(socket, access, text, sink, &taken);
 }
 
 }  // namespace
 
 bool speak_soon(const SpeechAccess& access) {
+  s_ready.reset();   // before the next one, see s_tls
   // The one of ElevenLabs is kept between turns.
   if (access.provider != SpeechProvider::kOpenAi) return false;
-  s_ready.reset();   // before the next one, see s_tls
-  s_ready = std::make_unique<Socket>(access.api_key);
+  s_ready = std::make_unique<Socket>(access.api_key, kEarlyTimeoutMs);
   // Said again, with the reason, if the sentence cannot be said either.
   if (!s_ready->connected()) s_ready.reset();
   return s_ready != nullptr;

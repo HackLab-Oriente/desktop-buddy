@@ -508,6 +508,11 @@ bool hear_turn(uint32_t turn) {
 // While the brain thinks there is nothing else to do here, and connecting takes most
 // of a second. True if there is something to close when no answer comes.
 bool get_ready() {
+  speak_never();   // the one of the turn before, which can have an old key
+  {
+    std::lock_guard<std::mutex> lock(s_mu);
+    s_busy = false;   // the wake word may start another turn
+  }
   const SpeechAccess access = s_cfg.speaking();
   if (access.api_key.empty() || access.voice.empty() || !s_cfg.online()) return false;
   const int64_t start_us = esp_timer_get_time();
