@@ -142,9 +142,9 @@ void report_frame(int64_t us) {
 }
 #endif
 
-// Around the eyes while somebody talks. Only the render task uses them.
+// Around the eyes while the buddy listens. Only the render task uses them.
 VoiceRing s_ring;
-bool s_ring_on = false;
+bool s_hearing = false;
 
 // The expression's colour, for what is not an eye. A pack can make it black, and a face
 // with a rainbow in it would still look fine.
@@ -153,7 +153,7 @@ uint16_t ink() {
   return em.r < 80 && em.g < 80 && em.b < 80 ? 0xFFFF : rgb(em.r, em.g, em.b);
 }
 
-// Only its boxes go to the panel, 6 ms instead of 23: the eyes are there already.
+// Only its boxes go to the panel, about 7 ms instead of 23: the eyes are there already.
 void draw_ring() {
   s_ring.paint(fb, ink());
   lcd.startWrite();
@@ -175,7 +175,7 @@ void draw_eyes_inner(int open_pct, int gx, int gy) {
     render_frame([&] {
       paint_still(fb, *s_face, open_pct, gx, gy);
       paint_live(fb, *s_face, open_pct, gx, gy, rainbow_turn(esp_timer_get_time()));
-      if (s_ring_on) s_ring.paint(fb, ink());
+      if (s_hearing) s_ring.paint(fb, ink());
     });
     return;
   }
@@ -189,7 +189,7 @@ void draw_eyes_inner(int open_pct, int gx, int gy) {
   render_frame([&] {
     cache[li].pushSprite(&spr, gx, gy, TFT_BLACK);  // black = transparent
     paint_live(fb, *s_face, kLevels[li], gx, gy, rainbow_turn(esp_timer_get_time()));
-    if (s_ring_on) s_ring.paint(fb, ink());
+    if (s_hearing) s_ring.paint(fb, ink());
   });
 }
 
@@ -565,8 +565,8 @@ void face_task(void*) {
       hearing = s_clock.hearing(now);
       under = hearing ? UnderTime::kBars : s_clock.busy(now) ? UnderTime::kDots : UnderTime::kDate;
     }
-    if (hearing != s_ring_on) {   // at once: somebody is looking
-      s_ring_on = hearing;
+    if (hearing != s_hearing) {   // at once: somebody is looking
+      s_hearing = hearing;
       bars.rest();
       s_ring.rest();
       stepped = now;
@@ -600,11 +600,23 @@ void face_task(void*) {
       continue;
     }
 
-    if (hearing) {
-      s_ring.step(s_level.exchange(kNoSound), static_cast<int>(now - stepped));
-      stepped = now;
-      if (!s_dirty && !moves(*s_face)) draw_ring();   // else it goes with the eyes
-    }
+    const auto follow_voice = [&] {
+      if (!hearing) return;
+      const int64_t t = now_ms();
+      s_ring.step(s_level.exchange(kNoSound), static_cast<int>(t - stepped));
+      stepped = t;
+    };
+    // Four whole frames: without a step in each one the ring would stand still.
+    const auto blink = [&] {
+      for (int li : {1, 2, 1, 0}) {
+        follow_voice();
+        draw_eyes(kLevels[li], gaze_x, gaze_y);
+      }
+      const int period = s_face->blink_period_ms;
+      next_blink = now + period / 2 + esp_random() % period;
+    };
+    follow_voice();
+    if (hearing && !s_dirty && !moves(*s_face)) draw_ring();   // else it goes with the eyes
 
     const bool looking = now < s_look_until;
     if (looking) {
@@ -614,31 +626,22 @@ void face_task(void*) {
         gaze_x = nx; gaze_y = ny; s_dirty = false;
         draw_eyes(100, gaze_x, gaze_y);
       }
-      if (now >= next_blink) {
-        for (int li : {1, 2, 1}) draw_eyes(kLevels[li], gaze_x, gaze_y);
-        draw_eyes(100, gaze_x, gaze_y);
-        const int period = s_face->blink_period_ms;
-        next_blink = now + period / 2 + esp_random() % period;
-      }
+      if (now >= next_blink) blink();
       vTaskDelay(pdMS_TO_TICKS(30));
       continue;
     }
 
     if (s_dirty || moves(*s_face)) { s_dirty = false; draw_eyes(100, gaze_x, gaze_y); }
-    if (now >= next_blink) {
-      for (int li : {1, 2, 1}) draw_eyes(kLevels[li], gaze_x, gaze_y);
-      draw_eyes(100, gaze_x, gaze_y);
-      const int period = s_face->blink_period_ms;
-      next_blink = now + period / 2 + esp_random() % period;
-    }
+    if (now >= next_blink) blink();
     if (now >= next_saccade) {
       gaze_x = static_cast<int>(esp_random() % 21) - 10;
       gaze_y = 0;
       draw_eyes(100, gaze_x, gaze_y);
       next_saccade = now + 800 + esp_random() % 2500;
     }
-    // Most of a frame is the push to the panel, which leaves nothing for the ring:
-    // a face that never stops drawing does it less often, unless it follows a voice.
+    // Most of a frame is the push to the panel, which leaves nothing for the LED ring:
+    // a face that never stops drawing does it less often. Not while it follows a voice,
+    // which matters more than the lights for those seconds.
     vTaskDelay(pdMS_TO_TICKS(moves(*s_face) && !hearing ? 100 : 40));
   }
 }

@@ -14,7 +14,7 @@ namespace buddy {
 inline float loudness(float dbfs) { return facepaint::clampf((dbfs + 58) / 28, 0.f, 1.f); }
 
 // The rim of the screen, around the eyes. It grows and brightens with the voice, against
-// the loudest of this turn: after the wake word somebody can be 15 dB quieter than next to
+// the loudest of the last words: after the wake word somebody can be 15 dB quieter than next to
 // the button, and it has to move as much.
 class VoiceRing {
  public:
@@ -29,8 +29,12 @@ class VoiceRing {
   // once and down in a tenth of a second, to follow the words.
   void step(float dbfs, int ms) {
     using facepaint::clampf;
-    loudest_ = clampf(dbfs, loudest_, 0);
-    const float to = clampf((dbfs - loudest_ + 20) / 18, 0.f, 1.f);
+    dbfs = clampf(dbfs, -100.f, 0.f);
+    // A knock is louder than any voice and lasts one piece: it must not decide for long.
+    if (dbfs > loudest_) loudest_ += (dbfs - loudest_) * (1 - expf(ms / -100.f));
+    else loudest_ = std::max(kFaint, loudest_ - 0.01f * ms);
+    const float quiet = std::max(kRoom, loudest_ - 20);
+    const float to = clampf((dbfs - quiet) / (loudest_ - 2 - quiet), 0.f, 1.f);
     level_ += (to - level_) * (1 - expf(ms / (to > level_ ? -30.f : -110.f)));
   }
   float level() const { return level_; }
@@ -70,6 +74,7 @@ class VoiceRing {
   static constexpr int kEdge = 120;       // of the round screen
   static constexpr float kOuter = 118;    // the bezel covers the last ones
   static constexpr float kFaint = -44;    // the quietest that was ever understood
+  static constexpr float kRoom = -58;     // as in loudness(): below it there is no voice
 
   static int half_width(int radius, int dy) {
     return dy < radius ? static_cast<int>(sqrtf(static_cast<float>(radius * radius - dy * dy))) : 0;

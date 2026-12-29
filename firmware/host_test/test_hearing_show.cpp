@@ -21,13 +21,28 @@ int main() {
       ring.rest();
       for (int t = 0; t < 2000; t += ms) ring.step(-65, ms);
       CHECK(ring.level() < 0.01f);
-      for (int t = 0; t < 160; t += ms) ring.step(voice, ms);
+      for (int t = 0; t < 480; t += ms) ring.step(voice, ms);
       CHECK(ring.level() > 0.95f);
-      for (int t = 0; t < 160; t += ms) ring.step(voice - 18, ms);   // between two words
-      CHECK(ring.level() > 0.2f && ring.level() < 0.45f);
+      for (int t = 0; t < 240; t += ms) ring.step(voice - 18, ms);   // between two words
+      CHECK(ring.level() < 0.5f);
       for (int t = 0; t < 1000; t += ms) ring.step(-65, ms);
       CHECK(ring.level() < 0.01f);
     }
+  // A knock before or among the words: the reviews found that it stopped the ring for good.
+  for (float knock : {-20.f, -5.f, 0.f}) {
+    ring.rest();
+    ring.step(knock, 40);
+    float most = 0;
+    for (int t = 0; t < 1000; t += 40) {
+      ring.step(-40, 40);
+      most = std::max(most, ring.level());
+    }
+    CHECK(most > 0.6f);
+  }
+  // A room that is not quiet, with nobody talking.
+  ring.rest();
+  for (int t = 0; t < 5000; t += 40) ring.step(-59, 40);
+  CHECK(ring.level() == 0);
   for (float level : {INFINITY, -INFINITY, 0.f, -100.f}) {
     ring.step(level, 40);
     CHECK(ring.level() >= 0 && ring.level() <= 1);
