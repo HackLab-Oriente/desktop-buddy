@@ -298,6 +298,8 @@ constexpr const char* kShapes[] = {"round", "heart", "star", "cross", "arc"};
 constexpr const char* kFills[] = {"shade", "two", "rainbow"};
 constexpr const char* kMouths[] = {"none", "smile", "sad", "flat", "open", "cat", "teeth"};
 constexpr const char* kPupils[] = {"none", "round", "slit", "shine"};
+constexpr const char* kGestures[] = {"auto", "none", "hop", "shake", "sink", "jump", "lean", "doze",
+                                     "sweep", "away", "roll", "stare", "beat", "drop", "waddle"};
 constexpr const char* kAnims[] = {"solid", "breathe", "spin", "pulse", "flow", "off"};
 
 template <class E, size_t N>
@@ -352,6 +354,7 @@ inline void parse_face(const cJSON* it, Emotion& e) {
   get_bool(it, "cheeks", e.cheeks);
   get_word(it, "pupil", kPupils, e.pupil);
   get_int(it, "pupil_size", e.pupil_size, 10, 90);
+  get_word(it, "gesture", kGestures, e.gesture);
 }
 
 // All of a mood but its name.

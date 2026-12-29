@@ -170,6 +170,36 @@ struct Lines {
   }
 };
 
+// An expression as it is drawn: in the middle of a change every number is between two,
+// and the whole face can be moved, turned and squeezed.
+struct Look {
+  float width = 26, height = 30, openness = 100, lift = 0, brow = 0;
+  float corner = 42, gap = 42, y = 0, tilt = 0, second = 100;
+  EyeShape shape = EyeShape::Round;
+  int count = 2;
+  float r = 0, g = 0, b = 0, r2 = 0, g2 = 0, b2 = 0;
+  Fill fill = Fill::Shade;
+  bool flow = false, cheeks = false;
+  Mouth mouth = Mouth::None;
+  float mouth_size = 1;
+  float voice = -1;             // 0..1: a mouth that talks, instead of its own. -1: it does not
+  Pupil pupil = Pupil::None;
+  float pupil_size = 45;
+
+  float at_x = 0, at_y = 0;     // where the middle of the face is, from that of the screen
+  float turn = 0;               // radians, clockwise
+  float size = 1, wide = 1, tall = 1;
+  float near = 0;               // how much bigger the right-hand eye is than it was
+
+  Look() = default;
+  Look(const Emotion& e)        // on purpose: whoever has an Emotion can paint it
+      : width(e.eye.width), height(e.eye.height), openness(e.eye.openness), lift(e.eye.lift),
+        brow(e.eye.brow), corner(e.eye.corner), gap(e.eye.gap), y(e.eye.y), tilt(e.eye.tilt),
+        second(e.eye.second), shape(e.eye.shape), count(e.eye.count), r(e.r), g(e.g), b(e.b),
+        r2(e.r2), g2(e.g2), b2(e.b2), fill(e.fill), flow(e.flow), cheeks(e.cheeks), mouth(e.mouth),
+        pupil(e.pupil), pupil_size(e.pupil_size) {}
+};
+
 inline bool has_lids(EyeShape s) { return s != EyeShape::Cross && s != EyeShape::Arc; }
 
 // The right half: the left one is its mirror, so ask with |x|.
@@ -205,34 +235,45 @@ inline Lines eye_outline(EyeShape shape, float w, float h) {
 
 // ===== the still part =====
 
+// A place of the face on the screen.
+struct Spot { float x, y; };
+inline Spot spot(const Look& e, float x, float y, float gx, float gy) {
+  const float co = cosf(e.turn) * e.size, si = sinf(e.turn) * e.size;
+  return {CX + e.at_x + gx + co * x - si * y, CY + e.at_y + gy + si * x + co * y};
+}
+
 // Where one eye is. side: 0 is the left one on the screen, also the only one.
 struct EyeBox {
   float cx, cy;          // of the eye when it is open
   float w, full, open;   // full: the height with no blink; open: what is left of it
 };
-inline EyeBox eye_box(const EyeStyle& e, int side, float open_pct, float gx, float gy) {
-  const float k = S * (side ? e.second / 100.f : 1.f);
+inline EyeBox eye_box(const Look& e, int side, float open_pct, float gx, float gy) {
+  const float k = S * e.size * (side ? e.second / 100.f : 1.f) * (e.count == 1 ? 1.f : side ? 1.f + e.near : 1.f - e.near);
+  const Spot at = spot(e, e.count == 1 ? 0 : side ? e.gap : -e.gap, e.y, gx, gy);
   EyeBox b;
-  b.cx = CX + gx + (e.count == 1 ? 0 : side ? e.gap : -e.gap);
-  b.cy = CY + gy + e.y;
-  b.w = e.width * k;
-  b.full = e.height * k * (e.openness / 100.f);
+  b.cx = at.x;
+  b.cy = at.y;
+  b.w = e.width * k * e.wide;
+  b.full = e.height * k * e.tall * (e.openness / 100.f);
   b.open = b.full * (open_pct / 100.f);
   if (b.open < 6.f) b.open = 6.f;
   return b;
 }
+inline float eye_angle(const Look& e, int side) {
+  return (e.count == 1 ? 0 : side ? -e.tilt : e.tilt) * 3.14159265f / 180.f + e.turn;
+}
 
-inline void paint_eye(uint16_t* fb, const Emotion& em, int side, float open_pct, float gx, float gy) {
-  const EyeStyle& e = em.eye;
+inline void paint_eye(uint16_t* fb, const Look& e, int side, float open_pct, float gx, float gy) {
   const EyeBox box = eye_box(e, side, open_pct, gx, gy);
   const float eyeW = box.w, open = box.open;
   // A blink closes DOWNWARD — the lower lid stays put and the upper lid comes
   // down to meet it. Shrinking about the centre reads as a squash, not a blink.
-  const float cx = box.cx, cy = (box.cy + box.full / 2) - open / 2;
+  const float down = box.full / 2 - open / 2;
+  const float cx = box.cx - sinf(e.turn) * down, cy = box.cy + cosf(e.turn) * down;
   const float hw = eyeW / 2, hh = open / 2;
   const float r = lesser(eyeW * (e.corner / 100.f), lesser(hh, hw));
   const bool lids = has_lids(e.shape);
-  const float browAmt = e.brow != 0 && lids ? open * kBrowDepth : 0.f;
+  const float browAmt = lids ? open * kBrowDepth * fabsf(e.brow) : 0.f;
   // The squint must shrink with the eye. As an absolute offset it sat above
   // the shrunken eye mid-blink and removed all of it — happy did not blink,
   // it vanished and reappeared.
@@ -243,15 +284,15 @@ inline void paint_eye(uint16_t* fb, const Emotion& em, int side, float open_pct,
   const float lift_px =
       lids && box.full > 0.f ? e.lift * (eyeW / e.width) * (open / box.full) : 0.f;
   const Lines outline = eye_outline(e.shape, eyeW, open);
-  const float angle = (e.count == 1 ? 0 : side ? -e.tilt : e.tilt) * 3.14159265f / 180.f;
+  const float angle = eye_angle(e, side);
   const float co = cosf(angle), si = sinf(angle);
 
   // A rainbow is painted white here, and coloured later.
-  const bool white = em.fill == Fill::Rainbow;
-  const float r1 = white ? 255 : em.r, g1 = white ? 255 : em.g, b1 = white ? 255 : em.b;
+  const bool white = e.fill == Fill::Rainbow;
+  const float r1 = white ? 255 : e.r, g1 = white ? 255 : e.g, b1 = white ? 255 : e.b;
   const float dark = white ? 1.f : 0.45f;   // never above 1.0: it would clip
-  const bool two = em.fill == Fill::Two;
-  const float r2 = two ? em.r2 : r1 * dark, g2 = two ? em.g2 : g1 * dark, b2 = two ? em.b2 : b1 * dark;
+  const bool two = e.fill == Fill::Two;
+  const float r2 = two ? e.r2 : r1 * dark, g2 = two ? e.g2 : g1 * dark, b2 = two ? e.b2 : b1 * dark;
   const uint16_t glow_col = rgb(static_cast<int>(r1) / 4, static_cast<int>(g1) / 4, static_cast<int>(b1) / 4);
   const float span = open < 1.f ? 1.f : open;
 
@@ -355,15 +396,17 @@ inline void paint_eye(uint16_t* fb, const Emotion& em, int side, float open_pct,
   }
 }
 
-// The first row under the eyes.
-inline float under_eyes(const EyeStyle& e) { return CY + e.y + e.height * S / 2 + 20; }
+// The first row under the eyes, from the middle of the face.
+inline float under_eyes(const Look& e) { return e.y + e.height * S / 2 + 20; }
+inline float mouth_y(const Look& e) { return lesser(under_eyes(e) + 6, H - 28 - CY); }
 
-inline float mouth_y(const EyeStyle& e) { return lesser(under_eyes(e) + 6, H - 28); }
-
-inline void paint_mouth(uint16_t* fb, const Emotion& em, float gx, float gy) {
-  if (em.mouth == Mouth::None) return;
-  const float cx = CX + gx, cy = mouth_y(em.eye) + gy;
-  const uint16_t col = em.fill == Fill::Rainbow ? 0xFFFF : rgb(em.r, em.g, em.b);
+inline void paint_mouth(uint16_t* fb, const Look& em, float gx, float gy) {
+  const bool talks = em.voice >= 0.f;
+  const float size = em.size * (talks ? 1.f : em.mouth_size);
+  if ((em.mouth == Mouth::None && !talks) || size < 0.1f) return;
+  const Spot at = spot(em, 0, mouth_y(em), gx, gy);
+  const float cx = at.x, cy = at.y;
+  const uint16_t col = em.fill == Fill::Rainbow ? 0xFFFF : rgb(static_cast<int>(em.r), static_cast<int>(em.g), static_cast<int>(em.b));
   Lines l;
   l.radius = 2.5f;
   switch (em.mouth) {
@@ -381,24 +424,33 @@ inline void paint_mouth(uint16_t* fb, const Emotion& em, float gx, float gy) {
       break;
     case Mouth::Open: case Mouth::None: break;
   }
+  const float co = cosf(em.turn), si = sinf(em.turn), per = 1.f / size;
+  // Open or shut, it hangs from the same upper lip more or less.
+  const float vw = 17 - 1.5f * em.voice, vh = 3 + 11 * em.voice, vy = 3 * em.voice;
+  const float ex = (co * 28 + fabsf(si) * 18) * size, up = (co * 14 + fabsf(si) * 28) * size;
+  const float below = (co * 18 + fabsf(si) * 28) * size;
   Lines row;
   int known = -1, clear_to = 0;   // the row that `row` is for, and what is empty in it
-  each_pixel(cx - 28, cy - 14, cx + 28, cy + 18, [&](int x, int y) {
-    const float lx = x + 0.5f - cx, ly = y + 0.5f - cy;
+  each_pixel(cx - ex, cy - up, cx + ex, cy + below, [&](int x, int y) {
+    const float sx = (x + 0.5f - cx) * per, sy = (y + 0.5f - cy) * per;
+    const float lx = co * sx + si * sy, ly = co * sy - si * sx;   // as if it were straight, and of its own size
     if (y != known) {
       known = y;
       clear_to = 0;
-      l.near(ly, ly, row);
+      const float bend = fabsf(si) * ex * per;
+      l.near(co * sy - bend, co * sy + bend, row);
     }
     float cov;
-    if (em.mouth == Mouth::Open) {
+    if (talks) {
+      cov = clampf(0.5f - round_box(lx, ly - vy, vw, vh, lesser(vh, 12)) * size, 0.f, 1.f);
+    } else if (em.mouth == Mouth::Open) {
       cov = clampf((1.f - sqrtf(lx * lx / 81.f + (ly - 2) * (ly - 2) / 121.f)) * 9.f + 0.5f, 0.f, 1.f);
     } else if (em.mouth == Mouth::Teeth) {
-      cov = clampf(0.5f - round_box(lx, ly - 1, 24, 9, 6), 0.f, 1.f);
-      if (cov > 0.f) cov *= clampf(0.5f + row.distance(lx, ly), 0.f, 1.f);
+      cov = clampf(0.5f - round_box(lx, ly - 1, 24, 9, 6) * size, 0.f, 1.f);
+      if (cov > 0.f) cov *= clampf(0.5f + row.distance(lx, ly) * size, 0.f, 1.f);
     } else {
       if (x < clear_to) return;
-      const float d = row.distance(lx, ly);
+      const float d = row.distance(lx, ly) * size;
       if (d > 0.5f) {
         clear_to = x + static_cast<int>(ceilf(d - 0.5f));
         return;
@@ -410,8 +462,8 @@ inline void paint_mouth(uint16_t* fb, const Emotion& em, float gx, float gy) {
 }
 
 // Onto black, which paint_live() takes for empty.
-inline void paint_still(uint16_t* fb, const Emotion& em, float open_pct, float gx, float gy) {
-  for (int side = 0; side < (em.eye.count == 1 ? 1 : 2); side++)
+inline void paint_still(uint16_t* fb, const Look& em, float open_pct, float gx, float gy) {
+  for (int side = 0; side < (em.count == 1 ? 1 : 2); side++)
     paint_eye(fb, em, side, open_pct, gx, gy);
   paint_mouth(fb, em, gx, gy);
 }
@@ -431,13 +483,13 @@ inline Tint rainbow(float turn) {
 }
 
 // Whether it has to be painted again when nothing else changed.
-inline bool moves(const Emotion& em) { return em.fill == Fill::Rainbow && em.flow; }
+inline bool moves(const Look& em) { return em.fill == Fill::Rainbow && em.flow; }
 
 // Where the moving rainbow is, 0..1. The ring's goes with it.
 inline float rainbow_turn(int64_t us) { return (us / 1000 % 14400) / 14400.f; }
 
 // Where the cheeks are, from the middle of the face to each one.
-inline float cheeks_x(const EyeStyle& e) { return (e.count == 1 || e.gap < 30 ? 30 : e.gap) + 30; }
+inline float cheeks_x(const Look& e) { return (e.count == 1 || e.gap < 30 ? 30 : e.gap) + 30; }
 
 // Whole pixels, with x1 and y1 out of it.
 struct Box {
@@ -456,32 +508,40 @@ struct Box {
 };
 
 // Everything a face draws is in here, for any opening.
-inline Box face_box(const Emotion& em, float gx, float gy) {
-  const EyeStyle& e = em.eye;
+inline Box face_box(const Look& e, float gx, float gy) {
   float x0 = W, y0 = H, x1 = 0, y1 = 0;
   const auto add = [&](float cx, float cy, float hw, float hh) {
     x0 = lesser(x0, cx - hw), x1 = greater(x1, cx + hw);
     y0 = lesser(y0, cy - hh), y1 = greater(y1, cy + hh);
   };
+  const float tco = fabsf(cosf(e.turn)), tsi = fabsf(sinf(e.turn));
   for (int side = 0; side < (e.count == 1 ? 1 : 2); side++) {
     const EyeBox b = eye_box(e, side, 100, gx, gy);
     // paint_eye() has the margins: 12% and the thickness of its lines, then the glow.
     // Shut, it is never under 6 px, and lower by half of that.
     const float line = has_lids(e.shape) ? 0.f : greater(3.f, b.w * 0.085f);
     const float hw = b.w * 0.56f + line, hh = greater(b.full, 6.f) * 0.56f + line;
-    const float a = e.count == 1 ? 0.f : e.tilt * 3.14159265f / 180.f;
+    const float a = eye_angle(e, side);
     const float co = fabsf(cosf(a)), si = fabsf(sinf(a));
     // A blink moves its centre down by half of what it closes: tilted, that can be further
     // than the open eye goes.
-    add(b.cx, b.cy, co * hw + si * hh + 10, si * hw + greater(co * hh, b.full / 2 + 0.12f * co * 6 + line) + 13);
+    const float shut = b.full / 2 + 3;
+    add(b.cx, b.cy, si * hh + co * hw + 10 + tsi * shut, si * hw + greater(co * hh, tco * shut + 0.12f * co * 6 + line) + 10);
   }
-  if (em.mouth != Mouth::None) add(CX + gx, mouth_y(e) + gy + 2, 29, 17);
-  if (em.cheeks) add(CX + gx, under_eyes(e) - 4 + gy, cheeks_x(e) + 15, 10);
+  if (e.mouth != Mouth::None || e.voice >= 0.f) {
+    const Spot at = spot(e, 0, mouth_y(e) + 2, gx, gy);
+    add(at.x, at.y, (tco * 29 + tsi * 17) * e.size + 1, (tco * 17 + tsi * 29) * e.size + 1);
+  }
+  if (e.cheeks)
+    for (const float side : {-1.f, 1.f}) {
+      const Spot at = spot(e, side * cheeks_x(e), under_eyes(e) - 4, gx, gy);
+      add(at.x, at.y, 16, 11);
+    }
   return {static_cast<int>(clampf(floorf(x0), 0, W)), static_cast<int>(clampf(floorf(y0), 0, H)),
           static_cast<int>(clampf(ceilf(x1) + 1, 0, W)), static_cast<int>(clampf(ceilf(y1) + 1, 0, H))};
 }
 
-inline void paint_live(uint16_t* fb, const Emotion& em, float open_pct, float gx, float gy, float turn) {
+inline void paint_live(uint16_t* fb, const Look& em, float open_pct, float gx, float gy, float turn) {
   if (em.fill == Fill::Rainbow) {
     const Box all = face_box(em, gx, gy);
     Tint tint[W];
@@ -497,19 +557,20 @@ inline void paint_live(uint16_t* fb, const Emotion& em, float open_pct, float gx
   }
 
   if (em.cheeks) {
-    const float cy = under_eyes(em.eye) - 4 + gy;
-    const float apart = cheeks_x(em.eye);
-    for (const float cx : {CX - apart + gx, CX + apart + gx})
+    for (const float side : {-1.f, 1.f}) {
+      const Spot at = spot(em, side * cheeks_x(em), under_eyes(em) - 4, gx, gy);
+      const float cx = at.x, cy = at.y;
       each_pixel(cx - 14, cy - 9, cx + 14, cy + 9, [&](int x, int y) {
         const float lx = (x + 0.5f - cx) / 13.f, ly = (y + 0.5f - cy) / 8.f;
         const float cov = clampf((1.f - sqrtf(lx * lx + ly * ly)) * 8.f + 0.5f, 0.f, 1.f);
         blend_at(fb, x, y, rgb(0xFF, 0x6F, 0x91), cov * 0.4f);
       });
+    }
   }
 
-  if (em.pupil == Pupil::None || !has_lids(em.eye.shape)) return;
-  for (int side = 0; side < (em.eye.count == 1 ? 1 : 2); side++) {
-    const EyeBox b = eye_box(em.eye, side, open_pct, gx, gy);
+  if (em.pupil == Pupil::None || !has_lids(em.shape)) return;
+  for (int side = 0; side < (em.count == 1 ? 1 : 2); side++) {
+    const EyeBox b = eye_box(em, side, open_pct, gx, gy);
     const float q = lesser(b.w, b.full) * em.pupil_size / 100.f;
     const float rx = greater(1.f, em.pupil == Pupil::Slit ? q * 0.2f : q / 2);
     const float ry = greater(1.f, em.pupil == Pupil::Slit ? b.full * 0.42f : q / 2);

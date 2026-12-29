@@ -39,6 +39,11 @@ enum class Fill : uint8_t { Shade, Two, Rainbow };
 enum class Mouth : uint8_t { None, Smile, Sad, Flat, Open, Cat, Teeth };
 enum class Pupil : uint8_t { None, Round, Slit, Shine };
 
+// How it comes in. Auto is the one that goes with the name: gesture_of(), in face_motion.h.
+enum class Gesture : uint8_t {
+  Auto, None, Hop, Shake, Sink, Jump, Lean, Doze, Sweep, Away, Roll, Stare, Beat, Drop, Waddle
+};
+
 struct Emotion {
   std::string name;
   EyeStyle eye;
@@ -52,6 +57,7 @@ struct Emotion {
   bool cheeks = false;
   Pupil pupil = Pupil::None;
   int pupil_size = 45;             // % of the smaller side of the eye
+  Gesture gesture = Gesture::Auto;
 };
 
 // The active table, as it is now. Never null and never empty: it falls back to

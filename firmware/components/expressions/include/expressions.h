@@ -13,7 +13,8 @@ namespace buddy {
 // Consumes: face.emotion (any expression NAME in the pack's table — see
 //                         face_model.h; the built-ins are neutral, happy,
 //                         curious, sleepy, surprised, angry, sad, suspicious)
-//           face.say     (short text shown on screen)
+//           face.say     (short text shown on screen: under the face, which talks if
+//                         there is a voice, or on all of it over the clock or the QR)
 //           face.look    (where the eyes go for a moment)
 //           face.clock   (the time instead of the eyes: "on", "off", or "idle"
 //                         for one that goes for good as soon as somebody talks)
@@ -45,6 +46,12 @@ void face_notice_drop(uint32_t id);   // it is not needed any more; from any tas
 // the eyes or the bars on the clock. By call: thirty a second would fill the bus. From
 // one task; it returns at once.
 void face_hearing(float dbfs);
+
+// The voice that reads the words on the screen, for the mouth and to turn them with it.
+// `on` from before its sound comes until the last of it. By call, from any task; both
+// return at once.
+void face_voice(bool on);
+void face_voice_level(float dbfs);   // every few ms, while it sounds
 
 // Mood indicator — the backend (single PWM LED or WS2812 ring) is chosen in
 // menuconfig.

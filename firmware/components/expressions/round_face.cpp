@@ -23,6 +23,7 @@
 #include "face_font.h"
 #include "latin1.h"
 #include "face_model.h"
+#include "face_motion.h"
 #include "face_paint.h"
 #include "hearing_show.h"
 #include "net.h"
@@ -153,47 +154,70 @@ void draw_ring() {
   lcd.endWrite();
 }
 
-void paint_eyes(float open_pct, float gx, float gy) {
-  paint_still(fb, *s_face, open_pct, gx, gy);
-  paint_live(fb, *s_face, open_pct, gx, gy, rainbow_turn(esp_timer_get_time()));
+// How wide the words under the face can be: inside of the rings, at the lowest row.
+int words_width() {
+  const float in = TimerRings::kOuter - s_timers.count() * TimerRings::kPitch;
+  const float down = Subtitles::kY + Subtitles::kHalfH - CY;
+  return static_cast<int>(2 * sqrtf(in * in - down * down)) - 6;
+}
+// Around these, which can be from before a ring came.
+Box words_box(const std::string& words) {
+  if (words.empty()) return {};
+  const int half = facetext::width(Subtitles::kFace, words) / 2 + 4;
+  return {CX - half, Subtitles::kY - Subtitles::kHalfH, CX + half, Subtitles::kY + Subtitles::kHalfH};
+}
+std::string s_words;   // the ones on the panel, under the eyes of s_eyes
+
+void clear(const Box& b) {
+  for (int y = b.y0; y < b.y1; y++) memset(row_ptr(y) + b.x0, 0, (b.x1 - b.x0) * 2);
+}
+void send(Box b) {
+  b.x0 &= ~1;   // DMA wants four bytes
+  b.x1 = std::min((b.x1 + 1) & ~1, W);
+  lcd.setClipRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0);
+  spr.pushSprite(0, 0);
 }
 
-void draw_eyes_inner(float open_pct, float gx, float gy) {
-  const Box now = face_box(*s_face, gx, gy);
+void draw_face_inner(const FaceMotion::Frame& f, const std::string& words) {
+  const Box now = face_box(f.look, f.gaze_x, f.gaze_y), under = words_box(s_words).with(words_box(words));
+  const auto paint = [&] {
+    paint_still(fb, f.look, f.open, f.gaze_x, f.gaze_y);
+    paint_live(fb, f.look, f.open, f.gaze_x, f.gaze_y, rainbow_turn(esp_timer_get_time()));
+    if (!words.empty()) facetext::draw(fb, Subtitles::kFace, words, CX, Subtitles::kY, 0xFFFF);
+  };
   if (s_eyes.empty()) {
     render_frame([&] {
-      paint_eyes(open_pct, gx, gy);
+      paint();
       paint_rings();
     });
-    s_eyes = now;
-    return;
+  } else {
+    clear(s_eyes);
+    clear(under);
+    paint();
+    const Box eyes = now.with(s_eyes);
+    const int rim = TimerRings::kOuter - s_timers.count() * TimerRings::kPitch;
+    if (eyes.reaches(rim) || under.reaches(rim)) s_timers.paint(fb);
+    if (s_hearing) s_ring.paint(fb, ink());
+    // With the ring, which is a quarter of the screen, a big box is more than all of it.
+    const bool whole = s_hearing && (eyes.x1 - eyes.x0) * (eyes.y1 - eyes.y0) > W * H * 3 / 4;
+    lcd.startWrite();
+    send(whole ? Box{0, 0, W, H} : eyes);
+    if (words != s_words && !whole) send(under);
+    if (s_hearing && !whole) send_ring();
+    lcd.clearClipRect();
+    lcd.endWrite();
   }
-  for (int y = s_eyes.y0; y < s_eyes.y1; y++) memset(row_ptr(y) + s_eyes.x0, 0, (s_eyes.x1 - s_eyes.x0) * 2);
-  paint_eyes(open_pct, gx, gy);
-  Box send = now.with(s_eyes);
-  if (send.reaches(TimerRings::kOuter - s_timers.count() * TimerRings::kPitch)) s_timers.paint(fb);
-  if (s_hearing) s_ring.paint(fb, ink());
-  send.x0 &= ~1;   // DMA wants four bytes
-  send.x1 = std::min((send.x1 + 1) & ~1, W);
-  // With the ring, which is a quarter of the screen, a big box is more than all of it.
-  const bool whole = s_hearing && (send.x1 - send.x0) * (send.y1 - send.y0) > W * H * 3 / 4;
-  if (whole) send = {0, 0, W, H};
-  lcd.startWrite();
-  lcd.setClipRect(send.x0, send.y0, send.x1 - send.x0, send.y1 - send.y0);
-  spr.pushSprite(0, 0);
-  if (s_hearing && !whole) send_ring();
-  lcd.clearClipRect();
-  lcd.endWrite();
   s_eyes = now;
+  s_words = words;
 }
 
-void draw_eyes(float open_pct, float gx, float gy) {
+void draw_face(const FaceMotion::Frame& f, const std::string& words) {
 #if CONFIG_BUDDY_DEBUG
   const int64_t t0 = esp_timer_get_time();
-  draw_eyes_inner(open_pct, gx, gy);
+  draw_face_inner(f, words);
   report_frame(esp_timer_get_time() - t0);
 #else
-  draw_eyes_inner(open_pct, gx, gy);
+  draw_face_inner(f, words);
 #endif
 }
 
@@ -462,20 +486,77 @@ std::mutex s_qr_mu;
 volatile int s_look_tx = 0, s_look_ty = 0;
 volatile int64_t s_look_until = 0;
 
+// The voice that says the words: whether it is on it, from asking for the sound to the end
+// of it, and how loud it is.
+std::atomic<uint32_t> s_voice_turn{0};   // odd while it is
+std::atomic<float> s_voice{kNoSound};
+
+// What is being said, from the text to the last word of the voice.
+class Speech {
+ public:
+  // The text on the bus lasts until `until`, and 0 takes it away. True while it is said.
+  bool step(int64_t now, int64_t until, int ms) {
+    const uint32_t turn = s_voice_turn;
+    const bool voice = turn % 2;
+    const float loud = s_voice.exchange(kNoSound);
+    if (!on_) return false;
+    if (voice && loud > kNoSound) {
+      if (heard_ != turn) {   // the first sound: what was read until now begins again
+        heard_ = turn;
+        words.again();
+      }
+      last_ = loud, last_at_ = now;
+    }
+    const bool sounds = voice && heard_ == turn;
+    if (!sounds && heard_ && !ended_) ended_ = now;
+    if (sounds) ended_ = 0;
+    // A piece of sound lasts longer than a frame, and between two sentences there is none.
+    open = lips_.step(sounds && now - last_at_ < 80 ? last_ : kNoSound, ms);
+    if (!voice || sounds) words.step(ms, sounds);   // while it is coming, they wait for it
+    const bool more = voice && now < began_ + kLongestMs;
+    on_ = until != 0 && (more || (ended_ ? now < ended_ + 500 : now < std::max(until, reads_until_)));
+    return on_;
+  }
+  void begin(const std::string& what, int64_t now) {
+    text = what;
+    words.set(text, words_width());
+    lips_.rest();
+    open = 0;
+    began_ = now;
+    reads_until_ = now + words.reading_ms();
+    heard_ = 0;
+    ended_ = 0;
+    on_ = true;
+  }
+
+  std::string text;
+  Subtitles words;
+  float open = 0;   // the mouth, 0..1
+
+ private:
+  static constexpr int64_t kLongestMs = 40000;   // in case the end of a voice is lost
+  Lips lips_;
+  bool on_ = false;
+  uint32_t heard_ = 0;   // the turn of the voice that it was heard in
+  float last_ = kNoSound;
+  int64_t last_at_ = 0, began_ = 0, reads_until_ = 0, ended_ = 0;
+};
+
 // While something moves. It never asks for the panel without a pause: see the end of the loop.
 constexpr int kFrameMs = 25, kRestMs = 8;
-constexpr int kDownMs = 60, kUpFromMs = 85, kBlinkMs = 175;
+constexpr int kBreathMs = 100;   // between two frames of a face that only breathes
 
 void face_task(void*) {
   follow_face();
   splash_boot();
   s_dirty = true;
 
-  float gaze_x = 0, gaze_y = 0;
-  int rest_x = 0;           // where they look on their own
-  int64_t moved = 0;        // when the gaze was last brought up to date
-  int blinked = -1;         // ms of a blink. -1: the eyes are open
-  bool was_saying = false, drew_qr = false;
+  FaceMotion motion(esp_random);
+  motion.face(s_face);
+  Speech speech;
+  bool fast = false, drew_text = false, drew_qr = false;
+  int64_t drawn = 0, spoke = 0;   // when the last frame of the face and the last step of speech were
+  FaceMotion::Now drew;
   std::string drew_notice;
   std::string drew_clock;   // "" while the eyes are there
   int64_t next_clock = 0;
@@ -483,10 +564,11 @@ void face_task(void*) {
   int64_t stepped = 0;
   int bars_y = 0;
   std::string drew_pin;
-  int64_t next_blink = 2000, next_saccade = 1500, next_timers = 0;
+  int64_t next_timers = 0;
   for (;;) {
     const int64_t now = now_ms();
     follow_face();
+    motion.face(s_face);
 
     // Before speech: somebody is waiting to type it, and a pack that talks all
     // the time would hide it. After the portal, where there is nothing to unlock.
@@ -507,26 +589,36 @@ void face_task(void*) {
       continue;
     }
 
-    if (now < s_say_until) {
-      notice_now(now, true);
-      if (s_say_dirty) {
-        char text[sizeof s_say_text];
-        {
-          std::lock_guard<std::mutex> lock(s_say_mu);
-          s_say_dirty = false;
-          memcpy(text, s_say_text, sizeof text);
-        }
-        draw_text(text);
+    if (s_say_dirty) {
+      char text[sizeof s_say_text];
+      {
+        std::lock_guard<std::mutex> lock(s_say_mu);
+        s_say_dirty = false;
+        memcpy(text, s_say_text, sizeof text);
       }
-      was_saying = true;
+      if (now < s_say_until) speech.begin(text, now);
+      drew_text = false;
+    }
+    const bool saying = speech.step(now, s_say_until, static_cast<int>(std::clamp<int64_t>(now - spoke, 1, 200)));
+    spoke = now;
+    // It talks with its face. With no face there, the words take the screen.
+    bool faceless = s_ap_mode;
+    {
+      std::lock_guard<std::mutex> lock(s_clock_mu);
+      faceless |= s_clock.visible();
+    }
+    if (saying && faceless) {
+      notice_now(now, true);
+      if (!drew_text) draw_text(speech.text.c_str());
+      drew_text = true;
       vTaskDelay(pdMS_TO_TICKS(40));
       continue;
     }
-    if (was_saying) { was_saying = false; s_dirty = true; }
+    if (drew_text) { drew_text = false; s_dirty = true; }
 
     // Not over the QR, nor while somebody talks: there can be another one under the one
     // that they saw.
-    bool covered = s_ap_mode;
+    bool covered = s_ap_mode || saying;
     {
       std::lock_guard<std::mutex> lock(s_clock_mu);
       covered |= s_clock.hearing(now);
@@ -585,7 +677,7 @@ void face_task(void*) {
     {
       std::lock_guard<std::mutex> lock(s_clock_mu);
       clock = s_clock.visible();
-      hearing = s_clock.hearing(now);
+      hearing = s_clock.hearing(now) && !saying;   // the words go where the ring is
       under = hearing ? UnderTime::kBars : s_clock.busy(now) ? UnderTime::kDots : UnderTime::kDate;
     }
     if (hearing != s_hearing) {   // at once: somebody is looking
@@ -625,60 +717,37 @@ void face_task(void*) {
       continue;
     }
 
-    // How far they went towards where they look: half of what is left in 40 ms.
-    const int sway = hearing ? s_ring.sway() : VoiceRing::kSway;
-    if (now >= next_saccade) {
-      rest_x = static_cast<int>(esp_random() % (2 * sway + 1)) - sway;
-      next_saccade = now + 800 + esp_random() % 2500;
-    }
-    const bool looking = now < s_look_until;
-    const float to_x = looking ? s_look_tx : std::clamp(rest_x, -sway, sway);
-    const float to_y = looking ? s_look_ty : 0;
-    bool moving = false;
-    if (gaze_x != to_x || gaze_y != to_y) {
-      const float left = expf(std::min<int64_t>(now - moved, kFrameMs * 2) / -58.f);
-      gaze_x = to_x + (gaze_x - to_x) * left;
-      gaze_y = to_y + (gaze_y - to_y) * left;
-      if (fabsf(gaze_x - to_x) < 0.1f && fabsf(gaze_y - to_y) < 0.1f) gaze_x = to_x, gaze_y = to_y;
-      moving = true;
-    }
-    const int since = static_cast<int>(now - moved);
-    moved = now;
-
-    // Down, shut for a frame, and up slower. A face that is slow to draw is seen shut too.
-    if (blinked >= 0) blinked += std::min(since, kDownMs);
-    else if (now >= next_blink) blinked = 0;
-    float open = 100;
-    if (blinked >= 0) {
-      if (blinked >= kBlinkMs) {
-        const int period = s_face->blink_period_ms;
-        next_blink = now + period / 2 + esp_random() % period;
-        blinked = -1;
-      } else if (blinked < kUpFromMs) {
-        open = 100 - 88 * std::min(1.f, blinked / static_cast<float>(kDownMs));
-      } else {
-        open = 12 + 88 * (blinked - kUpFromMs) / static_cast<float>(kBlinkMs - kUpFromMs);
-      }
-      moving = true;
-    }
-
     if (hearing) {
       s_ring.step(s_level.exchange(kNoSound), static_cast<int>(now - stepped));
       stepped = now;
     }
-    const bool draw = s_dirty || moving || moves(*s_face);
-    if (draw) {
+    FaceMotion::Now is;
+    is.listens = hearing;
+    is.talks = saying;
+    is.thinks = under == UnderTime::kDots && !saying;
+    is.voice = speech.open;
+    is.looks = now < s_look_until;
+    is.look_x = s_look_tx;
+    is.look_y = s_look_ty;
+    is.sway = hearing ? s_ring.sway() : VoiceRing::kSway;
+    const bool other = is.listens != drew.listens || is.talks != drew.talks || is.thinks != drew.thinks ||
+                       is.looks != drew.looks || is.look_x != drew.look_x || is.look_y != drew.look_y;
+    if (s_dirty || other || fast || now >= drawn + kBreathMs) {
       s_dirty = false;
-      draw_eyes(open, gaze_x, gaze_y);
+      if (s_eyes.empty()) motion.wake();
+      const FaceMotion::Frame frame = motion.step(static_cast<int>(std::min<int64_t>(now - drawn, 1000)), is);
+      drawn = now;
+      drew = is;
+      fast = frame.fast;
+      draw_face(frame, saying && motion.up() ? speech.words.line() : std::string());
     } else if (hearing) {
       draw_ring();
     }
     // The LED ring is under this task and needs what it leaves. A face that never stops
     // drawing does it less often, and rests as long as it took: a pack can ask for one that
     // takes more than a tenth of a second.
-    const int every = moving ? kFrameMs : moves(*s_face) && !hearing ? 100 : 40;
     const int64_t took = now_ms() - now;
-    vTaskDelay(pdMS_TO_TICKS(std::max({int64_t{kRestMs}, every - took, moving ? 0 : took})));
+    vTaskDelay(pdMS_TO_TICKS(std::max({int64_t{kRestMs}, (fast ? kFrameMs : 40) - took, fast ? 0 : took})));
   }
 }
 
@@ -701,6 +770,15 @@ void face_notice_drop(uint32_t id) {
 
 void face_hearing(float dbfs) {
   if (dbfs > s_level) s_level = dbfs;   // one writer; a frame in between loses 32 ms
+}
+
+void face_voice(bool on) {
+  uint32_t turn = s_voice_turn;
+  while (turn % 2 != on && !s_voice_turn.compare_exchange_weak(turn, turn + 1)) {}
+}
+
+void face_voice_level(float dbfs) {
+  if (dbfs > s_voice) s_voice = dbfs;   // as in face_hearing()
 }
 
 void face_start() {

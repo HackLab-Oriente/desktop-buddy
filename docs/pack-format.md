@@ -163,6 +163,7 @@ deja el valor de fábrica.
 | `mouth` | `none`, `smile`, `sad`, `flat`, `open`, `cat`, `teeth` | la boca |
 | `cheeks` | `true` o `false` | mejillas |
 | `pupil`, `pupil_size` | `none`, `round`, `slit`, `shine`; 10 a 90 | la pupila y cuánto del ojo ocupa, en % |
+| `gesture` | `auto`, `none`, `hop`, `shake`, `sink`, `jump`, `lean`, `doze`, `sweep`, `away`, `roll`, `stare`, `beat`, `drop`, `waddle` | lo que hace al llegar: abajo están todos |
 | `eye.shape` | `round`, `heart`, `star`, `cross`, `arc` | la forma |
 | `eye.count` | 1 o 2 | uno es un cíclope |
 | `eye.width`, `eye.height` | 1 a 120 | ancho y alto. Cada unidad son 2,6 píxeles: 26 es un ojo de 68 |
@@ -177,6 +178,28 @@ deja el valor de fábrica.
 De fábrica: dos ojos `round` de 26 × 30 con `corner` 42 y `gap` 42, abiertos del
 todo, color `#00beff`, un parpadeo cada 3800 ms, y sin boca, mejillas ni pupila.
 `color2` es negro si falta.
+
+Con `auto`, que es lo de fábrica, el gesto sale del nombre de la expresión:
+
+| gesto | qué hace | es el de |
+|---|---|---|
+| `hop` | da dos saltos | `happy` |
+| `shake` | tiembla de rabia | `angry` |
+| `sink` | se hunde despacio y mira abajo | `sad` |
+| `jump` | crece de golpe, del susto | `surprised` |
+| `lean` | ladea la cabeza | `curious` |
+| `doze` | cabecea y se despierta | `sleepy` |
+| `sweep` | mira a un lado y al otro | `suspicious` |
+| `away` | mira a otra parte | `huraño` |
+| `roll` | pone los ojos en blanco | |
+| `stare` | entrecierra los ojos | |
+| `beat` | late como un corazón | |
+| `drop` | se cae y queda torcida | |
+| `waddle` | se balancea | |
+
+Un nombre que no esté en la tabla no hace ninguno, así que una cara inventada elige
+el suyo: `"gesture": "roll"`. Mientras escucha o piensa no hay gestos. Al hablar en
+voz alta la boca sigue la voz, y una cara sin boca saca una mientras tanto.
 
 La pupila sigue la mirada. `cross` y `arc` son trazos: no llevan párpados ni
 pupila.

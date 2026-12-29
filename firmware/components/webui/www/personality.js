@@ -241,6 +241,13 @@ const LOOK = [
       ['open', 'Abierta'], ['cat', 'De gato'], ['teeth', 'Con dientes']]],
     ['cheeks', 'Mejillas', 'check'],
   ]],
+  ['Al llegar', [
+    // Only the buddy does it: the drawing on this page stays where it is.
+    ['gesture', 'Gesto', [['auto', 'El de su nombre'], ['none', 'Ninguno'], ['hop', 'Salta de alegría'], ['shake', 'Tiembla'],
+      ['sink', 'Se hunde'], ['jump', 'Da un respingo'], ['lean', 'Ladea la cabeza'], ['doze', 'Cabecea de sueño'],
+      ['sweep', 'Mira a los lados'], ['away', 'Mira a otro lado'], ['roll', 'Pone los ojos en blanco'],
+      ['stare', 'Entrecierra los ojos'], ['beat', 'Late'], ['drop', 'Se cae'], ['waddle', 'Se balancea']]],
+  ]],
 ];
 const own = (f) => f.lights !== null;
 const lit = (f) => own(f) && f.lights.anim !== 'off';

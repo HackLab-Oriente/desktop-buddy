@@ -181,6 +181,13 @@ jobs:
             test_face.cpp ../components/expressions/face_model.cpp \
             ../components/expressions/mood_model.cpp -lcjson -o test_face
           ./test_face
+          c++ -std=c++17 -Wall -Wextra -O1 \
+            -fsanitize=address,undefined -fno-sanitize-recover=all \
+            -I../components/pack -I../components/expressions -I../components/expressions/include \
+            -I/usr/include/cjson \
+            test_face_motion.cpp ../components/expressions/face_model.cpp \
+            ../components/expressions/mood_model.cpp -lcjson -o test_face_motion
+          ./test_face_motion
 
       - name: Sentences (with sanitizers)
         # Banks and Markov settings come from the pack too. It also loads the

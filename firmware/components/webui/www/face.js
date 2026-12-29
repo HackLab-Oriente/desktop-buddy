@@ -10,7 +10,7 @@ export const EYE = {
 };
 export const REST = {
   blink_ms: 3800, color: '#00beff', color2: '#b14dff', fill: 'shade', flow: false,
-  mouth: 'none', cheeks: false, pupil: 'none', pupil_size: 45, mood: '',
+  mouth: 'none', cheeks: false, pupil: 'none', pupil_size: 45, gesture: 'auto', mood: '',
 };
 export const LIGHTS = { anim: 'breathe', period_ms: 3200, floor: 0.06, dir: 'cw', spread: false, colors: [] };
 
@@ -30,6 +30,7 @@ export const WORDS = {
   fill: ['shade', 'two', 'rainbow'],
   mouth: ['none', 'smile', 'sad', 'flat', 'open', 'cat', 'teeth'],
   pupil: ['none', 'round', 'slit', 'shine'],
+  gesture: ['auto', 'none', 'hop', 'shake', 'sink', 'jump', 'lean', 'doze', 'sweep', 'away', 'roll', 'stare', 'beat', 'drop', 'waddle'],
   anim: ['solid', 'breathe', 'spin', 'pulse', 'flow', 'off'],
   dir: ['cw', 'ccw'],
 };

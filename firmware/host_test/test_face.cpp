@@ -116,7 +116,7 @@ static int test_what_it_looks_like() {
 // is how it was drawn until it had to fit in every frame.
 static void slow_eye(uint16_t* fb, const Emotion& em, int side, float open_pct, float gx, float gy) {
   const EyeStyle& e = em.eye;
-  const EyeBox b = eye_box(e, side, open_pct, gx, gy);
+  const EyeBox b = eye_box(em, side, open_pct, gx, gy);
   const float cy = b.cy + b.full / 2 - b.open / 2, hw = b.w / 2, hh = b.open / 2;
   const float r = lesser(b.w * (e.corner / 100.f), lesser(hh, hw));
   const float brow = e.brow && has_lids(e.shape) ? b.open * kBrowDepth : 0.f;
