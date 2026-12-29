@@ -226,7 +226,7 @@ jobs:
         run: |
           c++ -std=c++17 -Wall -Wextra \
             -fsanitize=address,undefined -fno-sanitize-recover=all \
-            -Istubs -I../components/config/include -I../components/webui/include \
+            -Istubs -I../components/config/include -I../components/webui \
             -I../components/bus/include -I/usr/include/cjson \
             test_config.cpp ../components/config/config.cpp ../components/config/access.cpp \
             ../components/bus/bus.cpp -lcjson -o test_config
@@ -383,7 +383,7 @@ jobs:
         run: |
           c++ -std=c++17 -Wall -Wextra \
             -fsanitize=address,undefined -fno-sanitize-recover=all \
-            -I../components/webui/include test_urldecode.cpp -o test_urldecode
+            -I../components/webui test_urldecode.cpp -o test_urldecode
           ./test_urldecode
 
       - name: Payload Parser (with sanitizers)
@@ -392,7 +392,7 @@ jobs:
         run: |
           c++ -std=c++17 -Wall -Wextra \
             -fsanitize=address,undefined -fno-sanitize-recover=all \
-            -I../components/webui/include test_payload_parser.cpp -o test_payload_parser
+            -I../components/webui test_payload_parser.cpp -o test_payload_parser
           ./test_payload_parser
 
       - name: WebUI HTTP utilities (with sanitizers)
@@ -400,7 +400,7 @@ jobs:
         run: |
           c++ -std=c++17 -Wall -Wextra \
             -fsanitize=address,undefined -fno-sanitize-recover=all \
-            -I../components/webui/include test_webui.cpp -o test_webui
+            -I../components/webui test_webui.cpp -o test_webui
           ./test_webui
 
       - name: Portal form (with sanitizers)
@@ -430,7 +430,7 @@ jobs:
         run: |
           c++ -std=c++17 -Wall -Wextra \
             -fsanitize=address,undefined -fno-sanitize-recover=all \
-            -I../components/senses/include test_touch_fsm.cpp -o test_touch_fsm
+            -I../components/senses test_touch_fsm.cpp -o test_touch_fsm
           ./test_touch_fsm
 
       - name: WiFi portal policy (with sanitizers)

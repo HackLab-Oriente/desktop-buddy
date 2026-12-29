@@ -28,6 +28,7 @@
 #include "face_model.h"
 #include "face_paint.h"
 #include "hearing_show.h"
+#include "net.h"
 
 #include <atomic>
 #include <cmath>
@@ -43,7 +44,6 @@
 #include "esp_mac.h"
 #include "esp_random.h"
 #include "esp_timer.h"
-#include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -787,12 +787,8 @@ void face_start() {
   
   bus().subscribe("config.setup", [](const Event& ev) {
     std::lock_guard<std::mutex> lock(s_qr_mu);
-    wifi_config_t ap_cfg;
-    if (esp_wifi_get_config(WIFI_IF_AP, &ap_cfg) == ESP_OK) {
-        snprintf(s_ap_qr, sizeof(s_ap_qr), "WIFI:T:WPA;S:%s;P:%s;;", ev.payload.c_str(), reinterpret_cast<char*>(ap_cfg.ap.password));
-    } else {
-        snprintf(s_ap_qr, sizeof(s_ap_qr), "WIFI:T:WPA;S:%s;P:;;", ev.payload.c_str());
-    }
+    snprintf(s_ap_qr, sizeof(s_ap_qr), "WIFI:T:WPA;S:%s;P:%s;;", ev.payload.c_str(),
+             wifi_portal_password().c_str());
     s_say_until = 0;   // the QR is the cue to let go of BOOT; it cannot wait 8 s
     s_ap_mode = true;
     s_dirty = true;

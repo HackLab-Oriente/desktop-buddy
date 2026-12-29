@@ -43,6 +43,12 @@ void wifi_announce();
 // The buddy is an access point right now, or is becoming one.
 bool wifi_portal_up();
 
+// The key of the buddy's own access point, for the QR; empty if the driver will
+// not give it. Only means something from config.setup to config.closed. Whoever
+// shows it asks here: an event would hand it to the packs, which hear the whole
+// bus. Never log it.
+std::string wifi_portal_password();
+
 // Where the buddy is on its own access point: 192.168.4.1, host order.
 constexpr uint32_t kPortalAddress = 0xC0A80401;
 
