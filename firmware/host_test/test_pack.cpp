@@ -335,6 +335,10 @@ static int test_voices() {
   const packparse::Voices v = packparse::parse_voices(R"({"voice":{"elevenlabs":"AbCdEf0123456789wxYZ","openai":"marin"}})");
   CHECK(v.elevenlabs == "AbCdEf0123456789wxYZ" && v.openai == "marin");
   CHECK(packparse::parse_voices(R"({"voice":{"elevenlabs":"a/b","openai":"cedar"}})").openai == "cedar");
+  const std::string longest(64, 'a');   // as many as the settings page takes
+  CHECK(packparse::parse_voices(R"({"voice":{"elevenlabs":")" + longest + "\"}}").elevenlabs == longest);
+  CHECK(packparse::parse_voices(R"({"voice":{"voice_id":"warm_host"}})").ignored);
+  CHECK(!v.ignored && !packparse::parse_voices("{}").ignored);
   // It goes into a URL as it is: no path, no query and no line of its own.
   for (const std::string& none : {std::string(), std::string("{}"), std::string(R"({"voice":"abc"})"),
                                   std::string(R"({"voice":{"elevenlabs":7}})"),

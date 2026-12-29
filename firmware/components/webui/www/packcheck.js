@@ -211,7 +211,8 @@ export function checkPack(files) {
   const { voice } = manifest;
   if (voice !== undefined && !isObject(voice)) warn('pack.json', 'voice: tiene que ser un objeto: { … }.');
   for (const [key, id] of Object.entries(isObject(voice) ? voice : {})) {
-    if (!VOICES.includes(key)) warn('pack.json', `voice.${key}: solo hay ${VOICES.join(' y ')}.`);
+    if (key === 'mode') warn('pack.json', 'voice.mode: el buddy todavía no lo lee.');
+    else if (!VOICES.includes(key)) warn('pack.json', `voice.${key}: solo hay ${VOICES.join(' y ')}.`);
     else if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(id)) {
       warn('pack.json', `voice.${key}: ${key === 'openai' ? 'es una palabra, como "marin"' : 'es el «voice ID», letras y números, no el nombre'}. Así escrito, habla con la voz del dueño.`);
     }

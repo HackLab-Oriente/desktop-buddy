@@ -125,15 +125,32 @@ int main() {
     check(VoiceChoice::try_own(packs, voice_error::kPlan, false), "not in the plan: the owner's");
     check(VoiceChoice::try_own(packs, voice_error::kBadReply, false), "no such voice: the owner's");
     check(!VoiceChoice::try_own(packs, voice_error::kPlan, true), "never twice what was heard");
-    check(!VoiceChoice::try_own(packs, voice_error::kAuth, false), "a bad key is bad for both");
+    // ElevenLabs refuses a professional voice to a free account with a 403, which
+    // reads as a bad key. The buddy was mute for as long as that pack was in use.
+    check(VoiceChoice::try_own(packs, failure(403, R"({"detail":{"status":"only_for_creator+"}})"), false),
+          "not in the plan, said as a 403");
+    check(!VoiceChoice::try_own(packs, voice_error::kTimeout, false), "no network for either");
     check(!VoiceChoice::try_own(packs, nullptr, false), "it was said");
     check(!VoiceChoice::try_own(alone, voice_error::kPlan, false), "there is no other voice");
-    choice.refused(packs, 1000);
+    choice.refused(packs, true, 1000);
+    check(choice.replaced(packs, 1001), "and the page says so");
     check(choice.pick(packs, 1001).voice == "own", "then it does not ask again");
     check(choice.pick(packs, 1000 + VoiceChoice::kRestMs).voice == "packs", "until a while later");
     SpeechAccess other = packs;
     other.voice = "another";
     check(choice.pick(other, 1001).voice == "another", "another pack is not to blame");
+    other = packs;
+    other.api_key = "of a paid account";
+    check(choice.pick(other, 1001).voice == "packs", "a new key was never tried");
+    other = packs;
+    other.provider = SpeechProvider::kOpenAi;
+    check(choice.pick(other, 1001).voice == "packs", "nor another provider");
+    other = packs;
+    other.own_voice = "packs";
+    check(!choice.replaced(other, 1001), "the owner chose the same one");
+    choice.refused(packs, false, 1000);
+    check(choice.pick(packs, 1001).voice == "own", "both refused: one request for each sentence");
+    check(!choice.replaced(packs, 1001), "and it is not the voice of the pack");
     check(choice.pick(alone, 1001).voice == "own", "without a voice in the pack");
   }
 

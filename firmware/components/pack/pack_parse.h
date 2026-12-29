@@ -249,23 +249,28 @@ inline std::string parse_language(const std::string& manifest) {
 struct Voices {
   std::string elevenlabs;
   std::string openai;
+  bool ignored = false;   // it brings one that is not used
 };
 
 // One goes into a URL and the other into a request, as they are. The same rule as
 // voice_ok() in config.cpp.
+constexpr size_t kMaxVoice = 64;
+
 inline Voices parse_voices(const std::string& manifest) {
   Voices out;
   cJSON* root = depth_ok(manifest.c_str()) ? cJSON_Parse(manifest.c_str()) : nullptr;
   const cJSON* voice = cJSON_GetObjectItemCaseSensitive(root, "voice");
-  get_string(voice, "elevenlabs", out.elevenlabs);
-  get_string(voice, "openai", out.openai);
+  const bool brings = voice != nullptr;
+  get_string(voice, "elevenlabs", out.elevenlabs, kMaxVoice);
+  get_string(voice, "openai", out.openai, kMaxVoice);
   cJSON_Delete(root);
   for (std::string* v : {&out.elevenlabs, &out.openai}) {
-    bool ok = v->size() <= 64;
+    bool ok = true;
     for (const char c : *v)
       ok &= (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '-' || c == '_';
     if (!ok) v->clear();
   }
+  out.ignored = brings && out.elevenlabs.empty() && out.openai.empty();
   return out;
 }
 

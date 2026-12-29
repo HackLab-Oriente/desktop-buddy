@@ -393,6 +393,7 @@ const char* read_pack(const std::string& base, Tables* out) {
   out->language = packparse::parse_language(json);
   if (out->language.empty()) ESP_LOGI(TAG, "pack.json: no language of two letters, so the voice guesses it");
   out->voices = packparse::parse_voices(json);
+  if (out->voices.ignored) ESP_LOGW(TAG, "pack.json: nothing to use in \"voice\", so it is the owner's");
   out->moments = packparse::parse_moments(json);
   out->phrases = packparse::parse_phrases(json);
   // The sentences go with the expressions the buddy ends up with.

@@ -115,6 +115,7 @@ La regla, para no discutirla caso por caso:
 |---|---|
 | WiFi, claves de API, proveedores | prompt de sistema, expresiones |
 | qué pack está activo | reflejos Berry, frases, sonidos |
+| la voz de respaldo | con qué voz habla |
 | nombre del dispositivo | la gramática de las tarjetas NFC |
 
 Este límite se rompe callado: el día que el prompt de sistema acabe en NVS
@@ -159,8 +160,9 @@ no se eligen: van con el firmware, que es el que sabe hablar con ellos. `voice`
 no sale en `GET /config` si el firmware se compiló sin voz. Cuando la última
 frase no se pudo pronunciar trae además `problem`, con las palabras de
 `voice.error`, o `no_audio` si no arrancó el micrófono o el parlante. Si el pack
-en uso trae su propia voz, el proveedor lleva `pack_voice`, solo de lectura, y
-`pack_refused` dice que el proveedor la rechazó y se usa la de aquí.
+en uso trae su propia voz, sale en `voice.elevenlabs.pack_voice` o en
+`voice.openai.pack_voice`, solo de lectura. `voice.pack_refused` dice que el
+proveedor no pudo usarla y que por diez minutos suena la de aquí.
 
 **Los proveedores se validan contra una lista, no son texto libre.** Una errata
 en `"opanai"` no debe descubrirse como un 401 raro tres capas más abajo; se

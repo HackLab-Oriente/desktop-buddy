@@ -602,13 +602,14 @@ bool say(const std::string& text) {
   };
   const char* reason = speak(access, text, sink);
   if (VoiceChoice::try_own(access, reason, first_us != 0) && s_playback == Playback::kFilling) {
-    ESP_LOGW(TAG, "the voice of the pack was refused (%s): using the owner's", reason);
+    ESP_LOGW(TAG, "the voice of the pack was refused (%s): trying the owner's", reason);
     const SpeechAccess packs = access;
     access.voice = access.own_voice;
     reason = speak(access, text, sink);
-    if (!reason && first_us) {
+    const bool worked = !reason && first_us;
+    if (worked || VoiceChoice::is_refusal(reason)) {
       std::lock_guard<std::mutex> lock(s_mu);
-      s_choice.refused(packs, esp_timer_get_time() / 1000);
+      s_choice.refused(packs, worked, esp_timer_get_time() / 1000);
     }
   }
   if (first_us)
@@ -756,7 +757,7 @@ bool voice_pack_refused() {
   if (!s_started) return false;
   const SpeechAccess access = s_cfg.speaking();
   std::lock_guard<std::mutex> lock(s_mu);
-  return s_choice.resting(access, esp_timer_get_time() / 1000);
+  return s_choice.replaced(access, esp_timer_get_time() / 1000);
 }
 
 }  // namespace buddy

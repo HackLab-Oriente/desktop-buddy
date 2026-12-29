@@ -101,7 +101,7 @@ const PARTS = [
       if (!without.length && voice.problem) {
         return 'La última frase no sonó: ' + (NOT_SAID[voice.problem] || 'el servicio no la aceptó');
       }
-      if (!without.length && voice.pack_refused) return SPEECH[voice.tts] + ' no aceptó la voz del pack: habla con la tuya';
+      if (!without.length && voice.pack_refused) return SPEECH[voice.tts] + ' no pudo usar la voz del pack: habla con la tuya';
       return without.length ? 'Falta la clave de ' + without.map((p) => SPEECH[p]).join(' y la de ')
         : names.map((p) => SPEECH[p]).join(' y ');
     },

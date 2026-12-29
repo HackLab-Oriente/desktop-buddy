@@ -26,25 +26,45 @@ class VoiceChoice {
     return access;
   }
 
-  // Whether to say it again with the owner's voice. `sounded`: some of it was already
-  // heard, or paid. Without network, or with a bad key, the other voice fails the same.
-  static bool try_own(const SpeechAccess& used, const char* reason, bool sounded) {
-    return reason && !sounded && !used.own_voice.empty() && used.own_voice != used.voice &&
-           (!strcmp(reason, voice_error::kPlan) || !strcmp(reason, voice_error::kBadReply));
+  // The provider answered that it will not. Also with 401 and 403: ElevenLabs gives
+  // them for a voice that is not in the plan, and they look like a bad key.
+  static bool is_refusal(const char* reason) {
+    return reason && (!strcmp(reason, voice_error::kPlan) || !strcmp(reason, voice_error::kBadReply) ||
+                      !strcmp(reason, voice_error::kAuth));
   }
 
-  // The owner's voice worked right after this one did not, so it was the voice.
-  void refused(const SpeechAccess& used, int64_t now_ms) {
-    voice_ = used.voice;
+  // Whether to say it again with the owner's voice. `sounded`: some of it was already heard.
+  static bool try_own(const SpeechAccess& used, const char* reason, bool sounded) {
+    return is_refusal(reason) && !sounded && has_other(used);
+  }
+
+  // The provider would not say it with this voice. `own_worked`: with the owner's it
+  // did, so it was the voice. If not, it rests all the same: with both refused, every
+  // sentence would cost two requests.
+  void refused(const SpeechAccess& used, bool own_worked, int64_t now_ms) {
+    used_ = used;
+    own_worked_ = own_worked;
     until_ms_ = now_ms + kRestMs;
   }
 
+  // With another key or provider it was never tried.
   bool resting(const SpeechAccess& access, int64_t now_ms) const {
-    return !access.own_voice.empty() && access.voice == voice_ && now_ms < until_ms_;
+    return now_ms < until_ms_ && has_other(access) && access.voice == used_.voice &&
+           access.provider == used_.provider && access.api_key == used_.api_key;
+  }
+
+  // The owner's voice is what is heard in its place. For the settings page.
+  bool replaced(const SpeechAccess& access, int64_t now_ms) const {
+    return own_worked_ && resting(access, now_ms);
   }
 
  private:
-  std::string voice_;
+  static bool has_other(const SpeechAccess& access) {
+    return !access.own_voice.empty() && access.own_voice != access.voice;
+  }
+
+  SpeechAccess used_{};
+  bool own_worked_ = false;
   int64_t until_ms_ = 0;
 };
 
