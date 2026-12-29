@@ -49,7 +49,8 @@ class TalkGate {
 
  private:
   // From the assembled buddy, by the button: a voice peaks at -23 to -32 dBFS, and the
-  // quietest piece of the room at -66 to -70. From across a table it is 10 to 15 less.
+  // quietest piece of the room at -66 to -70. After the wake word,
+  // from farther away: understood at -33 to -43, not at -53.
   static constexpr float kLowestFloor = -66;
   static constexpr float kRiseDb = 0.032f;       // 1 dB a second
   static constexpr float kStartDb = 11;

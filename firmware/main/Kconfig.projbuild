@@ -168,7 +168,7 @@ config BUDDY_WAKE_WORD
       Say "Hey, Buddy" and go on talking, without the button. The microphone
       is always on, and what it hears stays on the board until it hears the
       word and somebody talks after it: that recording goes to the provider,
-      and it can be anybody's, or a television's. Costs about 25 KB of internal
+      and it can be anybody's, or a television's. Costs about 8 KB of internal
       RAM. Use sdkconfig.defaults.wake, which also picks the word, and flash
       everything the first time: the model has its own partition.
 
