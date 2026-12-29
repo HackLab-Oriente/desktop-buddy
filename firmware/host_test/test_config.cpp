@@ -22,7 +22,9 @@ void check(bool ok, const std::string& what) {
   if (!ok) failed++;
 }
 
-const Config kFactory = {"buddy-a3f2", "claude-haiku-5-5", "", "pin", "", "zero", "", "", "24", "idle", "line"};
+const Config kFactory = {"buddy-a3f2", "claude-haiku-5-5", "", "pin", "", "zero",
+                         "elevenlabs", "elevenlabs", "", "voz1", "", "marin",
+                         "", "", "24", "idle", "line"};
 
 ConfigChange parsed(const std::string& json) {
   ConfigChange change;
@@ -36,7 +38,8 @@ void refused(const std::string& json, const std::string& expected) {
   std::string field;
   const bool ok = config_parse(json.data(), json.size(), &change, &field);
   check(!ok && field == expected, expected + " <- " + json.substr(0, 60));
-  check(!change.brain_api_key && !change.wifi && !change.auth_mode && !change.auth_password, "and nothing of it is kept");
+  check(!change.brain_api_key && !change.wifi && !change.auth_mode && !change.auth_password &&
+            !change.elevenlabs_key && !change.openai_key, "and nothing of it is kept");
 }
 
 // What the bus says about it.
@@ -112,6 +115,24 @@ int main() {
   refused(R"({"brain":{"api_key":{}}})", "brain.api_key");
   check(parsed(R"({"wifi":{"ssid":"[[[[\"{{{{","psk":""}})").wifi->ssid == "[[[[\"{{{{", "brackets in a name are not depth");
   check(parsed("{\"brain\":{\"api_key\":\"k\"}} \r\n").brain_api_key == "k", "a line break after it is fine");
+
+  check(applied(R"({"voice":{"stt":"openai","elevenlabs":{"api_key":"el-1"},"openai":{"api_key":"oa-1","voice":"cedar"}}})") ==
+                "voice" &&
+            config_get().stt == "openai" && config_get().tts == "elevenlabs" &&
+            config_get().elevenlabs_key == "el-1" && config_get().openai_key == "oa-1" &&
+            config_get().openai_voice == "cedar" && config_get().elevenlabs_voice == "voz1",
+        "each provider keeps its own key and voice");
+  config_start(kFactory);
+  check(config_get().stt == "openai" && config_get().openai_key == "oa-1", "and they survive a restart");
+  refused(R"({"voice":{"stt":"opanai"}})", "voice.stt");
+  refused(R"({"voice":{"tts":1}})", "voice.tts");
+  refused(R"({"voice":{"api_key":")" + secret + "\"}}", "voice");
+  refused(R"({"voice":{"openai":")" + secret + "\"}}", "voice.openai");
+  refused(R"({"voice":{"openai":{"key":")" + secret + "\"}}}", "voice.openai");
+  refused(R"({"voice":{"elevenlabs":{"api_key":")" + secret + "\\r\\nx: 1\"}}}", "voice.elevenlabs.api_key");
+  // It goes into the URL.
+  refused(R"({"voice":{"elevenlabs":{"voice":"../../user"}}})", "voice.elevenlabs.voice");
+  refused(R"({"voice":{"openai":{"voice":"a b"}}})", "voice.openai.voice");
 
   // The portal asks this too, with a form instead of JSON.
   check(!network_error({"Casa ñ", ""}) && !network_error({"casa", "12345678"}) &&

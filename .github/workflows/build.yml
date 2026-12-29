@@ -50,6 +50,18 @@ jobs:
           target: ${{ matrix.target }}
           path: firmware
 
+      - name: Build what is off by default
+        # The voice, whose wiring in main.cpp nothing else here compiles.
+        uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: v6.1
+          target: ${{ matrix.target }}
+          path: firmware
+          command: >-
+            idf.py -B build-dev -DSDKCONFIG=build-dev/sdkconfig
+            "-DSDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.defaults.esp32s3;sdkconfig.defaults.dev"
+            build
+
       - name: Berry redirects reached the firmware
         # The host test cannot see CMakeLists.txt. Without a redirect the
         # firmware still builds, only without that check.
@@ -237,6 +249,21 @@ jobs:
             -I/usr/include/cjson \
             test_brain_request.cpp ../components/brain/brain_request.cpp -lcjson -o test_brain_request
           ./test_brain_request
+
+      - name: Speech providers (with sanitizers)
+        # What they answer comes from the network, and the audio in it goes to
+        # the speaker.
+        working-directory: firmware/host_test
+        run: |
+          c++ -std=c++17 -Wall -Wextra \
+            -fsanitize=address,undefined -fno-sanitize-recover=all \
+            -I../components/voice -I../components/voice/include -I/usr/include/cjson \
+            test_speech_wire.cpp ../components/voice/speech_wire.cpp -lcjson -o test_speech_wire
+          ./test_speech_wire
+          c++ -std=c++17 -Wall -Wextra -O1 \
+            -fsanitize=address,undefined -fno-sanitize-recover=all \
+            -I../components/voice test_loudness.cpp -o test_loudness
+          ./test_loudness
 
       - name: Actions, countdowns and clock (with sanitizers)
         # What a model may make the buddy do is a closed list, and it can be talked

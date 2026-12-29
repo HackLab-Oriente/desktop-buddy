@@ -9,7 +9,8 @@ Expressions, el adaptador de cerebro cloud y la web de recarga en caliente.
 |---|---|
 | Bus, Berry, web UI, cerebro cloud, tacto, NFC | ✓ |
 | Cara GC9A01 a color | ✓ frame completo + caché PSRAM, **33 fps medidos** |
-| Modelo local / voz | probado en un spike, no integrado / planificado |
+| Voz: pulsar para hablar | probada en hardware con OpenAI; con ElevenLabs, solo desde una computadora. Se activa con `BUDDY_VOICE_ENABLED` |
+| Modelo local | probado en un spike, no integrado |
 | Verificado | en hardware, completo |
 
 ## La capa gráfica
@@ -118,6 +119,10 @@ idf.py -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.esp32s3;sdkco
 Con eso, regenerar es gratis: `fullclean`, `set-target`, y sigues teniendo tu
 red y tu clave.
 
+Una clave que el código que compilas todavía no conoce sale entera en la salida
+de la compilación, como `unknown kconfig symbol`. Pasa al volver a una rama vieja:
+comenta esa línea antes, y no pegues esa salida en ningún sitio.
+
 La clave de API no necesita estar ahí: se pone en `http://<ip>/settings`, se
 guarda en NVS y manda sobre la compilada. Si la compilas de todas formas, **el
 binario es una credencial**: `strings
@@ -171,6 +176,7 @@ components/lines/        las frases del pack: escritas y recombinadas
 components/markov/       el generador que las recombina (librería C)
 components/brain/        contrato de cerebro: adaptador cloud (Claude)
 components/actions/      lo que el buddy hace cuando se lo pide su dueño: una lista cerrada
+components/voice/        micrófono, parlante y los servicios que oyen y hablan (opcional)
 components/timers/       cuentas atrás, y si hay alguien cerca
 components/clock/        la hora local
 components/config/       ajustes del dueño (validación y NVS) y quién puede cambiarlos (contrato en docs/config-api.md)

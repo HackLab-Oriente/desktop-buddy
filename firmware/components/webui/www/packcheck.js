@@ -18,6 +18,7 @@ export const CALLS = ['on', 'emit', 'log', 'say', 'line', 'hint', 'ask', 'pack_l
 export const EVENTS = ['touch.down', 'touch.poke', 'touch.pet', 'touch.hold', 'nfc.tag', 'nfc.text', 'nfc.gone', 'time.synced',
   'timer.done', 'timer.idle', 'timer.active',
   'brain.ask', 'brain.owner', 'brain.thinking', 'brain.reasoned', 'brain.reply', 'brain.error', 'brain.idle',
+  'voice.listening', 'voice.thinking', 'voice.idle', 'voice.error',
   'face.emotion', 'face.say', 'face.look', 'face.clock', 'led.mood', 'speech.say', 'speech.line', 'boot.status', 'boot.ready',
   'system.reload', 'config.changed', 'config.setup', 'config.closed', 'pack.changed', 'pack.failed'];
 const MODULES = ['string', 'math', 'json', 'time'];
@@ -201,6 +202,10 @@ export function checkPack(files) {
     warn('pack.json', 'id: usa minúsculas sin tildes, números y guiones, como "mi-gata".');
   }
   if (typeof manifest.api_level === 'number' && manifest.api_level > LIMITS.api) error('pack.json', `api_level: pide la versión ${manifest.api_level} y este buddy tiene la ${LIMITS.api}.`);
+
+  if (manifest.language !== undefined && !(typeof manifest.language === 'string' && /^[a-z]{2}$/.test(manifest.language))) {
+    warn('pack.json', 'language: son las dos letras del idioma en que le hablan, como "es". Así escrito, no se usa.');
+  }
 
   const { brain } = manifest;
   if (brain !== undefined && !isObject(brain)) {

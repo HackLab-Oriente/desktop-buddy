@@ -17,3 +17,9 @@ CONFIG_MBEDTLS_CUSTOM_MEM_ALLOC=y
 # The S3 has ECC acceleration, so the TLS handshake is fast — but keep the
 # generous watchdog window; it costs nothing.
 CONFIG_ESP_TASK_WDT_TIMEOUT_S=15
+# What lwIP holds and the frames WiFi receives go to PSRAM first, and to internal
+# RAM without it. The frames it sends and its ten fixed buffers stay in internal
+# RAM. On the bench, three pages of the web UI opening while somebody talked left
+# 3 KB of it. Keep SPIRAM_IGNORE_NOTFOUND with this: without it WiFi changes to
+# fixed buffers for sending, 25 KB of internal RAM.
+CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y

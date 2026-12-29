@@ -88,13 +88,20 @@ la copia. Si el pack activo falta o no carga, el buddy arranca con `zero`.
 - `id`: kebab-case, igual al nombre del directorio.
 - `api_level`: la versión de la API de scripts del framework a la que apunta
 el pack, hoy `1`. El loader rechaza packs del futuro.
+- `language`: el idioma en que le hablan, con las dos letras de ISO 639-1 (`es`).
+Se le dice a quien transcribe la voz: sin él, una palabra corta dicha en voz baja
+puede volver vacía o en otro idioma. Si el proveedor no conoce el código, se
+pregunta otra vez sin él. Quien le hable en otro idioma a ese pack
+puede salir mal transcrito; para que lo adivine, quita el campo.
 - `brain.system_prompt`: quién es el buddy y cómo habla, incluido el idioma en
-que responde (`language` todavía no lo decide). Va con cada pregunta, hasta 1024
+que responde (`language` no lo decide). Va con cada pregunta, hasta 1024
 bytes en UTF-8. El firmware le añade después cómo tiene que hablar. Si falta
 o no sirve, usa un carácter mínimo propio y lo dice en el log.
 - `brain.guardrails`: **todavía no se lee**, y el log lo avisa. Se concatenarán de forma no
 negociable después del prompt — los packs tipo kiosco (de cara al público) viven
 o mueren por este campo. Mientras tanto, esas reglas van en `system_prompt`.
+- `voice`: **todavía no se lee**. La voz la elige el dueño en los ajustes del
+buddy, y es la misma con todos los packs.
 - `voice.mode`: `"live"` (siempre TTS), `"cached-first"` (reproduce un
 archivo de media si el reflejo lo nombra, TTS si no).
 
@@ -190,8 +197,8 @@ expresiones del pack usar ([#74](https://github.com/HackLab-Oriente/desktop-budd
 - **Un reflejo manda más**: el que escuche el mismo evento y cambie la cara, gana.
 
 `listening` y `thinking` valen solo para lo que se le dice al buddy de viva voz. Cuando la pregunta sale de
-un reflejo, la cara la pone el reflejo, como hasta ahora. El buddy todavía no tiene
-micrófono: nadie publica aún esos eventos.
+un reflejo, la cara la pone el reflejo, como hasta ahora. Hace falta un
+buddy con micrófono.
 
 ### Las frases del firmware
 
@@ -408,7 +415,7 @@ en un espacio de nombres abierto que cada pack llena.
 ```
 
 El nombre de un mood es contenido del pack, no parte del esquema: se escribe en
-el idioma que declare `pack.json`, como en el ejemplo anterior. `packs/zero` los
+el idioma del pack, como en el ejemplo anterior. `packs/zero` los
 declara en inglés por ser el pack de referencia del repositorio, donde conviven
 con los cuatro nombres que el firmware trae de suelo; es una convención de este
 pack y no una exigencia del formato.
@@ -821,7 +828,7 @@ buddy.hint(text)                  # ✅ publica face.say: solo pantalla, nunca s
 
 buddy.sense(name)                 # lectura cacheada de un sensor; nil si falta o está vieja
 buddy.sense([n1, n2])             # varios de golpe -> map, una sola llamada
-buddy.lang                        # active language code, from pack + device config
+buddy.lang                        # active language code, from pack
 buddy.pack.meta                   # own manifest as a map
 buddy.pack_load(id)               # ✅ pide cambiar de pack; ocurre DESPUÉS del dispatch
 ```
@@ -1019,7 +1026,7 @@ acentos: ver «Nombres de archivo con acentos».
 m5stack-avatar) vs sprite-sheet, o ambos.
 - Semántica del cambio de pack: hoy se pierden las variables de los reflejos y
 la cara vuelve a `neutral`; los ajustes del buddy se quedan. Falta decidir qué
-pasa con lo que aún no existe, como el volumen o el idioma.
+pasa con lo que aún no existe, como el volumen. El idioma en que le hablan ya cambia con el pack.
 - Formato de las animaciones de entrada/salida: GIF es la recomendación, sin
 medir. Pendiente del spike de decodificación en el S3.
 - Multi-pack: una personalidad activa + "packs de contenido" pasivos, ¿o

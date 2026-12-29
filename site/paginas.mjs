@@ -46,7 +46,7 @@ export const secciones = [
       { titulo: 'Firmware', paginas: [
         { slug: 'firmware', titulo: 'Guía del firmware', fuente: 'firmware/README.md', desc: 'Compilar, configurar, probar.', aviso: 'nfc' },
         { slug: 'firmware-por-dentro', titulo: 'El firmware por dentro', html: 'docs/firmware-architecture.html', desc: 'El bus en marcha, las tareas y las emociones dibujándose.' },
-        { slug: 'configuracion', titulo: 'API de configuración', fuente: 'docs/config-api.md', estado: 'propuesta', desc: 'Contrato entre firmware y web. Falta la voz.' },
+        { slug: 'configuracion', titulo: 'API de configuración', fuente: 'docs/config-api.md', estado: 'propuesta', desc: 'Contrato entre firmware y web.' },
       ] },
       { titulo: 'Diseño', paginas: [
         { slug: 'arquitectura', titulo: 'Producto y arquitectura', fuente: 'docs/architecture.md', desc: 'El documento fundacional, con los hitos M0 a M4.' },

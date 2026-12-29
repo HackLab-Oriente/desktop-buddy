@@ -3,13 +3,13 @@
 // Everything talks through the event bus; nothing here calls a driver directly.
 //
 // Consumes: brain.reply  (the {emotion, utterance} contract, fanned out)
-//           speech.say   (routed to face.say until voice subscribes too)
+//           speech.say   (routed to face.say; voice says it out loud)
 //           speech.line  (a sentence of the pack's, out through speech.say)
 //           face.emotion (which face a speech.line with no name is for, and
 //                          which one to go back to after a moment)
 //           voice.listening · voice.thinking  (the face the pack has for them)
 //           voice.idle · brain.idle  (and the one there was, if none came since)
-//           timer.done   (puts the face for it, and says so)
+//           timer.done   (puts the face for it)
 //           timer.idle   (shows the clock, if the owner wants it)
 //           brain.thinking · brain.idle  (only on a board with NO reflexes, to
 //                          map the brain's mood intent to the built-in moods)
@@ -44,6 +44,7 @@
 #include "senses.h"
 #include "timer_text.h"
 #include "timers.h"
+#include "voice.h"
 #include "webui.h"
 
 #include "cJSON.h"
@@ -102,6 +103,11 @@ constexpr bool boot_pin_is_free(int pin) {
                    CONFIG_BUDDY_RC522_MOSI, CONFIG_BUDDY_RC522_CS,
                    CONFIG_BUDDY_RC522_RST,
 #endif
+#if CONFIG_BUDDY_VOICE_ENABLED
+                   CONFIG_BUDDY_VOICE_BCLK, CONFIG_BUDDY_VOICE_WS,
+                   CONFIG_BUDDY_VOICE_DIN, CONFIG_BUDDY_VOICE_DOUT,
+                   CONFIG_BUDDY_VOICE_AMP_SD, CONFIG_BUDDY_VOICE_PTT,
+#endif
                   })
     if (pin == used) return false;
   return true;
@@ -155,12 +161,15 @@ void begin_moment(buddy::Moment moment) {
   buddy::bus().publish("face.emotion", face);
 }
 
-std::string timer_text(uint32_t seconds) {
-  return buddy::timer_done_text(seconds, buddy::pack_phrase(buddy::Phrase::kTimer));
-}
-
 // Not by the bus: with it full, a countdown would end without a word.
-void timer_over(uint32_t seconds) { buddy::face_notice(timer_text(seconds)); }
+void timer_over(uint32_t seconds) {
+  const std::string text =
+      buddy::timer_done_text(seconds, buddy::pack_phrase(buddy::Phrase::kTimer));
+  buddy::face_notice(text);
+#if CONFIG_BUDDY_VOICE_ENABLED
+  buddy::voice_notice(text);
+#endif
+}
 
 // `face`: the one s_face goes back to.
 void end_moment(const std::string &face) {
@@ -178,13 +187,20 @@ void say_line(const buddy::Event &ev) {
 }
 
 #if CONFIG_MBEDTLS_CUSTOM_MEM_ALLOC
-// TLS needs tens of KB, and WiFi and DMA cannot leave the internal RAM: with
+// TLS needs tens of KB, and what WiFi sends and DMA cannot leave the internal RAM: with
 // both in it, a question left 8-12 KB free. A board without PSRAM still works.
 void *tls_calloc(size_t n, size_t size) {
   return heap_caps_calloc_prefer(n, size, 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT,
                                  MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
 }
 #endif
+
+// The same for JSON: a question is a few KB, more than once while it is being
+// written.
+void *json_malloc(size_t n) {
+  return heap_caps_malloc_prefer(n, 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT,
+                                 MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+}
 
 // The one place that says what a buddy is before its owner changes anything.
 void load_config() {
@@ -203,6 +219,14 @@ void load_config() {
 #endif
       .auth_password = "",
       .pack_active = buddy::kFactoryPack,
+      .stt = "elevenlabs",
+      .tts = "elevenlabs",
+      .elevenlabs_key = "",
+      // "Jade", one of the few that ElevenLabs promises not to retire. A free
+      // account cannot use it: https://elevenlabs.io/pricing/api
+      .elevenlabs_voice = "g7LVvkPWALzPxOQbF6OE",
+      .openai_key = CONFIG_BUDDY_OPENAI_API_KEY,
+      .openai_voice = "marin",
       .clock_zone = "",   // unknown: the page takes it from the browser
       .clock_tz = "",
       .clock_format = "24",
@@ -210,6 +234,16 @@ void load_config() {
       .clock_style = "line",
   });
 }
+
+#if CONFIG_BUDDY_VOICE_ENABLED
+buddy::SpeechAccess speech_access(std::string buddy::Config::*provider) {
+  const buddy::Config config = buddy::config_get();
+  if (config.*provider == "openai")
+    return {buddy::SpeechProvider::kOpenAi, config.openai_key, config.openai_voice, buddy::pack_language()};
+  return {buddy::SpeechProvider::kElevenLabs, config.elevenlabs_key, config.elevenlabs_voice,
+          buddy::pack_language()};
+}
+#endif
 
 std::vector<std::string> face_names() {
   std::vector<std::string> names;
@@ -226,6 +260,8 @@ extern "C" void app_main() {
   // from the same heap, so it can be freed here.
   mbedtls_platform_set_calloc_free(tls_calloc, heap_caps_free);
 #endif
+  cJSON_Hooks json = {json_malloc, heap_caps_free};
+  cJSON_InitHooks(&json);
 
   // Not ESP_ERROR_CHECK. NO_FREE_PAGES and NEW_VERSION_FOUND are ordinary
   // outcomes after an OTA or a partition-table change, and aborting here is a
@@ -308,10 +344,9 @@ extern "C" void app_main() {
     if (ev.payload != buddy::brain_error::kBusy) end_moment(s_face.end(buddy::Moment::kThinking));
   });
 
-  // The words are on the screen already, see timer_over(). This is for the rest.
-  buddy::bus().subscribe("timer.done", [](const buddy::Event &ev) {
+  // The words are out already, see timer_over().
+  buddy::bus().subscribe("timer.done", [](const buddy::Event &) {
     buddy::bus().publish("face.emotion", buddy::pack_moment(buddy::Moment::kTimer));
-    buddy::bus().publish("speech.say", timer_text(strtoul(ev.payload.c_str(), nullptr, 10)));
   });
   buddy::bus().subscribe("timer.idle", [](const buddy::Event &) {
     if (buddy::config_get().clock_show == "idle") buddy::bus().publish("face.clock", "idle");
@@ -393,7 +428,7 @@ extern "C" void app_main() {
                emotion->valuestring);
     if (cJSON_IsString(utterance)) {
       ESP_LOGI(TAG, "buddy says: %.120s", utterance->valuestring);
-      buddy::bus().publish("face.say", utterance->valuestring);
+      buddy::bus().publish("speech.say", utterance->valuestring);
     }
     // What ends the thinking spin is a face.emotion whose expression RESOLVES to
     // a mood: led_ring adopts it, but only calls select_mood for a mood the pack
@@ -415,9 +450,8 @@ extern "C" void app_main() {
   });
 
   // speech.say is "these exact words come out", through every channel the
-  // buddy has. Today that is the screen; when voice lands, TTS subscribes here
-  // too and no reflex changes. face.say stays what it always was — screen
-  // only, which is what buddy.hint() publishes.
+  // buddy has: the screen here, and the speaker in voice. face.say stays what
+  // it always was — screen only, which is what buddy.hint() publishes.
   buddy::bus().subscribe("speech.say", [](const buddy::Event &ev) {
     buddy::bus().publish("face.say", ev.payload);
   });
@@ -470,6 +504,24 @@ extern "C" void app_main() {
       .action_prompt = buddy::actions_prompt,
       .act = buddy::actions_run,
   });
+
+#if CONFIG_BUDDY_VOICE_ENABLED
+  // After the brain, which has to be there for the first thing it hears.
+  buddy::voice_start({
+      .pins = {.bclk = CONFIG_BUDDY_VOICE_BCLK,
+               .ws = CONFIG_BUDDY_VOICE_WS,
+               .din = CONFIG_BUDDY_VOICE_DIN,
+               .dout = CONFIG_BUDDY_VOICE_DOUT,
+               .amp_sd = CONFIG_BUDDY_VOICE_AMP_SD,
+               .ptt = CONFIG_BUDDY_VOICE_PTT},
+      .hearing = [] { return speech_access(&buddy::Config::stt); },
+      .speaking = [] { return speech_access(&buddy::Config::tts); },
+      .online = buddy::wifi_online,
+      .ask = [](const std::string& text) {
+        buddy::brain_ask_owner(text);   // it publishes its own errors
+      },
+  });
+#endif
 
   buddy::bus().publish("face.emotion", "neutral");
   // No led.mood here: face.emotion "neutral" makes the ring adopt the neutral

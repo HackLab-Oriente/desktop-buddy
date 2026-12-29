@@ -11,3 +11,6 @@
 CONFIG_BUDDY_WIFI_SSID=""
 CONFIG_BUDDY_WIFI_PASS=""
 CONFIG_BUDDY_ANTHROPIC_API_KEY=""
+
+# La voz, si eliges OpenAI en los ajustes del buddy.
+CONFIG_BUDDY_OPENAI_API_KEY=""

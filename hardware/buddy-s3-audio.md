@@ -1,14 +1,11 @@
 # Audio (INMP441 + MAX98357A) y tarjeta SD — ESP32-S3
 
-> **PROPUESTA, sin verificar.** No hay firmware todavía: ni driver I2S, ni
-> driver de SD, ni entradas en `Kconfig.projbuild`. Estos pines están elegidos
-> esquivando las minas del S3 y las asignaciones que ya existen, pero **nadie
-> ha encendido esto aún**. El RC522 nos acaba de recordar por qué eso importa:
-> el módulo no tenía el pin que la tabla decía. Trata este documento como un
-> plan de cableado, y cámbialo en cuanto la placa diga otra cosa.
->
-> El primer arranque real es la [#10](https://github.com/HackLab-Oriente/desktop-buddy/issues/10)
-> (grabar 3 s y reproducirlos), que es el listón de la sesión 1 para voz.
+> **El audio funciona con estos pines** en el
+> [spike del micro](https://github.com/HackLab-Oriente/desktop-buddy/blob/spike/i2s-mic/spikes/i2s-mic/README.md),
+> y el firmware los trae como valores por defecto en `menuconfig → Desktop Buddy`.
+> Viene apagado: se enciende con `BUDDY_VOICE_ENABLED`, que `sdkconfig.defaults.dev`
+> ya trae puesto. **La tarjeta SD sigue siendo una propuesta**: no tiene driver ni
+> nadie la ha encendido.
 
 ## La decisión que ahorra seis pines
 
@@ -20,7 +17,7 @@ MAX98357A podrían tener cada uno su reloj, pero el diseño del buddy es
 **half-duplex a propósito**: nunca escucha mientras habla (si no, se oye a sí
 mismo). Como jamás van a transmitir a la vez, pueden compartir `BCLK` y `WS`
 y quedarse cada uno con su línea de datos. **4 pines en vez de 6**, y el
-firmware usa un único puerto I2S en modo full-duplex.
+firmware usa un único puerto I2S, que vuelve a montar en cada cambio de sentido.
 
 **2. La SD comparte el bus SPI del RC522.** Esto no es ahorro, es obligación:
 el ESP32-S3 solo tiene **dos** controladores SPI de propósito general (SPI2 y
@@ -42,10 +39,11 @@ propio `CS` — que es exactamente para lo que existe el chip select.
 | I2S datos de entrada | **17** | INMP441 `SD` (el micro habla) |
 | I2S datos de salida | **18** | MAX98357A `DIN` (el buddy habla) |
 | Mute del ampli | **2** | MAX98357A `SD` — ver abajo, no es solo apagado |
+| Botón para hablar | **5** | un pulsador, y su otra pata a GND. Sin resistencia |
 | SD `CS` | **14** | módulo SD `CS` |
 | SD `SCK` / `MISO` / `MOSI` | **39 / 40 / 41** | compartidos con el RC522 |
 
-Quedan libres **1, 5, 6, 13, 47, 48** para sensores I2C, botones y el puerto
+Quedan libres **1, 6, 13, 47, 48** para sensores I2C, botones y el puerto
 de hackeo.
 
 ## Micro INMP441
@@ -138,11 +136,16 @@ y las tarjetas SD son quisquillosas con la señal — cables cortos, y si hay qu
 elegir quién se queda con SPI3 en exclusiva, la SD tiene más derecho que el
 RC522.
 
-## Qué falta para que esto sea real
+## Probarlo
 
-1. Entradas en `firmware/main/Kconfig.projbuild` para estos pines (hoy no
-   existen: se cambiarían recompilando, que va contra las reglas de la casa).
-2. Un firmware de prueba aislado por subsistema, como pide el plan de la
-   sesión 1 — no meterlo en la app principal, donde un fallo es ambiguo.
-3. Los eventos `voice.*`, que tampoco existen todavía
-   ([#9](https://github.com/HackLab-Oriente/desktop-buddy/issues/9)).
+Mantén el botón, habla y suelta. El log dice cuánto grabó, con qué nivel y qué
+entendió:
+
+| lo que dice | qué significa |
+|---|---|
+| `peak` entre −30 y −12 dBFS | bien |
+| `peak` por debajo de −45 | habla más cerca |
+| `nothing: check the microphone's SD` | no llegan datos: revisa `SD` en GPIO 17 y `L/R` a GND |
+
+El gesto está por decidir: el diseño pedía la almohadilla táctil (GPIO 4), que ya
+usan las caricias y el gesto de 10 s. El pin del botón se cambia en `menuconfig`.

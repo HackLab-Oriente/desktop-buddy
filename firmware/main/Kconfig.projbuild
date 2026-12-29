@@ -20,6 +20,13 @@ config BUDDY_ANTHROPIC_API_KEY
       Leave it empty and set the key there: one compiled in can be read out
       of the binary, which then must not be shared.
 
+config BUDDY_OPENAI_API_KEY
+    string "OpenAI API key, for the voice"
+    default ""
+    help
+      The factory default, with the same warning as the one above. It does not
+      choose OpenAI: that is done in the settings page, under Voz.
+
 choice BUDDY_WEB_AUTH
     prompt "What the web UI asks for before changing anything"
     default BUDDY_WEB_AUTH_PIN
@@ -115,6 +122,42 @@ config BUDDY_RC522_CS
 config BUDDY_RC522_RST
     int "RST"
     default 38
+endmenu
+
+config BUDDY_VOICE_ENABLED
+    bool "Enable voice (INMP441 microphone + MAX98357A amplifier)"
+    default n
+    help
+      Hold the button and talk; let go and the buddy answers out loud. Wiring
+      in hardware/buddy-s3-audio.md. The provider and its key are set in the
+      settings page. Without the amplifier it still listens.
+
+menu "Voice pins (I2S)"
+    depends on BUDDY_VOICE_ENABLED
+config BUDDY_VOICE_BCLK
+    int "BCLK (microphone SCK and amplifier BCLK)"
+    range 0 48
+    default 15
+config BUDDY_VOICE_WS
+    int "WS (microphone WS and amplifier LRC)"
+    range 0 48
+    default 16
+config BUDDY_VOICE_DIN
+    int "Microphone SD"
+    range 0 48
+    default 17
+config BUDDY_VOICE_DOUT
+    int "Amplifier DIN"
+    range 0 48
+    default 18
+config BUDDY_VOICE_AMP_SD
+    int "Amplifier SD (mute)"
+    range 0 48
+    default 2
+config BUDDY_VOICE_PTT
+    int "Push-to-talk button, active low"
+    range 0 48
+    default 5
 endmenu
 
 config BUDDY_DEBUG

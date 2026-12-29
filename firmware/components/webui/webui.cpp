@@ -11,6 +11,7 @@
 #include "timers.h"
 #include "urldecode.h"
 #include "net.h"
+#include "voice.h"
 
 #include <cerrno>
 #include <cstdio>
@@ -22,6 +23,7 @@
 #include <mutex>
 
 #include "cJSON.h"
+#include "sdkconfig.h"
 #include "esp_heap_caps.h"
 #include "esp_http_server.h"
 #include "esp_log.h"
@@ -553,6 +555,19 @@ esp_err_t get_config(httpd_req_t* req) {
                                         : mode == AccessMode::kPassword ? "password"
                                                                         : "pin");
   cJSON_AddBoolToObject(auth, "password_set", !config.auth_password.empty());
+#if CONFIG_BUDDY_VOICE_ENABLED
+  cJSON* voice = cJSON_AddObjectToObject(root, "voice");
+  cJSON_AddStringToObject(voice, "stt", config.stt.c_str());
+  cJSON_AddStringToObject(voice, "tts", config.tts.c_str());
+  const auto provider = [voice](const char* name, const std::string& key, const std::string& id) {
+    cJSON* item = cJSON_AddObjectToObject(voice, name);
+    cJSON_AddBoolToObject(item, "api_key_set", !key.empty());
+    cJSON_AddStringToObject(item, "voice", id.c_str());
+  };
+  provider("elevenlabs", config.elevenlabs_key, config.elevenlabs_voice);
+  provider("openai", config.openai_key, config.openai_voice);
+  if (const char* problem = voice_problem()) cJSON_AddStringToObject(voice, "problem", problem);
+#endif
   cJSON* clock = cJSON_AddObjectToObject(root, "clock");
   cJSON_AddStringToObject(clock, "zone", config.clock_zone.c_str());
   cJSON_AddStringToObject(clock, "tz", config.clock_tz.c_str());
@@ -878,9 +893,10 @@ bool webui_start() {
   cfg.lru_purge_enable = true;
   // The default 4096 left 924 bytes free on a board, after GET /reflex.
   cfg.stack_size = 5120;
-  // lwIP has ten sockets: three are httpd's own, the brain keeps one open and
-  // the portal's DNS takes another. One more here and an accept() fails while
-  // httpd still sees a free slot, so the LRU purge never runs.
+  // Of lwIP's sockets (CONFIG_LWIP_MAX_SOCKETS) three are httpd's own, the brain
+  // keeps one open, voice up to three and the portal's DNS takes another. Too
+  // many here and an accept() fails while httpd still sees a free slot, so the
+  // LRU purge never runs.
   cfg.max_open_sockets = 5;
   cfg.max_uri_handlers = sizeof kAssets / sizeof *kAssets + sizeof kRoutes / sizeof *kRoutes;
   cfg.uri_match_fn = httpd_uri_match_wildcard;

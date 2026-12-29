@@ -2,7 +2,7 @@ idf_component_register(
   SRCS "webui.cpp"
   INCLUDE_DIRS "include"
   EMBED_FILES www/setup.html
-  PRIV_REQUIRES brain bus timers net berry_host config pack esp_http_server lwip
+  PRIV_REQUIRES brain bus timers net berry_host config pack esp_http_server lwip voice
 )
 
 # The pages, compressed: see send_gzip(). Not setup.html, which some phones open

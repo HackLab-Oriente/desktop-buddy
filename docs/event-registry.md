@@ -92,8 +92,8 @@ web que los reciba en vivo, o si un evento necesita datos dentro de otros datos.
 | `nfc.text` | texto NDEF decodificado (máx. 128) | rc522 | **solo si** la tarjeta lleva contenido legible y en UTF-8; una etiqueta en UTF-16 cuenta como sin contenido |
 | `nfc.gone` | — | rc522 | la tarjeta salió del campo |
 | `time.synced` | — | net | reloj puesto en hora por primera vez. Una vez por arranque, y puede llegar mucho después de `boot.ready` si el WiFi tarda |
-| `timer.done` | cuánto duraba, en segundos (`"600"`) | timers | terminó una cuenta atrás. Se piden hablándole al buddy, desde la terminal web. El firmware ya lo dice, con la frase del pack si trae una ([`phrases`](pack-format.md#las-frases-del-firmware)), y la deja en la pantalla hasta que alguien toque el buddy, un minuto como máximo. Un reflejo puede sumar algo, no hace falta que avise |
-| `timer.idle` | — | timers | cinco minutos sin nadie: ni un toque, ni una tarjeta, ni una pregunta del dueño |
+| `timer.done` | cuánto duraba, en segundos (`"600"`) | timers | terminó una cuenta atrás. Se piden hablándole al buddy, de viva voz o desde la terminal web. El firmware ya lo dice, también en voz alta si la tiene, con la frase del pack si trae una ([`phrases`](pack-format.md#las-frases-del-firmware)), y la deja en la pantalla hasta que alguien toque el buddy o le hable, un minuto como máximo. Un reflejo puede sumar algo, no hace falta que avise |
+| `timer.idle` | — | timers | cinco minutos sin nadie: ni un toque, ni una tarjeta, ni nadie que le hable, ni una pregunta del dueño |
 | `timer.active` | — | timers | volvió alguien. **Va en pareja con `timer.idle`** y sale una sola vez por cada uno |
 
 Tres garantías de los eventos `nfc.*` que conviene tener por escrito, porque no
@@ -120,7 +120,7 @@ cartuchos la define el equipo de personalidad.
 | evento | payload | lo emite | cuándo |
 |---|---|---|---|
 | `brain.ask` | texto del prompt | reflejos | algo quiere una respuesta. Se encola con hueco para 4; más allá se descarta con `brain.error "busy"` |
-| `brain.owner` | — | brain | el dueño preguntó algo en persona; hoy, desde la web. **No dice qué**, y no hay que contestarle: la pregunta ya va en camino. Las suyas son las únicas que pueden hacer algo, como poner un temporizador; un `brain.ask` solo consigue palabras |
+| `brain.owner` | — | brain | el dueño preguntó algo en persona, desde la web o por voz. **No dice qué**, y no hay que contestarle: la pregunta ya va en camino. Las suyas son las únicas que pueden hacer algo, como poner un temporizador; un `brain.ask` solo consigue palabras |
 | `brain.thinking` | — | brain | empezó a procesar un `brain.ask` o una pregunta del dueño. **Intención, no mood**: el brain ya no publica `led.mood "thinking"`; el pack decide con qué mood se ve pensar (ver abajo) |
 | `brain.reasoned` | — | brain | la respuesta trae la marca de que el modelo **razonó de verdad**. `brain.thinking` sale siempre al empezar; este, solo cuando el modelo decide razonar. Llega **con** la respuesta, no durante la espera: antes de `brain.reply`, o antes de `brain.idle` y `brain.error` si no hubo palabras. Que no salga no prueba que no razonó. Nadie lo escucha todavía |
 | `brain.reply` | JSON `{"emotion": "...", "utterance": "..."}` | brain | el modelo contestó. `emotion` debería ser una de las expresiones del pack, pero puede llegar con otras mayúsculas o no servir: el nombre ya validado es el de `face.emotion`. Va primero para que al transmitir en streaming la cara la reciba antes que las palabras. Si el texto no trae nada que expresar, después llega `brain.error "bad_reply"` |
@@ -128,7 +128,7 @@ cartuchos la define el equipo de personalidad.
 | `brain.idle` | — | brain, main | terminó de pensar y **ninguna expresión fijó el mood**: una respuesta sin emoción usable, o un error. Una respuesta con emoción trae su propio mood vía `face.emotion` y no emite esto |
 
 `brain.reply` se parsea centralmente en [main.cpp](../firmware/main/main.cpp)
-y se reparte en `face.emotion` + `face.say`; los packs normalmente reaccionan
+y se reparte en `face.emotion` + `speech.say`; los packs normalmente reaccionan
 a esos dos, no a la respuesta cruda.
 
 El mood de pensar es **decisión del pack**: el brain emite `brain.thinking` /
@@ -137,6 +137,34 @@ El mood de pensar es **decisión del pack**: el brain emite `brain.thinking` /
 defecto (`thinking` / `calm`) cuando la placa arranca **sin reflejos**. Así un
 pack que reemplaza la tabla de moods no convierte las señales del brain en
 no-ops por no declarar `calm` o `thinking`.
+
+### Voz — escuchar
+
+Solo en un firmware compilado con `BUDDY_VOICE_ENABLED`.
+
+| evento | payload | lo emite | cuándo |
+|---|---|---|---|
+| `voice.listening` | — | voice | el botón está mantenido y el micro graba. Un toque de menos de 100 ms no publica nada |
+| `voice.thinking` | — | voice | soltaste el botón y empieza la espera. A la vez suenan dos notas cortas. Si se entendió algo, sigue `brain.owner` y desde ahí mandan los `brain.*` |
+| `voice.idle` | — | voice | el turno acabó **sin llegar a preguntar**. Detrás va siempre `voice.error` |
+| `voice.error` | `offline` \| `no_key` \| `auth` \| `rate_limit` \| `plan` \| `timeout` \| `bad_reply` \| `unheard` | voice | por qué. `unheard`: todo funcionó y no había palabras. `plan`: no queda crédito, o el plan no incluye lo pedido |
+
+`main` los escucha para poner la cara que el pack tiene para esos momentos y
+quitarla al final.
+
+Si alguien vuelve a pulsar antes de que salga la pregunta, llega otro `voice.listening` y
+del turno anterior no se sabe más. Si la pregunta ya iba para el cerebro, su
+respuesta llega igual: no se pronuncia si cae mientras le hablan, y sí si cae
+después.
+
+**Ni la grabación ni lo que se entendió salen por el bus**, que lo oyen todos los
+packs. La respuesta sí sale, y un pack puede
+pedir que repita lo que oyó. Quien habla es el dueño, así que puede pedir acciones,
+como un temporizador.
+
+**Una frase que no se pudo pronunciar no publica nada**, solo lo dicen el log y la página
+de ajustes. Ya está en la pantalla, y un pack contesta a `voice.error` con otra frase, que
+fallaría igual, sin fin.
 
 ### Expressions — peticiones a subsistemas de salida
 
@@ -152,12 +180,11 @@ no-ops por no declarar `calm` o `thinking`.
 
 | evento | payload | lo consume | notas |
 |---|---|---|---|
-| `speech.say` | texto | main → `face.say` | **estas palabras exactas salen**, por todos los canales que tenga el buddy. Hoy solo la pantalla; cuando llegue la voz, el TTS se suscribe aquí y **ningún reflejo cambia**. Es lo que publica `buddy.say()` |
+| `speech.say` | texto | main → `face.say`, voice | **estas palabras exactas salen**, por todos los canales que tenga el buddy: la pantalla y, si tiene voz con una clave puesta, el parlante. Si llega otra mientras una suena, espera; de las que esperan solo queda la última. Mientras alguien le habla no se pronuncia nada. Con OpenAI las lee un modelo que conversa, al que se le pide que no cambie nada. Es lo que publica `buddy.say()` |
 | `speech.line` | nombre de expresión, o vacío para la cara que tenga puesta | main → `speech.say` | sale **una frase del pack** para esa expresión, escrita o recombinada con Markov. Funciona sin internet. Si la expresión no tiene frases usa las de `neutral`, o las que haya, y avisa en el log. Es lo que publica `buddy.line()` |
 
-Por qué separado de `face.say`: son cosas distintas que hoy coinciden. Lo que
-el buddy *dice* y lo que *muestra* dejan de ser el mismo evento en cuanto haya
-altavoz, y `face.*` es prefijo de Personalidad, no de Voz — así que sin esta
+Por qué separado de `face.say`: son cosas distintas. Lo que el buddy *dice* no
+es solo lo que *muestra*, y `face.*` es prefijo de Personalidad, no de Voz — así que sin esta
 separación el equipo de voz tendría que suscribirse a un espacio ajeno, o cada
 reflejo diría las cosas dos veces.
 
@@ -193,8 +220,6 @@ Tres reglas para esta sección:
 
 | evento | payload propuesto | dueño | especificado en | para qué |
 |---|---|---|---|---|
-| `voice.listening` | — | Voz | [#9](https://github.com/HackLab-Oriente/desktop-buddy/issues/9) | el pad está mantenido y el micro graba |
-| `voice.thinking` | — | Voz | [#9](https://github.com/HackLab-Oriente/desktop-buddy/issues/9) | soltaste el pad: empieza el viaje de 1,5–3 s de STT + cerebro + TTS. **Es el evento que deja al pack tapar la espera**, y sin él la espera se ve como un cuelgue |
 | `sound.done` | ruta del sonido | Voz | [pack-format.md](pack-format.md) | terminó de sonar un `buddy.sound.play` |
 | `sound.error` | razón | Voz | [pack-format.md](pack-format.md) | no se pudo reproducir |
 | `storage.sd.gone` | — | Firmware | [pack-format.md](pack-format.md) | se quitó la tarjeta SD y los assets de `media/` dejan de resolver. Un evento, no un crash |
@@ -210,7 +235,7 @@ responsable de ese equipo.
 | prefijo | dueño | estado |
 |---|---|---|
 | `touch.*`, `nfc.*`, `sense.*` | Electrónica | `touch.*` y `nfc.*` vivos; ningún `sense.*` propuesto |
-| `voice.*`, `sound.*` | Voz | **ninguno vivo**; 4 propuestos — los fija el equipo de voz |
+| `voice.*`, `sound.*` | Voz | `voice.*` vivos; `sound.*` solo propuestos |
 | `pack.*` | Firmware | vivos: `pack.changed` y `pack.failed` |
 | `face.*`, `led.*` | Personalidad + Firmware | vivos |
 | `speech.*` | Firmware | `speech.say` y `speech.line` vivos |

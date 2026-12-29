@@ -367,7 +367,8 @@ int main() {
   check(after({{"touch.pet", ""}, {"brain.error", "offline"}}) == "happy<happy>", "a caress is answered in character");
   check(after({{"touch.pet", ""}, {"brain.error", "no_key"}}) == "sleepyTodavía no tengo cerebro.", "without a key it says so");
   check(after({{"touch.pet", ""}, {"brain.error", "auth"}}) == "sadMi clave no sirve.", "nor hides a bad key");
-  check(after({{"nfc.text", "hola"}, {"brain.error", "offline"}}) == "sadholaNo pude pensar eso.", "a card gets an explanation");
+  // And its text is only shown: a stranger wrote it, and saying it is paid for.
+  check(after({{"nfc.text", "hola"}, {"brain.error", "offline"}}) == "sadNo pude pensar eso.", "a card gets an explanation");
   check(after({{"touch.poke", ""}, {"touch.poke", ""}, {"touch.poke", ""}}) == "angry<angry>", "three pokes");
 
   // Another pack: its reflexes, only if they load and the rest of it is accepted.

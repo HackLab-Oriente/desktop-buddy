@@ -19,13 +19,15 @@ namespace buddy {
 //                         for one that goes for good as soon as somebody talks)
 //           touch.down · nfc.tag · brain.owner · voice.listening  (somebody is here:
 //                         the idle clock goes, and touch.down takes either away, or
-//                         only the notice if there is one over it)
-//           brain.thinking · brain.reply · brain.idle  (the dots on the clock)
+//                         only the notice if there is one over it; voice.listening
+//                         takes the notice too)
+//           voice.thinking · voice.idle · brain.thinking · brain.reply · brain.idle ·
+//           brain.error  (the dots on the clock)
 // Asks:     access_pin(), the web UI's PIN, which covers the face while it lasts
 // Follows the expression table: when it changes, so does the face.
 void face_start();
 
-// What must not go by unseen: on the screen until somebody touches the buddy, for a
+// What must not go by unseen: on the screen until somebody touches the buddy or talks to it, for a
 // minute at most. By call, because a full bus drops events. From any task; it does
 // not wait for a frame.
 void face_notice(const std::string& text);

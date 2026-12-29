@@ -40,6 +40,7 @@ std::string s_active = kFactoryPack;
 std::string s_system_prompt;
 packparse::Moments s_moments;
 packparse::Phrases s_phrases;
+std::string s_language;
 
 bool s_went_back = false;
 std::string s_failed;   // the pack that took the board down, until it is chosen again
@@ -310,6 +311,7 @@ struct Tables {
   std::vector<Emotion> faces;   // the built-in ones, if the pack brings none
   std::vector<Mood> moods;
   std::string prompt;
+  std::string language;
   packparse::Moments moments;
   packparse::Phrases phrases;
   packparse::PackLines lines;
@@ -386,6 +388,8 @@ const char* read_pack(const std::string& base, Tables* out) {
   const char* problem = nullptr;
   out->prompt = packparse::parse_system_prompt(json, &problem);
   if (problem) ESP_LOGW(TAG, "pack.json: %s", problem);
+  out->language = packparse::parse_language(json);
+  if (out->language.empty()) ESP_LOGI(TAG, "pack.json: no language of two letters, so the voice guesses it");
   out->moments = packparse::parse_moments(json);
   out->phrases = packparse::parse_phrases(json);
   // The sentences go with the expressions the buddy ends up with.
@@ -409,6 +413,7 @@ void use_tables(Tables t) {
     std::lock_guard<std::mutex> lock(s_mu);
     s_moments = std::move(t.moments);
     s_phrases = std::move(t.phrases);
+    s_language = std::move(t.language);
   }
   use_lines(std::move(t.lines));
 }
@@ -441,6 +446,11 @@ std::string pack_root() { return root_of(pack_active()); }
 std::string pack_system_prompt() {
   std::lock_guard<std::mutex> lock(s_mu);
   return s_system_prompt;
+}
+
+std::string pack_language() {
+  std::lock_guard<std::mutex> lock(s_mu);
+  return s_language;
 }
 
 std::string pack_moment(Moment moment) {
