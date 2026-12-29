@@ -204,9 +204,9 @@ source para aprender de él. *(Posdata: ese trabajo de kernel se hizo — Paso
 ### La pregunta de la contención con la cara, respondida de otro modo
 
 El plan original era medir la inferencia contra una cara ocupada. Ese
-planteamiento quedó obsoleto: desde que los ojos van cacheados, la cara solo
-renderiza en un parpadeo o cambio de emoción y blitea el resto del tiempo —
-está **ociosa la mayor parte del tiempo**. El jitter por token aquí es 31,7
+planteamiento quedó obsoleto: la cara solo dibuja cuando algo se mueve en ella
+—un parpadeo, una mirada, otra emoción— y está **ociosa la mayor parte del
+tiempo**. (Medido cuando los ojos iban cacheados en PSRAM; ya no lo van.) El jitter por token aquí es 31,7
 p50 vs 39,2 p99 sin nada más corriendo; el dibujado ocasional de ~8 ms de la
 cara más los 23 ms de push no van a perturbar eso de forma significativa. La
 preocupación por la contención era un producto del coste del renderer

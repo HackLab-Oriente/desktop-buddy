@@ -34,11 +34,11 @@ Lo que va más allá de 0x00FF —las comillas curvas y las rayas que un LLM
 adora— lo pliega `latin1.h` a ASCII antes de dibujar, porque un glifo que no
 existe se dibuja como nada y `don’t` perdería el apóstrofo.
 
-En el S3 los ojos van **cacheados**: el SDF cuesta 40–100 ms por frame, pero
-la imagen solo cambia al parpadear o cambiar de emoción — una sacada es una
-*traslación* de una imagen que no cambió. Renderizar una vez por (emoción,
-apertura) en tres sprites PSRAM y blitear con offset de mirada lo lleva de 13
-a 33 fps medidos, píxel por píxel idéntico. Todo se midió primero en
+Los ojos se dibujan en cada cuadro, y a la pantalla va solo su recuadro: enviar
+los 240×240 son 23 ms de SPI. Preguntar la distancia al borde en cada píxel era
+lento, y por eso antes se guardaban tres aperturas ya dibujadas en PSRAM; ahora
+solo la pregunta el borde y el interior se rellena de corrido, con los mismos
+píxeles, y un parpadeo puede tener todos sus pasos. El método se midió primero en
 [../spikes/lovyangfx-gc9a01/](../spikes/lovyangfx-gc9a01/README.md), que
 registra las trampas — la principal: **LovyanGFX guarda los sprites de 16 bpp
 en big-endian**; escribir little-endian nativo en `getBuffer()` convierte los

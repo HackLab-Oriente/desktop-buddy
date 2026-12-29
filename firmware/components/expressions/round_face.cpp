@@ -174,10 +174,13 @@ void draw_eyes_inner(float open_pct, float gx, float gy) {
   if (s_hearing) s_ring.paint(fb, ink());
   send.x0 &= ~1;   // DMA wants four bytes
   send.x1 = std::min((send.x1 + 1) & ~1, W);
+  // With the ring, which is a quarter of the screen, a big box is more than all of it.
+  const bool whole = s_hearing && (send.x1 - send.x0) * (send.y1 - send.y0) > W * H * 3 / 4;
+  if (whole) send = {0, 0, W, H};
   lcd.startWrite();
   lcd.setClipRect(send.x0, send.y0, send.x1 - send.x0, send.y1 - send.y0);
   spr.pushSprite(0, 0);
-  if (s_hearing) send_ring();
+  if (s_hearing && !whole) send_ring();
   lcd.clearClipRect();
   lcd.endWrite();
   s_eyes = now;
@@ -458,7 +461,7 @@ volatile int64_t s_look_until = 0;
 
 // While something moves. It never asks for the panel without a pause: see the end of the loop.
 constexpr int kFrameMs = 25, kRestMs = 8;
-constexpr int kShutMs = 60, kBlinkMs = 160;
+constexpr int kDownMs = 60, kUpFromMs = 85, kBlinkMs = 175;
 
 void face_task(void*) {
   follow_face();
@@ -468,7 +471,7 @@ void face_task(void*) {
   float gaze_x = 0, gaze_y = 0;
   int rest_x = 0;           // where they look on their own
   int64_t moved = 0;        // when the gaze was last brought up to date
-  int64_t blink_from = -1;  // -1: the eyes are open
+  int blinked = -1;         // ms of a blink. -1: the eyes are open
   bool was_saying = false, drew_qr = false, drew_notice = false;
   std::string drew_clock;   // "" while the eyes are there
   int64_t next_clock = 0;
@@ -632,20 +635,22 @@ void face_task(void*) {
       if (fabsf(gaze_x - to_x) < 0.1f && fabsf(gaze_y - to_y) < 0.1f) gaze_x = to_x, gaze_y = to_y;
       moving = true;
     }
+    const int since = static_cast<int>(now - moved);
     moved = now;
 
-    // Down, and up slower.
-    if (blink_from < 0 && now >= next_blink) blink_from = now;
+    // Down, shut for a frame, and up slower. A face that is slow to draw is seen shut too.
+    if (blinked >= 0) blinked += std::min(since, kDownMs);
+    else if (now >= next_blink) blinked = 0;
     float open = 100;
-    if (blink_from >= 0) {
-      const int t = static_cast<int>(now - blink_from);
-      if (t >= kBlinkMs) {
+    if (blinked >= 0) {
+      if (blinked >= kBlinkMs) {
         const int period = s_face->blink_period_ms;
         next_blink = now + period / 2 + esp_random() % period;
-        blink_from = -1;
+        blinked = -1;
+      } else if (blinked < kUpFromMs) {
+        open = 100 - 88 * std::min(1.f, blinked / static_cast<float>(kDownMs));
       } else {
-        const float up = t < kShutMs ? 1 - t / static_cast<float>(kShutMs) : (t - kShutMs) / static_cast<float>(kBlinkMs - kShutMs);
-        open = 12 + 88 * up;
+        open = 12 + 88 * (blinked - kUpFromMs) / static_cast<float>(kBlinkMs - kUpFromMs);
       }
       moving = true;
     }
@@ -662,9 +667,11 @@ void face_task(void*) {
       draw_ring();
     }
     // The LED ring is under this task and needs what it leaves. A face that never stops
-    // drawing does it less often, unless something moves on it.
+    // drawing does it less often, and rests as long as it took: a pack can ask for one that
+    // takes more than a tenth of a second.
     const int every = moving ? kFrameMs : moves(*s_face) && !hearing ? 100 : 40;
-    vTaskDelay(pdMS_TO_TICKS(std::max<int64_t>(kRestMs, now + every - now_ms())));
+    const int64_t took = now_ms() - now;
+    vTaskDelay(pdMS_TO_TICKS(std::max({int64_t{kRestMs}, every - took, moving ? 0 : took})));
   }
 }
 

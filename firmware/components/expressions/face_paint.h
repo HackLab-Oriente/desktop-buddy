@@ -46,8 +46,8 @@ inline uint16_t from_store(uint16_t stored) { return __builtin_bswap16(stored); 
 // bands a smooth ramp badly — that is why the gradient was removed the first
 // time. Nudging each pixel by a Bayer-patterned 1.5 quantisation steps before
 // truncation turns the bands into a stipple the eye reads as smooth.
+inline constexpr uint8_t kBayer[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
 inline uint16_t rgb_dither(int x, int y, float rf, float gf, float bf) {
-  static const uint8_t kBayer[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
   const float t = (kBayer[((y & 3) << 2) | (x & 3)] - 7.5f) * (1.f / 15.0f);
   const int r = static_cast<int>(clampf(rf + t * 12.0f, 0.f, 255.f));
   const int g = static_cast<int>(clampf(gf + t * 6.0f, 0.f, 255.f));
@@ -333,8 +333,20 @@ inline void paint_eye(uint16_t* fb, const Emotion& em, int side, float open_pct,
           uint16_t stored[4];
           for (int i = 0; i < 4; i++) stored[i] = to_store(shade[i]);
           for (; x < end; x++) row[x] = stored[x & 3];
-        } else {
+        } else if (!has_lids(e.shape)) {   // shut, its lines are thicker than its box, where the colour stops
           for (float at = ly; x < end; x++, at -= si) row[x] = to_store(shade_at(x, at));
+        } else {
+          // The colour goes in a line along the row: whole numbers, 16 bits of fraction.
+          const float t = (ly + hh) * per_span * 65536.f, dt = -si * per_span * 65536.f;
+          int r = static_cast<int>(r1 * 65536.f + (r2 - r1) * t), g = static_cast<int>(g1 * 65536.f + (g2 - g1) * t);
+          int b = static_cast<int>(b1 * 65536.f + (b2 - b1) * t);
+          const int dr = static_cast<int>((r2 - r1) * dt), dg = static_cast<int>((g2 - g1) * dt);
+          const int db = static_cast<int>((b2 - b1) * dt);
+          for (; x < end; x++, r += dr, g += dg, b += db) {
+            const int n = kBayer[((y & 3) << 2) | (x & 3)] * 2 - 15;   // as rgb_dither(): 1/30 of it, times 12 and 6
+            row[x] = to_store(rgb(std::clamp((r + n * 26214) >> 16, 0, 255), std::clamp((g + n * 13107) >> 16, 0, 255),
+                                  std::clamp((b + n * 26214) >> 16, 0, 255)));
+          }
         }
       } else {
         for (int i = 0; x < end; x++, i++) pixel(x, lx + co * i, ly - si * i, -1.f);
