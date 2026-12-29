@@ -365,7 +365,11 @@ bool say(const std::string& text) {
   }
 
   const int64_t start_us = esp_timer_get_time();
-  bool first = true;
+  // For the log: whether a pause was the network's. More than kPrebufferMs of
+  // waiting, or sound that takes longer to come than to be heard, is heard.
+  int64_t first_us = 0, last_us = 0;
+  int longest_ms = 0;
+  size_t bytes = 0;
   uint8_t odd = 0;
   bool has_odd = false;   // a piece can end in the middle of a sample
   const auto give = [](const uint8_t* data, size_t len) {
@@ -379,8 +383,13 @@ bool say(const std::string& text) {
   };
   const char* reason = speak(access, text, [&](const uint8_t* data, size_t len) {
     if (len == 0) return s_playback == Playback::kFilling;
-    if (first) ESP_LOGI(TAG, "first sound after %d ms", ms_since(start_us));
-    first = false;
+    if (!first_us) {
+      ESP_LOGI(TAG, "first sound after %d ms", ms_since(start_us));
+      first_us = esp_timer_get_time();
+    } else {
+      longest_ms = std::max(longest_ms, ms_since(last_us));
+    }
+    bytes += len;
     if (has_odd) {
       const uint8_t sample[2] = {odd, data[0]};
       if (!give(sample, 2)) return false;
@@ -389,8 +398,13 @@ bool say(const std::string& text) {
     }
     has_odd = len % 2;
     if (has_odd) odd = data[len - 1];
-    return give(data, len - has_odd);
+    const bool taken = give(data, len - has_odd);
+    last_us = esp_timer_get_time();   // not what it waited for room
+    return taken;
   });
+  if (first_us)
+    ESP_LOGI(TAG, "%d ms of sound came in %d ms, the longest wait %d ms",
+             static_cast<int>(bytes * 1000LL / (s_rate * 2)), ms_since(first_us), longest_ms);
   // Only if nobody cut in.
   Playback filling = Playback::kFilling;
   const bool whole = s_playback.compare_exchange_strong(filling, Playback::kFilled);

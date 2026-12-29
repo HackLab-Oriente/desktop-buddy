@@ -23,3 +23,8 @@ CONFIG_ESP_TASK_WDT_TIMEOUT_S=15
 # 3 KB of it. Keep SPIRAM_IGNORE_NOTFOUND with this: without it WiFi changes to
 # fixed buffers for sending, 25 KB of internal RAM.
 CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
+# How much a server sends before it waits for an answer. The default, 5760 bytes, is
+# 64 KB/s with 90 ms there and back, just what the voice of OpenAI takes. It costs
+# PSRAM, and only while nobody reads the socket. The mailbox is window / 1440 + 2.
+CONFIG_LWIP_TCP_WND_DEFAULT=23040
+CONFIG_LWIP_TCP_RECVMBOX_SIZE=18
