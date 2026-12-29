@@ -71,9 +71,9 @@ bool provider_ok(const std::string& s) {
   return s.empty() || s == "elevenlabs" || s == "openai";
 }
 
-// It goes into a URL.
+// It goes into a URL, and back to anyone on the network: not a key pasted in the wrong field.
 bool voice_ok(const std::string& s) {
-  if (s.size() > 64) return false;
+  if (s.size() > 64 || s.compare(0, 3, "sk_") == 0 || s.compare(0, 3, "sk-") == 0) return false;
   for (const char c : s)
     if (!isalnum(static_cast<unsigned char>(c)) && c != '-' && c != '_') return false;
   return true;

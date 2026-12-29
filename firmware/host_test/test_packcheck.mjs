@@ -116,7 +116,12 @@ const nobody = check(faces((f) => { delete f.neutral; }));
 assert(nobody.errors.length === 1 && nobody.errors[0].text.includes('neutral'));
 
 finds('warning', pack((p) => { p.mood = p.moods; }), 'pack.json', 'mood:');
-finds('warning', pack((p) => { p.voice = {}; }), 'pack.json', 'todavía');
+finds('warning', pack((p) => { p.senses = {}; }), 'pack.json', 'todavía');
+assert.deepEqual(check(pack((p) => { p.voice = { elevenlabs: 'AbCdEf0123456789wxYZ', openai: 'marin' }; })), { errors: [], warnings: [] });
+finds('warning', pack((p) => { p.voice = { elevenlabs: 'Mi voz' }; }), 'pack.json', 'voice.elevenlabs');
+finds('error', pack((p) => { p.voice = { elevenlabs: 'sk_0123' }; }), 'pack.json', 'clave de API');
+finds('warning', pack((p) => { p.voice = { mode: 'live' }; }), 'pack.json', 'todavía');
+finds('warning', pack((p) => { p.voice = { voice_id: 'x' }; }), 'pack.json', 'voice.voice_id');
 finds('warning', pack((p) => { p.id = 'Mi Gata'; }), 'pack.json', 'id:');
 finds('warning', pack((p) => { p.language = 'es-CO'; }), 'pack.json', 'language:');
 assert.deepEqual(check(pack((p) => { delete p.language; })), { errors: [], warnings: [] });   // it guesses

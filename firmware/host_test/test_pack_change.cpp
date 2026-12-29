@@ -107,6 +107,19 @@ static int test_edit() {
   CHECK(parse(R"({"expression":"a","lines":"\u0007"})") == "lines");
   CHECK(parse("{\"expression\":\"a\",\"lines\":\"\xC3\"}") == "lines");
 
+  CHECK(parse(R"({"voice":{"elevenlabs":"Ab-1_z"}})") == "" && *e.elevenlabs_voice == "Ab-1_z" && !e.openai_voice);
+  CHECK(parse(R"({"voice":{"openai":""}})") == "" && e.openai_voice->empty());
+  CHECK(parse(R"({"voice":{"openai":")" + std::string(64, 'x') + "\"}}") == "");
+  CHECK(parse(R"({"voice":{"openai":")" + std::string(65, 'x') + "\"}}") == "voice");
+  CHECK(parse(R"({"voice":{"elevenlabs":"a/../b"}})") == "voice" && parse(R"({"voice":{"elevenlabs":"ñ"}})") == "voice");
+  // An API key in the field next to the one it was for: a pack is shared with it.
+  CHECK(parse(R"({"voice":{"elevenlabs":"sk_0123"}})") == "voice" && parse(R"({"voice":{"openai":"sk-0123"}})") == "voice");
+  CHECK(packparse::parse_voices(R"({"voice":{"elevenlabs":"sk_0123"}})").elevenlabs.empty());
+  for (const char* bad : {R"({"voice":{}})", R"({"voice":"marin"})", R"({"voice":{"openai":7}})", R"({"voice":{"mode":"live"}})",
+                          R"({"voice":{"openai":"a"},"system_prompt":"b"})",
+                          R"({"voice":{"openai":"a"},"expression":"b","lines":"c"})"})
+    CHECK(parse(bad) == "json");
+
   packparse::PackEdit edit;
   std::string text;
   const auto attempt = [&](const std::string& body) {
@@ -127,6 +140,18 @@ static int test_edit() {
   CHECK(prompt_of(m) == "Hola \"tú\"");
   CHECK(prompt_of(packparse::with_system_prompt("{\"brain\":7}", "a")) == "a");
   CHECK(packparse::with_system_prompt("[]", "a").empty() && packparse::with_system_prompt("", "a").empty());
+  packparse::PackEdit v;
+  v.elevenlabs_voice = "Ab1";
+  const std::string voiced = packparse::with_voices(R"({"id":"x","voice":{"mode":"live","openai":"marin"}})", v);
+  CHECK(voiced.find("\"live\"") != std::string::npos && packparse::parse_voices(voiced).openai == "marin");
+  CHECK(packparse::parse_voices(voiced).elevenlabs == "Ab1");
+  CHECK(packparse::parse_voices(packparse::with_voices(R"({"voice":"marin"})", v)).elevenlabs == "Ab1");
+  v.elevenlabs_voice = "";
+  CHECK(packparse::with_voices(R"({"voice":{"elevenlabs":"Ab1"}})", v).find("voice") == std::string::npos);
+  // With a name twice, taking the first away left the second speaking.
+  for (const char* twice : {R"({"voice":{"elevenlabs":"A","elevenlabs":"B"}})", R"({"voice":{"elevenlabs":"A"},"voice":{"elevenlabs":"B"}})"})
+    CHECK(packparse::with_voices(twice, v).find("voice") == std::string::npos);
+  CHECK(packparse::with_voices("[]", v).empty());
   CHECK(packparse::with_use_markov("{}", "a", true).empty());
   CHECK(packparse::json_escape("a\"\\\n\x01") == "a\\\"\\\\\\n\\u0001");
   return 0;
@@ -372,6 +397,16 @@ static int test_change() {
   CHECK(pack_active() == "mi-buddy" && saved == "mi-buddy" && pack_system_prompt() == "Eres un gato.");
   CHECK(slurp(pack_root() + "/pack.json").find("\"mi-buddy\"") != std::string::npos);
   CHECK(slurp(flash + "/packs/zero/pack.json") == slurp("../../packs/zero/pack.json"));
+
+  // The voice is heard from the next sentence on, and is still there after a restart.
+  CHECK(wrong(R"({"voice":{"openai":"a b"}})", "voice") && pack_voice(VoiceOf::kOpenAi).empty());
+  CHECK(change(R"({"voice":{"elevenlabs":"Ab1","openai":"marin"}})").status == Status::kSaved);
+  CHECK(pack_voice(VoiceOf::kElevenLabs) == "Ab1" && pack_voice(VoiceOf::kOpenAi) == "marin");
+  CHECK(change(R"({"voice":{"openai":""}})").status == Status::kSaved);
+  boot();
+  CHECK(pack_voice(VoiceOf::kElevenLabs) == "Ab1" && pack_voice(VoiceOf::kOpenAi).empty());
+  CHECK(change(R"({"voice":{"elevenlabs":""}})").status == Status::kSaved && pack_voice(VoiceOf::kElevenLabs).empty());
+  CHECK(pack_system_prompt() == "Eres un gato.");
 
   CHECK(change(R"({"expression":"happy","lines":"¡Miau!","use_markov":true})").status == Status::kSaved);
   CHECK(say("happy") == "¡Miau!" && slurp(pack_root() + "/lines/happy.txt") == "¡Miau!\n");

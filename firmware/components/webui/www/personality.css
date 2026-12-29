@@ -203,6 +203,10 @@
   font-weight: 600;
 }
 
+.voice + .voice {
+  margin-top: 14px;
+}
+
 .personality h3 {
   margin: 18px 0 6px;
   font-size: 17px;

@@ -13,6 +13,8 @@ export const LIMITS = {
 export const MARKOV = { order: [1, 3], mix: [0, 1], max_words: [1, 40], no_repeat_last: [0, 32] };
 export const MOMENTS = ['thinking', 'listening', 'timer'];
 export const PHRASES = ['timer', 'cannot', 'timers_full', 'no_clock'];
+export const VOICES = ['elevenlabs', 'openai'];
+export const isVoice = (id) => typeof id === 'string' && /^(?!sk[_-])[A-Za-z0-9_-]{1,64}$/.test(id);   // as pack_parse.h
 export const CALLS = ['on', 'emit', 'log', 'say', 'line', 'hint', 'ask', 'pack_load', 'led.mood', 'face.emotion', 'face.look'];
 // Those of the firmware. A reflex can have others, with names of its own.
 export const EVENTS = ['touch.down', 'touch.poke', 'touch.pet', 'touch.hold', 'nfc.tag', 'nfc.text', 'nfc.gone', 'time.synced',
@@ -24,9 +26,9 @@ export const EVENTS = ['touch.down', 'touch.poke', 'touch.pet', 'touch.hold', 'n
 const MODULES = ['string', 'math', 'json', 'time'];
 const RESERVED = /^(system\.|config\.|boot\.|pack\.|timer\.|touch\.hold$)/;
 
-const KNOWN = ['id', 'name', 'version', 'api_level', 'author', 'language', 'brain', 'markov', 'pools', 'expressions', 'moods', 'moments', 'phrases'];
+const KNOWN = ['id', 'name', 'version', 'api_level', 'author', 'language', 'brain', 'markov', 'pools', 'expressions', 'moods', 'moments', 'phrases', 'voice'];
 // In docs/pack-format.md, but nothing reads them yet.
-const LATER = ['voice', 'senses', 'register'];
+const LATER = ['senses', 'register'];
 
 const bytes = (text) => new TextEncoder().encode(text).length;
 const isObject = (x) => typeof x === 'object' && x !== null && !Array.isArray(x);
@@ -205,6 +207,17 @@ export function checkPack(files) {
 
   if (manifest.language !== undefined && !(typeof manifest.language === 'string' && /^[a-z]{2}$/.test(manifest.language))) {
     warn('pack.json', 'language: son las dos letras del idioma en que le hablan, como "es". Así escrito, no se usa.');
+  }
+
+  const { voice } = manifest;
+  if (voice !== undefined && !isObject(voice)) warn('pack.json', 'voice: tiene que ser un objeto: { … }.');
+  for (const [key, id] of Object.entries(isObject(voice) ? voice : {})) {
+    if (key === 'mode') warn('pack.json', 'voice.mode: el buddy todavía no lo lee.');
+    else if (!VOICES.includes(key)) warn('pack.json', `voice.${key}: solo hay ${VOICES.join(' y ')}.`);
+    else if (/^sk[_-]/.test(id)) error('pack.json', `voice.${key}: parece una clave de API. Bórrala antes de compartir el pack, y crea otra si ya lo hiciste.`);
+    else if (!isVoice(id)) {
+      warn('pack.json', `voice.${key}: ${key === 'openai' ? 'es una palabra, como "marin"' : 'es el «voice ID», letras y números, no el nombre'}. Así escrito, habla con la voz del dueño.`);
+    }
   }
 
   const { brain } = manifest;

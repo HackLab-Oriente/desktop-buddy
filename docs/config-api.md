@@ -54,7 +54,7 @@ porque son del pack, no de este buddy: ver el límite, abajo.
 | petición | qué hace |
 |---|---|
 | `GET /pack` | el pack activo: `id`, `manifest` (`pack.json`) y `expressions` (el mapa de expresiones), los dos como texto, y `lines`, con las frases de cada expresión. `?id=zero` da el que vino con el firmware |
-| `POST /pack` | un cambio: `{"system_prompt": "…"}`, o `{"expression": "happy", "lines": "Una.\nDos.", "use_markov": true}`, donde `lines` y `use_markov` pueden ir por separado. Las frases reemplazan a las que había. `face` y `lights` cambian la cara entera y le dan luces propias, con [los campos del pack](pack-format.md#los-campos-de-una-cara). Un nombre que no existe crea la cara. `{"expression": "x", "remove": true}` la borra |
+| `POST /pack` | un cambio: `{"system_prompt": "…"}`, `{"voice": {"elevenlabs": "…"}}` (lo que no se nombra queda igual, y un texto vacío vuelve a la voz de Ajustes), o `{"expression": "happy", "lines": "Una.\nDos.", "use_markov": true}`, donde `lines` y `use_markov` pueden ir por separado. Las frases reemplazan a las que había. `face` y `lights` cambian la cara entera y le dan luces propias, con [los campos del pack](pack-format.md#los-campos-de-una-cara). Un nombre que no existe crea la cara. `{"expression": "x", "remove": true}` la borra |
 | `GET /packs` | los packs guardados: `{"active": "zero", "failed": "", "packs": [{"id": "zero", "name": "Desktop Buddy"}]}`. `failed` es el que reinició la placa al elegirlo, si el buddy volvió por eso al anterior |
 | `POST /packs` | una orden: `{"use": id}` lo activa, `{"copy": id, "name": "Mi gato"}` crea otro igual sin activarlo, `{"rename": id, "name": "…"}` cambia solo el nombre visible y `{"remove": id}` lo borra |
 | `GET /packs/file?id=…` | el pack entero en un solo cuerpo: por cada archivo, su ruta, un salto de línea, su tamaño, otro salto y sus bytes. Es el formato de [pack_image.py](../firmware/components/pack/pack_image.py). El `.zip` lo hace y lo abre la página |
@@ -68,7 +68,7 @@ pack, y responden 401 como `/config`. Además:
 |---|---|
 | 200 y un id, o `shown` | guardado, también con `POST /reflex`, y el id del pack en que quedó; o mostrado |
 | 409 `pack` | `POST /pack` y `POST /reflex` aceptan `?pack=id`, el pack que la página está editando. Si el buddy ya usa otro, no cambia nada |
-| 422 y un nombre | qué está mal: `system_prompt`, `expression` (no existe, o es `neutral` y no se puede borrar), `expression.name` (el nombre no sirve), `expression.many` (ya hay 64), `lights` (ya hay 64), `lines` (no es texto), `lines.long` (una frase pasa de 120 bytes), `lines.size` (más de 64 KB en una expresión), `lines.total` (no caben todas en memoria), `lines.neutral` (no puede quedar vacía), `text` o `json`. De los packs: `pack` (no existe), `name`, `pack.many` (ya hay 32), `pack.full` (no queda espacio), `pack.newer` (pide un `api_level` que este firmware no tiene), `pack.active` (en uso, no se borra), `pack.zero` (el original no se toca), `pack.broken` (un archivo mal escrito), `pack.reflexes` y en la línea siguiente el error de Berry, `file`, `file.size` o `file.names`. No cambió nada |
+| 422 y un nombre | qué está mal: `system_prompt`, `expression` (no existe, o es `neutral` y no se puede borrar), `voice` (no es una voz: letras sin tildes, números, `-` y `_`, hasta 64, y nunca una clave de API), `expression.name` (el nombre no sirve), `expression.many` (ya hay 64), `lights` (ya hay 64), `lines` (no es texto), `lines.long` (una frase pasa de 120 bytes), `lines.size` (más de 64 KB en una expresión), `lines.total` (no caben todas en memoria), `lines.neutral` (no puede quedar vacía), `text` o `json`. De los packs: `pack` (no existe), `name`, `pack.many` (ya hay 32), `pack.full` (no queda espacio), `pack.newer` (pide un `api_level` que este firmware no tiene), `pack.active` (en uso, no se borra), `pack.zero` (el original no se toca), `pack.broken` (un archivo mal escrito), `pack.reflexes` y en la línea siguiente el error de Berry, `file`, `file.size` o `file.names`. No cambió nada |
 | 503 `busy` | el buddy no llegó a atenderlo. No cambió nada |
 | 500 `not saved` | falló la memoria, o un archivo del pack pasaría de 64 KB. Puede haber quedado creada la copia de `zero` |
 
@@ -115,6 +115,7 @@ La regla, para no discutirla caso por caso:
 |---|---|
 | WiFi, claves de API, proveedores | prompt de sistema, expresiones |
 | qué pack está activo | reflejos Berry, frases, sonidos |
+| la voz de respaldo | con qué voz habla |
 | nombre del dispositivo | la gramática de las tarjetas NFC |
 
 Este límite se rompe callado: el día que el prompt de sistema acabe en NVS
@@ -158,7 +159,10 @@ otro, y usar el mismo para las dos cosas pediría pegarla dos veces. Los modelos
 no se eligen: van con el firmware, que es el que sabe hablar con ellos. `voice`
 no sale en `GET /config` si el firmware se compiló sin voz. Cuando la última
 frase no se pudo pronunciar trae además `problem`, con las palabras de
-`voice.error`, o `no_audio` si no arrancó el micrófono o el parlante.
+`voice.error`, o `no_audio` si no arrancó el micrófono o el parlante. Si el pack
+en uso trae su propia voz, sale en `voice.elevenlabs.pack_voice` o en
+`voice.openai.pack_voice`, solo de lectura: se cambia con `POST /pack`. `voice.pack_refused` dice que el
+proveedor no pudo usarla y que por diez minutos suena la de aquí.
 
 **Los proveedores se validan contra una lista, no son texto libre.** Una errata
 en `"opanai"` no debe descubrirse como un 401 raro tres capas más abajo; se

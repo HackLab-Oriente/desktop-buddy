@@ -48,6 +48,9 @@ struct SpeechAccess {
   std::string api_key;   // empty: never configured
   std::string voice;     // for speaking only
   std::string language;  // for hearing only: two letters like "es", or empty to guess it
+  // For speaking only: the owner's voice, if `voice` is one that the pack asks for. It
+  // takes over when the provider refuses that one. Empty: there is no other.
+  std::string own_voice = {};
 };
 
 struct VoiceConfig {
@@ -79,5 +82,9 @@ void voice_notice(const std::string& text);
 // voice_start() failed or the amplifier could not be opened. Null when all is well. For the settings page and not an
 // event: a pack that answered it with another sentence would never stop.
 const char* voice_problem();
+
+// The provider refused the voice of the pack a while ago, and the owner's is in its
+// place. For the settings page.
+bool voice_pack_refused();
 
 }  // namespace buddy

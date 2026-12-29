@@ -3,10 +3,12 @@
 // Header-only and free of ESP dependencies, like pack_parse.h.
 //
 //   {"system_prompt": "..."}
+//   {"voice": {"elevenlabs": "AbCd0123", "openai": ""}}
 //   {"expression": "happy", "lines": "One.\nTwo.", "use_markov": true}
 //   {"expression": "happy", "face": {...}, "lights": {...}}
 //   {"expression": "happy", "remove": true}
 //
+// Of `voice`, what is left out stays, and an empty one goes back to the owner's.
 // `face` is an expression as in the expressions file, whole: what it leaves out
 // goes back to its default. With a name that is not there it is a new one.
 // `lights` is a mood as in pack.json, for this expression alone. All those that
@@ -29,6 +31,7 @@ constexpr int kEditDepth = 3;
 
 struct PackEdit {
   std::optional<std::string> system_prompt;
+  std::optional<std::string> elevenlabs_voice, openai_voice;   // empty takes it away
   std::string expression;
   std::optional<std::string> lines;   // normalized; empty is no sentences
   std::optional<bool> use_markov;
@@ -50,6 +53,16 @@ inline const char* bank_error(const std::string& text) {
   return copy.size() > kMaxBankBytes ? "lines.size" : nullptr;   // as it will be saved
 }
 
+inline const char* parse_voice_edit(const cJSON* voice, PackEdit* out) {
+  for (const cJSON* it = voice->child; it; it = it->next) {
+    const std::string key = it->string;
+    if (!cJSON_IsString(it) || (key != "elevenlabs" && key != "openai")) return "json";
+    if (!voice_ok(it->valuestring)) return "voice";
+    (key == "openai" ? out->openai_voice : out->elevenlabs_voice) = it->valuestring;
+  }
+  return voice->child ? nullptr : "json";
+}
+
 // Null, or the name of what is wrong.
 inline const char* parse_edit(const std::string& body, PackEdit* out) {
   // cJSON hands out C strings, so a NUL would cut a text short without a word.
@@ -61,6 +74,7 @@ inline const char* parse_edit(const std::string& body, PackEdit* out) {
   for (const cJSON* it = wrong ? nullptr : root->child; it && !wrong; it = it->next) {
     const std::string key = it->string;
     if (key == "system_prompt" && cJSON_IsString(it)) out->system_prompt = it->valuestring;
+    else if (key == "voice" && cJSON_IsObject(it)) wrong = parse_voice_edit(it, out);
     else if (key == "expression" && cJSON_IsString(it)) out->expression = it->valuestring;
     else if (key == "lines" && cJSON_IsString(it)) out->lines = it->valuestring;
     else if (key == "use_markov" && cJSON_IsBool(it)) out->use_markov = cJSON_IsTrue(it) != 0;
@@ -75,7 +89,8 @@ inline const char* parse_edit(const std::string& body, PackEdit* out) {
   if (changes && out->remove) return "json";
   const bool about_face = changes || out->remove;
   if (about_face == out->expression.empty()) return "expression";
-  if (about_face == out->system_prompt.has_value()) return "json";   // one thing at a time
+  const bool voice = out->elevenlabs_voice || out->openai_voice;
+  if (about_face + out->system_prompt.has_value() + voice != 1) return "json";   // one thing at a time
   if (out->remove && out->expression == "neutral") return "expression";   // it has to be there
   if (out->lines) {
     if ((wrong = bank_error(*out->lines))) return wrong;
@@ -187,6 +202,34 @@ inline std::string with_system_prompt(const std::string& manifest, const std::st
       if (!set_member(root, "brain", brain)) return false;
     }
     return set_member(brain, "system_prompt", cJSON_CreateString(prompt.c_str()));
+  });
+}
+
+inline std::string with_voices(const std::string& manifest, const PackEdit& edit) {
+  return rewrite(manifest, [&](cJSON* root) {
+    // A name can be there twice. cJSON reads the first and a browser the last, so
+    // whatever is left behind would speak, or show, instead.
+    const auto drop = [](cJSON* o, const char* key) {
+      while (cJSON_GetObjectItemCaseSensitive(o, key)) cJSON_DeleteItemFromObjectCaseSensitive(o, key);
+    };
+    cJSON* voice = cJSON_DetachItemFromObjectCaseSensitive(root, "voice");
+    drop(root, "voice");
+    if (!cJSON_IsObject(voice)) {
+      cJSON_Delete(voice);
+      voice = cJSON_CreateObject();
+    }
+    if (!voice || !cJSON_AddItemToObject(root, "voice", voice)) {
+      cJSON_Delete(voice);
+      return false;
+    }
+    const auto put = [&](const char* key, const std::optional<std::string>& id) {
+      if (!id) return true;
+      drop(voice, key);
+      return id->empty() || set_member(voice, key, cJSON_CreateString(id->c_str()));
+    };
+    if (!put("elevenlabs", edit.elevenlabs_voice) || !put("openai", edit.openai_voice)) return false;
+    if (!voice->child) cJSON_DeleteItemFromObjectCaseSensitive(root, "voice");
+    return true;
   });
 }
 
