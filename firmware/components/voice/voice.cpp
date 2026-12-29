@@ -27,6 +27,7 @@
 #include "freertos/idf_additions.h"
 #include "freertos/stream_buffer.h"
 #include "freertos/task.h"
+#include "loudness.h"
 #include "speech_net.h"
 #include "speech_wire.h"
 
@@ -45,10 +46,6 @@ constexpr size_t kStartFrames = kMicRate / 4;
 // A button bounces, and so does a wire held against GND by hand.
 constexpr int kPressMs = 30;
 constexpr size_t kReleaseChunks = 3;
-
-// Speech arrives close to full scale, and at that level this speaker buzzes.
-constexpr float kSpeechGain = 0.5f;
-constexpr float kHighpassHz = 400.0f;   // it cannot play what is below
 
 // The driver queues six buffers of 240 frames, 90 ms at 16 kHz. Muting before
 // they are out cuts the last word.
@@ -208,22 +205,6 @@ void record(int64_t pressed_us) {
   while (ptt_held()) vTaskDelay(pdMS_TO_TICKS(20));   // it hit the 30 s limit
 }
 
-class Highpass {
- public:
-  explicit Highpass(int rate) {
-    const float rc = 1.0f / (2.0f * 3.14159265f * kHighpassHz);
-    a_ = rc / (rc + 1.0f / static_cast<float>(rate));
-  }
-  float operator()(float x) {
-    y_ = a_ * (y_ + x - x_);
-    x_ = x;
-    return y_;
-  }
-
- private:
-  float a_, x_ = 0, y_ = 0;
-};
-
 // Until the sentence ends or the button goes down: you want to talk over it.
 void play() {
   const int rate = s_rate;
@@ -234,7 +215,7 @@ void play() {
     s_no_speaker = false;
     amp(true);
     vTaskDelay(pdMS_TO_TICKS(20));
-    Highpass filter(rate);
+    Loudness loudness(rate);
     int16_t in[128];
     bool cut = false;
     while (!(cut = ptt_held())) {
@@ -242,9 +223,7 @@ void play() {
       const bool filled = s_playback == Playback::kFilled;
       const size_t n = xStreamBufferReceive(s_stream, in, sizeof in, pdMS_TO_TICKS(20)) / sizeof(int16_t);
       if (n == 0 && filled) break;
-      for (size_t i = 0; i < n; i++) {
-        in[i] = static_cast<int16_t>(std::clamp(filter(in[i]) * kSpeechGain, -32768.0f, 32767.0f));
-      }
+      for (size_t i = 0; i < n; i++) in[i] = static_cast<int16_t>(loudness(in[i]));
       size_t wrote = 0;
       if (n) s_sounded = true;
       if (n) i2s_channel_write(s_tx, in, n * sizeof *in, &wrote, 1000);

@@ -260,6 +260,10 @@ jobs:
             -I../components/voice -I../components/voice/include -I/usr/include/cjson \
             test_speech_wire.cpp ../components/voice/speech_wire.cpp -lcjson -o test_speech_wire
           ./test_speech_wire
+          c++ -std=c++17 -Wall -Wextra -O1 \
+            -fsanitize=address,undefined -fno-sanitize-recover=all \
+            -I../components/voice test_loudness.cpp -o test_loudness
+          ./test_loudness
 
       - name: Actions, countdowns and clock (with sanitizers)
         # What a model may make the buddy do is a closed list, and it can be talked
