@@ -247,25 +247,33 @@ void brain_task(void*) {
     // that a pack asked for and can read.
     Talk alone;
     Talk& talk = ask.owner ? s_talk : alone;
-    std::string raw = call_claude(ask, character, talk.ask(ask.text), &reason);
+    const cJSON* messages = talk.ask(ask.text);
     free(ask.text);
-    if (raw.empty()) { finish(ask, reason ? reason : brain_error::kTimeout); continue; }
+    // Now and then an answer comes with no words, and a buddy that says nothing looks
+    // broken. The owner's is asked once more: without words nothing was done.
+    for (int left = ask.owner ? 2 : 1; left > 0; left--) {
+      const std::string raw = call_claude(ask, character, messages, &reason);
+      if (raw.empty()) { finish(ask, reason ? reason : brain_error::kTimeout); break; }
 
-    cJSON* resp = cJSON_Parse(raw.c_str());
-    const BrainReply reply = read_reply(resp);
-    // Before the reply or the error, so a pack knows it when either arrives.
-    if (reply.reasoned) bus().publish("brain.reasoned");
-    // No brain.idle after a reply: it carries an expression, and its own mood
-    // ends the thinking spin. main.cpp signals rest only if the reply names no
-    // usable expression. Publishing idle here too would override the reply's
-    // mood with the resting one.
-    if (!reply.text || !give(ask, reply.text)) {
-      cJSON* stop = resp ? cJSON_GetObjectItem(resp, "stop_reason") : nullptr;
-      ESP_LOGE(TAG, "nothing to say in the reply (stop_reason %s): %.200s",
-               cJSON_IsString(stop) ? stop->valuestring : "?", raw.c_str());
-      finish(ask, brain_error::kBadReply);
+      cJSON* resp = cJSON_Parse(raw.c_str());
+      const BrainReply reply = read_reply(resp);
+      // Before the reply or the error, so a pack knows it when either arrives.
+      if (reply.reasoned) bus().publish("brain.reasoned");
+      // No brain.idle after a reply: it carries an expression, and its own mood
+      // ends the thinking spin. main.cpp signals rest only if the reply names no
+      // usable expression. Publishing idle here too would override the reply's
+      // mood with the resting one.
+      const bool said = reply.text && give(ask, reply.text);
+      if (!said) {
+        cJSON* stop = resp ? cJSON_GetObjectItem(resp, "stop_reason") : nullptr;
+        ESP_LOGE(TAG, "nothing to say in the reply (stop_reason %s): %.200s",
+                 cJSON_IsString(stop) ? stop->valuestring : "?",
+                 reply.text ? reply.text : raw.c_str());
+        if (left == 1) finish(ask, brain_error::kBadReply);
+      }
+      if (resp) cJSON_Delete(resp);
+      if (said) break;
     }
-    if (resp) cJSON_Delete(resp);
   }
 }
 

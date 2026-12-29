@@ -29,8 +29,9 @@ std::string actions_prompt() {
       " ask for nothing you can do. Never say you did something that is not in it."
       "\n- timer: a countdown. \"value\" is its length in seconds, up to 86400, as in"
       " \"600\". \"0\" cancels all of them."
-      "\n- cancel: \"value\" is the number of the one countdown to cancel. A new countdown"
-      " never replaces another: to change one, cancel it and then set the new one."
+      "\n- cancel: \"value\" is the number of the one countdown to cancel. Several can"
+      " run at once, and a new one never replaces another: to change one, cancel it and"
+      " then set the new one."
       "\n- clock: \"value\" is \"on\" to show the time on your screen, \"off\" to show your"
       " face again."
       "\nYou cannot do anything else: no reminders for another day, lights or music.";

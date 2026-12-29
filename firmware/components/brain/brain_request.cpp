@@ -74,7 +74,7 @@ JsonText build_request(const std::string& model, const std::string& character,
   cJSON_AddNumberToObject(root, "max_tokens", 1024);
   std::string system = character +
       "\n\"emotion\" is the face you make as you answer. \"utterance\" is the"
-      " SPOKEN WORDS ONLY, under 90 characters, in character. Do NOT include"
+      " SPOKEN WORDS ONLY, never empty, under 90 characters, in character. Do NOT include"
       " stage directions, actions, or sound effects in asterisks or parentheses"
       " (e.g. never write '*whirrs*' or '(giggles)') — just what the buddy says"
       " out loud."

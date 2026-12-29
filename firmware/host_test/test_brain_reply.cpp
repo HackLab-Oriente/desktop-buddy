@@ -96,7 +96,9 @@ int main() {
   owner("nothing to do", R"({"emotion":"sad","utterance":"No.","actions":[]})", true, 0,
         R"({"emotion":"sad","utterance":"No."})", "No.");
   owner("no actions", R"({"utterance":"No."})", true, 0, R"({"utterance":"No."})", "No.");
-  owner("no words", R"({"emotion":"sad","utterance":7})", true, 0, R"({"emotion":"sad","utterance":7})", "");
+  // An empty one came on the bench, and nobody heard that the timer was not there.
+  owner("no words", R"({"emotion":"sad","utterance":7})", false, 0, "", "");
+  owner("empty words", R"({"emotion":"sad","utterance":"","actions":[{"do":"timer","value":"5"}]})", false, 0, "", "");
   // Not a list: act() is the one that refuses it, but it has to be asked.
   owner("an object", R"({"utterance":"a","actions":{"do":"timer"}})", true, 1, R"({"utterance":"a"})", "a");
   owner("cut short", R"({"emotion":"happy","actions":[{"do":"ti)", false, 0, "", "");

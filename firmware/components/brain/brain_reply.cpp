@@ -31,7 +31,8 @@ std::string cut_text(const std::string& text, size_t max) {
 bool take_actions(const char* text, const std::function<std::string(const cJSON*)>& act,
                   OwnerReply* out) {
   cJSON* reply = cJSON_Parse(text);
-  if (!cJSON_IsObject(reply)) {
+  const cJSON* theirs = cJSON_GetObjectItemCaseSensitive(reply, "utterance");
+  if (!cJSON_IsString(theirs) || !theirs->valuestring[0]) {
     cJSON_Delete(reply);
     return false;
   }
@@ -55,7 +56,8 @@ bool take_actions(const char* text, const std::function<std::string(const cJSON*
   if (!actions || cJSON_AddItemToObject(reply, "actions", actions)) out->turn = print();
   else cJSON_Delete(actions);
   cJSON_Delete(reply);
-  return !out->event.empty();
+  // Done by now, even if there was no memory to print it: a false would do it twice.
+  return true;
 }
 
 }  // namespace buddy
