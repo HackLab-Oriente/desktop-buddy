@@ -48,33 +48,39 @@ int main() {
     CHECK(ring.level() >= 0 && ring.level() <= 1);
   }
 
-  // It stays outside of its hole, and inside of what is sent.
-  std::unique_ptr<bool[]> sent(new bool[facepaint::W * facepaint::H]());
-  int pixels = 0;
-  bool inside = true;
-  VoiceRing::each_box([&](int x, int y, int w, int h) {
-    pixels += w * h;
-    inside = inside && x >= 0 && y >= 0 && x + w <= facepaint::W && y + h <= facepaint::H && x % 2 == 0 && w % 2 == 0;
-    if (!inside) return;
-    for (int py = y; py < y + h; py++)
-      for (int px = x; px < x + w; px++) sent[py * facepaint::W + px] = true;
-  });
-  CHECK(inside && pixels < facepaint::W * facepaint::H * 0.3f);
-  std::unique_ptr<uint16_t[]> face(new uint16_t[facepaint::W * facepaint::H]);
-  for (float level : {-100.f, -10.f}) {
-    std::fill_n(face.get(), facepaint::W * facepaint::H, 0x1234);
-    ring.rest();
-    ring.step(level, 1000);
-    ring.paint(face.get(), 0xFFFF);
-    for (int y = 0; y < facepaint::H; y++)
-      for (int x = 0; x < facepaint::W; x++) {
-        const float r = hypotf(x + 0.5f - 120, y + 0.5f - 120);
-        const uint16_t px = face[y * facepaint::W + x];
-        CHECK((r < ring.kInner || r > 120) == (px == 0x1234));
-        CHECK(px == 0x1234 || sent[y * facepaint::W + x]);
-      }
-    const uint16_t top = facepaint::from_store(face[10 * facepaint::W + 120]);
-    CHECK((top != 0) == (level > -50));   // thick only with a voice
+  // It stays outside of its hole, inside of what is sent, and off the timers.
+  for (int timers = 0; timers <= TimerRings::kMax; timers++) {
+    ring.make_room(timers);
+    CHECK(ring.inner() > 86);   // half of the widest eyes of packs/zero
+    std::unique_ptr<bool[]> sent(new bool[facepaint::W * facepaint::H]());
+    int pixels = 0;
+    bool inside = true;
+    ring.each_box([&](int x, int y, int w, int h) {
+      if (w == 0) return;
+      pixels += w * h;
+      inside = inside && x >= 0 && y >= 0 && w > 0 && x + w <= facepaint::W && y + h <= facepaint::H && x % 2 == 0 && w % 2 == 0;
+      if (!inside) return;
+      for (int py = y; py < y + h; py++)
+        for (int px = x; px < x + w; px++) sent[py * facepaint::W + px] = true;
+    });
+    CHECK(inside && pixels < facepaint::W * facepaint::H * 0.3f);
+    const float outer = 119 - timers * TimerRings::kPitch;
+    std::unique_ptr<uint16_t[]> face(new uint16_t[facepaint::W * facepaint::H]);
+    for (float level : {-100.f, -10.f}) {
+      std::fill_n(face.get(), facepaint::W * facepaint::H, 0x1234);
+      ring.rest();
+      ring.step(level, 1000);
+      ring.paint(face.get(), 0xFFFF);
+      for (int y = 0; y < facepaint::H; y++)
+        for (int x = 0; x < facepaint::W; x++) {
+          const float r = hypotf(x + 0.5f - 120, y + 0.5f - 120);
+          const uint16_t px = face[y * facepaint::W + x];
+          CHECK((r < ring.inner() || r > outer) == (px == 0x1234));
+          CHECK(px == 0x1234 || sent[y * facepaint::W + x]);
+        }
+      const uint16_t mid = facepaint::from_store(face[(120 - ring.inner() - 4) * facepaint::W + 120]);
+      CHECK((mid != 0) == (level > -50));   // thick only with a voice
+    }
   }
 
   HearingBars bars;
@@ -114,7 +120,8 @@ int main() {
           const uint16_t px = fb[y * facepaint::W + x];
           const bool in = x >= 120 - bars.kHalfW && x < 120 + bars.kHalfW &&
                           y >= cy - bars.kHalfH && y < cy + bars.kHalfH;
-          if (!in) CHECK(px == 0x1234);
+          const bool rim = cy != 0 && cy != 239 && hypotf(x - 120, y - 120) >= 113;   // for a timer
+          if (!in || rim) CHECK(px == 0x1234);
           else if (px) {
             ink = true;
             if (cy != 0 && cy != 239)   // under the bezel

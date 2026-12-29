@@ -3,6 +3,7 @@
 // on the clock.
 // Free of ESP dependencies, so that host_test/test_hearing_show.cpp can draw them.
 #include "face_paint.h"
+#include "timer_rings.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -18,7 +19,10 @@ inline float loudness(float dbfs) { return facepaint::clampf((dbfs + 58) / 28, 0
 // the button, and it has to move as much.
 class VoiceRing {
  public:
-  static constexpr int kInner = 103;   // nothing it draws is closer to the centre
+  // Inside of that many rings of the timers.
+  void make_room(int rings) { outer_ = TimerRings::kOuter - rings * TimerRings::kPitch; }
+  // Nothing it draws is closer to the centre.
+  int inner() const { return outer_ - 15; }
 
   void rest() {
     level_ = 0;
@@ -42,14 +46,15 @@ class VoiceRing {
   // Over whatever was there: a face that is wider than this loses its edge meanwhile.
   void paint(uint16_t* fb, uint16_t ink) const {
     using namespace facepaint;
+    const int in = inner(), out = outer_ + 1;   // the gap to the timers is two
     const float half = 1.5f + 5.5f * level_, bright = 0.3f + 0.7f * level_;
     each_run([&](int x0, int y, int x1) {
       const float dy = y + 0.5f - CY;
       for (int x = x0; x < x1; x++) {
         const float dx = x + 0.5f - CX, d2 = dx * dx + dy * dy;
-        if (d2 < kInner * kInner || d2 > kEdge * kEdge) continue;
+        if (d2 < in * in || d2 > out * out) continue;
         put_at(fb, x, y, 0);
-        const float a = clampf(half + 0.5f - fabsf(sqrtf(d2) - (kOuter - half)), 0.f, 1.f);
+        const float a = clampf(half + 0.5f - fabsf(sqrtf(d2) - (outer_ - half)), 0.f, 1.f);
         if (a > 0) blend_at(fb, x, y, ink, a * bright);
       }
     });
@@ -57,13 +62,13 @@ class VoiceRing {
 
   // The boxes to send for it, a quarter of the screen in all: f(x, y, w, h).
   template <typename F>
-  static void each_box(F&& f) {
+  void each_box(F&& f) const {
     for (int y = 0; y < facepaint::H; y += kRows) {
       // From the narrowest hole in these rows to the widest edge. Even, because DMA
       // wants four bytes.
       const int a = abs(y - facepaint::CY), b = abs(y + kRows - facepaint::CY);
-      const int hole = half_width(kInner, std::max(a, b)) & ~1;
-      const int edge = std::min((half_width(kEdge, std::min(a, b)) + 2) & ~1, facepaint::CX);
+      const int hole = half_width(inner(), std::max(a, b)) & ~1;
+      const int edge = std::min((half_width(outer_ + 1, std::min(a, b)) + 2) & ~1, facepaint::CX);
       f(facepaint::CX - edge, y, edge - hole, kRows);
       f(facepaint::CX + hole, y, edge - hole, kRows);
     }
@@ -71,8 +76,6 @@ class VoiceRing {
 
  private:
   static constexpr int kRows = 8;
-  static constexpr int kEdge = 120;       // of the round screen
-  static constexpr float kOuter = 118;    // the bezel covers the last ones
   static constexpr float kFaint = -44;    // the quietest that was ever understood
   static constexpr float kRoom = -58;     // as in loudness(): below it there is no voice
 
@@ -81,13 +84,14 @@ class VoiceRing {
   }
 
   template <typename F>
-  static void each_run(F&& f) {
+  void each_run(F&& f) const {
     each_box([&](int x, int y, int w, int h) {
       for (int row = y; row < y + h; row++) f(x, row, x + w);
     });
   }
 
   float level_ = 0, loudest_ = kFaint;
+  int outer_ = TimerRings::kOuter;
 };
 
 class HearingBars {
@@ -111,11 +115,13 @@ class HearingBars {
     return kHalfWidth + level * (kHalfH - 1 - kHalfWidth);
   }
 
-  // Over whatever was there.
+  // Over whatever was there, but for the ring of a timer.
   void paint(uint16_t* fb, int cx, int cy, uint16_t ink) const {
     using namespace facepaint;
-    for (int y = -kHalfH; y < kHalfH; y++)
-      for (int x = -kHalfW; x < kHalfW; x++) put_at(fb, cx + x, cy + y, 0);
+    constexpr int kRim = TimerRings::kOuter - TimerRings::kPitch;
+    for (int y = cy - kHalfH; y < cy + kHalfH; y++)
+      for (int x = cx - kHalfW; x < cx + kHalfW; x++)
+        if ((x - CX) * (x - CX) + (y - CY) * (y - CY) < kRim * kRim) put_at(fb, x, y, 0);
     for (int bar = 0; bar < 5; bar++) {
       const float tall = half_height(bar);
       for (int y = -kHalfH; y < kHalfH; y++)

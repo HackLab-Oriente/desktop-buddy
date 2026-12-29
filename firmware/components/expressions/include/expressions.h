@@ -25,6 +25,7 @@ namespace buddy {
 //           brain.error  (the ring around the eyes, and the bars and the dots on
 //                         the clock)
 // Asks:     access_pin(), the web UI's PIN, which covers the face while it lasts
+//           timers_list(), for the rings of the countdowns, on the rim
 // Follows the expression table: when it changes, so does the face.
 void face_start();
 

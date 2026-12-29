@@ -191,7 +191,7 @@ expresiones del pack usar ([#74](https://github.com/HackLab-Oriente/desktop-budd
 - `listening`: mientras escucha (`voice.listening`). Si el buddy atiende a «Hey,
   Buddy», es lo que dice que la oyó. Un anillo en el borde de la
   pantalla, con el color de esta expresión, crece con la voz y tapa lo que llegue
-  hasta ahí. Con el reloj puesto, en su lugar hay cinco barras.
+  hasta ahí. Si corre algún temporizador, queda por dentro de los suyos. Con el reloj puesto, en su lugar hay cinco barras.
 - `thinking`: desde que terminas de hablar hasta que responde (`voice.thinking`).
 - Es opcional. Si falta uno, o nombra una expresión que no existe, se usa
   `neutral`, y lo segundo sale en el log.

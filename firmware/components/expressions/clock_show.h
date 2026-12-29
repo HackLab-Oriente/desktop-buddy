@@ -10,6 +10,7 @@ namespace buddy {
 // over the minutes. www/actions.html draws the same.
 namespace clock_y {
 constexpr int kLine = 108, kLineDate = 168;
+constexpr int kInsideLine = 116, kInsideLineDate = 172;   // of two or three timer rings
 constexpr int kHour = 58, kHalf = 104, kMinutes = 149, kStackedDate = 211;
 }  // namespace clock_y
 
