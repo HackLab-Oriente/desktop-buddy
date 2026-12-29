@@ -101,6 +101,7 @@ const PARTS = [
       if (!without.length && voice.problem) {
         return 'La última frase no sonó: ' + (NOT_SAID[voice.problem] || 'el servicio no la aceptó');
       }
+      if (!without.length && voice.pack_refused) return SPEECH[voice.tts] + ' no pudo usar la voz del pack: habla con la tuya';
       return without.length ? 'Falta la clave de ' + without.map((p) => SPEECH[p]).join(' y la de ')
         : names.map((p) => SPEECH[p]).join(' y ');
     },
@@ -118,7 +119,7 @@ const PARTS = [
         { id: id + '_voice', label: 'Voz de ' + name, max: 64, trim: true, value: () => config.voice[id].voice,
           when: ({ tts }) => tts === id,
           hint: () => ({ elevenlabs: 'El «voice ID» de la voz, no su nombre.', openai: 'Por ejemplo marin o cedar.' })[id] +
-            ' Vacío vuelve a la de fábrica.' },
+            ' Vacío vuelve a la de fábrica.' + (config.voice[id].pack_voice ? ' El pack en uso trae la suya, y usa esta solo si aquella falla. Se cambia en Personalidad.' : '') },
       ]),
     ],
     action: 'Guardar',

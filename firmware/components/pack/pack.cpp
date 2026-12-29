@@ -41,6 +41,7 @@ std::string s_system_prompt;
 packparse::Moments s_moments;
 packparse::Phrases s_phrases;
 std::string s_language;
+packparse::Voices s_voices;
 
 bool s_went_back = false;
 std::string s_failed;   // the pack that took the board down, until it is chosen again
@@ -312,6 +313,7 @@ struct Tables {
   std::vector<Mood> moods;
   std::string prompt;
   std::string language;
+  packparse::Voices voices;
   packparse::Moments moments;
   packparse::Phrases phrases;
   packparse::PackLines lines;
@@ -390,6 +392,8 @@ const char* read_pack(const std::string& base, Tables* out) {
   if (problem) ESP_LOGW(TAG, "pack.json: %s", problem);
   out->language = packparse::parse_language(json);
   if (out->language.empty()) ESP_LOGI(TAG, "pack.json: no language of two letters, so the voice guesses it");
+  out->voices = packparse::parse_voices(json);
+  if (out->voices.ignored) ESP_LOGW(TAG, "pack.json: nothing to use in \"voice\", so it is the owner's");
   out->moments = packparse::parse_moments(json);
   out->phrases = packparse::parse_phrases(json);
   // The sentences go with the expressions the buddy ends up with.
@@ -414,6 +418,7 @@ void use_tables(Tables t) {
     s_moments = std::move(t.moments);
     s_phrases = std::move(t.phrases);
     s_language = std::move(t.language);
+    s_voices = std::move(t.voices);
   }
   use_lines(std::move(t.lines));
 }
@@ -451,6 +456,11 @@ std::string pack_system_prompt() {
 std::string pack_language() {
   std::lock_guard<std::mutex> lock(s_mu);
   return s_language;
+}
+
+std::string pack_voice(VoiceOf provider) {
+  std::lock_guard<std::mutex> lock(s_mu);
+  return provider == VoiceOf::kOpenAi ? s_voices.openai : s_voices.elevenlabs;
 }
 
 std::string pack_moment(Moment moment) {
@@ -562,9 +572,11 @@ PackChange pack_change(const char* sent, size_t size) {
       mood_index(mood.c_str()) >= 0 &&
       std::none_of(faces->begin(), faces->end(),
                    [&](const Emotion& e) { return e.name != name && e.mood == mood; });
-  const bool to_manifest = edit.system_prompt || edit.lights || drop_lights;
+  const bool to_voices = edit.elevenlabs_voice || edit.openai_voice;
+  const bool to_manifest = edit.system_prompt || to_voices || edit.lights || drop_lights;
   const auto edited = [&](const std::string& json) {
     if (edit.system_prompt) return packparse::with_system_prompt(json, *edit.system_prompt);
+    if (to_voices) return packparse::with_voices(json, edit);
     if (drop_lights) return packparse::without_mood(json, mood);
     return packparse::with_mood(json, mood, *edit.lights, builtin_moods());
   };
@@ -572,6 +584,7 @@ PackChange pack_change(const char* sent, size_t size) {
   if (to_manifest) {
     manifest = edited(manifest);
     if (edit.lights && manifest.empty()) return {Status::kWrong, "lights"};
+    if (to_voices && manifest.empty()) return {Status::kFailed};
   }
   if (edit.system_prompt) {
     const char* problem = nullptr;
@@ -647,6 +660,11 @@ PackChange pack_change(const char* sent, size_t size) {
   if (edit.system_prompt) {
     std::lock_guard<std::mutex> lock(s_mu);
     s_system_prompt = prompt;
+  }
+  if (to_voices) {
+    packparse::Voices voices = packparse::parse_voices(manifest);
+    std::lock_guard<std::mutex> lock(s_mu);
+    s_voices = std::move(voices);
   }
   if (!new_moods.empty()) set_moods(std::move(new_moods));
   if (to_map) set_emotions(std::move(new_faces));

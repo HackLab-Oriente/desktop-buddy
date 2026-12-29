@@ -132,6 +132,7 @@ int main() {
   refused(R"({"voice":{"elevenlabs":{"api_key":")" + secret + "\\r\\nx: 1\"}}}", "voice.elevenlabs.api_key");
   // It goes into the URL.
   refused(R"({"voice":{"elevenlabs":{"voice":"../../user"}}})", "voice.elevenlabs.voice");
+  refused(R"({"voice":{"elevenlabs":{"voice":"sk_0123"}}})", "voice.elevenlabs.voice");
   refused(R"({"voice":{"openai":{"voice":"a b"}}})", "voice.openai.voice");
 
   // The portal asks this too, with a form instead of JSON.

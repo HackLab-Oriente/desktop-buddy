@@ -219,6 +219,41 @@ inline std::string parse_language(const std::string& manifest) {
   return out;
 }
 
+// "voice" in pack.json: the voice to speak with, one for each provider because their
+// names mean nothing to the other. Empty: the owner's.
+struct Voices {
+  std::string elevenlabs;
+  std::string openai;
+  bool ignored = false;   // it brings one that is not used
+};
+
+// One goes into a URL and the other into a request, as they are. The same rule as
+// voice_ok() in config.cpp.
+constexpr size_t kMaxVoice = 64;
+
+inline bool voice_ok(const std::string& id) {
+  // An API key pasted in the wrong place: packs are shared, and anyone on the network reads them.
+  if (id.compare(0, 3, "sk_") == 0 || id.compare(0, 3, "sk-") == 0) return false;
+  for (const char c : id)
+    if (!((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '-' || c == '_'))
+      return false;
+  return id.size() <= kMaxVoice;
+}
+
+inline Voices parse_voices(const std::string& manifest) {
+  Voices out;
+  cJSON* root = depth_ok(manifest.c_str()) ? cJSON_Parse(manifest.c_str()) : nullptr;
+  const cJSON* voice = cJSON_GetObjectItemCaseSensitive(root, "voice");
+  const bool brings = voice != nullptr;
+  get_string(voice, "elevenlabs", out.elevenlabs, kMaxVoice);
+  get_string(voice, "openai", out.openai, kMaxVoice);
+  cJSON_Delete(root);
+  for (std::string* v : {&out.elevenlabs, &out.openai})
+    if (!voice_ok(*v)) v->clear();
+  out.ignored = brings && out.elevenlabs.empty() && out.openai.empty();
+  return out;
+}
+
 // The faces for what the buddy is doing, by their names. Empty: the pack does not say.
 struct Moments {
   std::string thinking;

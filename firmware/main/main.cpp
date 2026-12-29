@@ -239,10 +239,13 @@ void load_config() {
 #if CONFIG_BUDDY_VOICE_ENABLED
 buddy::SpeechAccess speech_access(std::string buddy::Config::*provider) {
   const buddy::Config config = buddy::config_get();
-  if (config.*provider == "openai")
-    return {buddy::SpeechProvider::kOpenAi, config.openai_key, config.openai_voice, buddy::pack_language()};
-  return {buddy::SpeechProvider::kElevenLabs, config.elevenlabs_key, config.elevenlabs_voice,
-          buddy::pack_language()};
+  const bool openai = config.*provider == "openai";
+  const std::string own = openai ? config.openai_voice : config.elevenlabs_voice;
+  const std::string packs =
+      buddy::pack_voice(openai ? buddy::VoiceOf::kOpenAi : buddy::VoiceOf::kElevenLabs);
+  return {openai ? buddy::SpeechProvider::kOpenAi : buddy::SpeechProvider::kElevenLabs,
+          openai ? config.openai_key : config.elevenlabs_key, packs.empty() ? own : packs,
+          buddy::pack_language(), packs.empty() ? std::string() : own};
 }
 #endif
 

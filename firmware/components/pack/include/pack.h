@@ -47,6 +47,11 @@ std::string pack_system_prompt();
 // not say. From any task.
 std::string pack_language();
 
+// The voice the pack speaks with at each provider ("voice" in pack.json), or empty if
+// it does not say: then it is the owner's. It is safe in a URL. From any task.
+enum class VoiceOf { kElevenLabs, kOpenAi };
+std::string pack_voice(VoiceOf provider);
+
 // The face the pack wants for it, one that exists. From any task.
 std::string pack_moment(Moment moment);
 
