@@ -15,6 +15,7 @@
 #include "esp_transport_ws.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "lwip/sockets.h"
 #include "mbedtls/base64.h"
 #include "speech_wire.h"
 
@@ -23,7 +24,8 @@ namespace {
 
 constexpr char TAG[] = "speech";
 constexpr int kTimeoutMs = 15000;
-// For connecting ahead of time: the sentence waits until it gives up.
+// For connecting ahead of time, in each step of it: the sentence waits until it
+// gives up.
 constexpr int kEarlyTimeoutMs = 4000;
 
 // What is kept of a transcript: 30 s of talking is 1 KB, and ElevenLabs sends
@@ -237,6 +239,12 @@ class Socket {
     esp_transport_ws_set_path(ws_, "/v1/realtime?model=gpt-realtime-2.1-mini");
     esp_transport_ws_set_auth(ws_, ("Bearer " + api_key).c_str());
     connected_ = esp_transport_connect(ws_, "api.openai.com", 443, timeout_ms) >= 0;
+    if (!connected_) return;
+    // It stays in the socket, and there it would also cut a sentence that stalls.
+    const timeval whole = {.tv_sec = kTimeoutMs / 1000, .tv_usec = 0};
+    const int fd = esp_transport_get_socket(ws_);
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &whole, sizeof whole);
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &whole, sizeof whole);
   }
   ~Socket() {
     bool resumable = false;
@@ -348,6 +356,7 @@ const char* speak_openai(const SpeechAccess& access, const std::string& text,
     if (!sink(nullptr, 0)) return nullptr;
     vTaskDelay(pdMS_TO_TICKS(10));
   }
+  if (!sink(nullptr, 0)) return nullptr;   // the connection is for the next one
   bool taken = false;
   if (std::unique_ptr<Socket> ready = std::move(s_ready); ready && ready->api_key() == access.api_key) {
     const int64_t start_us = esp_timer_get_time();
@@ -367,11 +376,11 @@ const char* speak_openai(const SpeechAccess& access, const std::string& text,
 
 bool speak_soon(const SpeechAccess& access) {
   std::lock_guard<std::mutex> lock(s_socket_mu);
+  // Before the next one, see s_tls. Not used again even if it looks open: only using
+  // it tells whether the server hung up, and now there is time to connect.
+  s_ready.reset();
   // The one of ElevenLabs is kept between turns.
-  const bool wanted = access.provider == SpeechProvider::kOpenAi && !access.api_key.empty();
-  if (s_ready && wanted && s_ready->api_key() == access.api_key) return true;
-  s_ready.reset();   // before the next one, see s_tls
-  if (!wanted) return false;
+  if (access.provider != SpeechProvider::kOpenAi || access.api_key.empty()) return false;
   s_ready = std::make_unique<Socket>(access.api_key, kEarlyTimeoutMs);
   // Said again, with the reason, if the sentence cannot be said either.
   if (!s_ready->connected()) s_ready.reset();

@@ -83,8 +83,8 @@ constexpr int kMaxPrebufferMs = 3600;
 // Nothing for this long is falling behind. Sooner is not heard: the driver still
 // has 60 ms at the higher rate.
 constexpr int kDryMs = 40;
-// How long the connection for the answer waits open, from the start of the turn: more
-// than the longest recording and the brain together.
+// How long the connection for the answer waits open: more than the longest recording
+// and the brain together.
 constexpr int kReadyMs = 60000;
 
 VoiceConfig s_cfg;
