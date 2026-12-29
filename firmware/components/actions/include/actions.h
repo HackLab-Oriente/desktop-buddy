@@ -17,10 +17,11 @@
 namespace buddy {
 
 struct Action {
-  enum class Do { kTimer, kCancel, kClock } what;
+  enum class Do { kTimer, kCancel, kClock, kRemember, kForget } what;
   // Seconds, 0 to cancel them all; the id of the one to cancel; or whether to show
-  // the clock.
+  // the clock; or the number of the note to forget.
   uint32_t value;
+  std::string text = {};   // the note to take
 };
 
 constexpr size_t kMaxActions = 4;   // to change two countdowns; actions_prompt() says it too
@@ -31,8 +32,8 @@ std::vector<std::string> actions_names();
 // All or nothing: false if any of them is not one of ours, and `out` is empty.
 bool actions_parse(const cJSON* list, std::vector<Action>* out);
 
-// What Claude has to know to propose them: how each one is written, the time and
-// the countdowns there are.
+// What Claude has to know to propose them: how each one is written, the time,
+// the countdowns there are and the notes about the owner.
 std::string actions_prompt();
 
 // Does them in order, up to the first that fails. Empty if all went well, or what

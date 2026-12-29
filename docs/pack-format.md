@@ -232,13 +232,15 @@ personaje, o por las de otro idioma:
   "timer": "¡Tiempo! {time}",
   "cannot": "Eso no lo puedo hacer.",
   "timers_full": "No puedo contar más tiempos a la vez.",
-  "no_clock": "No sé qué hora es."
+  "no_clock": "No sé qué hora es.",
+  "not_noted": "Eso no lo pude apuntar."
 }
 ```
 
 - `timer`: terminó un temporizador. `{time}` es lo que duraba, como `10:00`.
 - `cannot`: el dueño pidió algo que no se pudo hacer. `timers_full`: ya hay ocho
   temporizadores. `no_clock`: no sabe la hora, o el dueño eligió no mostrarla.
+  `not_noted`: no pudo guardar algo sobre su dueño.
 - Todas son opcionales, de 120 bytes como máximo.
 
 Los días y los meses del reloj son texto del sistema y salen en español.

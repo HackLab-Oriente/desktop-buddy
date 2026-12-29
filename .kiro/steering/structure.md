@@ -112,7 +112,8 @@ Registry components go in `idf_component.yml`. A fresh clone therefore needs
   settings and the web UI's PIN are asked for by call, from `config`, because
   events never carry their values; and what the owner asks goes by call to the
   brain and from it to `actions`, because any reflex can publish on the bus and
-  only the owner may make the buddy do something.
+  only the owner may make the buddy do something. What it knows about its owner is
+  asked for by call too, from `notes`: every pack hears the bus.
 - Firmware components that contain logic (bus, pack parsing, Brain protocol)
   must compile on host for unit testing; only thin driver layers are
   ESP-only.

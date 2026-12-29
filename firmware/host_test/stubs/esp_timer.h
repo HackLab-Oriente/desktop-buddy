@@ -1,7 +1,7 @@
 #pragma once
 // One timer that never fires by itself: the test calls the callback.
 #include <cstdint>
-#define ESP_OK 0
+#include "esp_err.h"
 struct FakeTimer {
   void (*callback)(void*);
   bool armed;

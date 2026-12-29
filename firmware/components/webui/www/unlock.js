@@ -41,7 +41,7 @@ export function unlock(mode, post) {
   $('h2').textContent = pin ? 'Escribe el PIN del buddy' : 'Escribe la contraseña del buddy';
   $('#unlock-help').textContent = pin
     ? 'Son los seis números que tiene ahora en la pantalla. Duran dos minutos.'
-    : 'Si la olvidaste, mantén BOOT 10 s en la placa: borra todos los ajustes, también la red.';
+    : 'Si la olvidaste, mantén BOOT 10 s en la placa: borra todos los ajustes, también la red, y lo que sabe de ti.';
   $('.again').hidden = !pin;
   input.type = pin ? 'text' : 'password';
   input.inputMode = pin ? 'numeric' : 'text';

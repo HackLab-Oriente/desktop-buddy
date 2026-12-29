@@ -132,7 +132,7 @@ largas, y las manda con la siguiente. Lo que pregunta un reflejo con `brain.ask`
 solo: ni se recuerda ni lleva lo que se habló. Así el texto de una tarjeta no llega a
 una pregunta que puede hacer algo, y un pack no puede pedir con `brain.ask`
 que le repitan la conversación. Olvida con `timer.idle`, con `pack.changed`, si cambia el carácter o la
-clave de API, y al reiniciar. Hasta entonces, quien esté delante, o en la web si no
+clave de API, al olvidar una nota sobre su dueño o cambiarla desde la web, y al reiniciar. Hasta entonces, quien esté delante, o en la web si no
 tiene protección, puede preguntarle de qué hablaron. Una pregunta que falló no se
 recuerda, y una placa sin PSRAM no recuerda ninguna. Los números están en
 [brain_talk.h](../firmware/components/brain/brain_talk.h).
@@ -179,7 +179,7 @@ y mientras entiende lo anterior no le hace caso. Lo que iba a decir espera a que
 **Ni la grabación ni lo que se entendió salen por el bus**, que lo oyen todos los
 packs. La respuesta sí sale, y un pack puede
 pedir que repita lo que oyó. A quien habla se le trata como al dueño, así que puede pedir acciones,
-como un temporizador. Con el botón es quien lo tiene en la mano; con «Hey, Buddy» puede ser
+como un temporizador, o que apunte algo para siempre. Con el botón es quien lo tiene en la mano; con «Hey, Buddy» puede ser
 cualquiera que esté en el cuarto.
 
 **Una frase que no se pudo pronunciar no publica nada**, solo lo dicen el log y la página

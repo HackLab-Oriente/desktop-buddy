@@ -41,7 +41,9 @@ int main() {
   check(body, "it is JSON");
   check(is(at(body, {"model"}), "m-1"), "model");
   const cJSON* system = at(body, {"system"});
-  check(cJSON_IsString(system) && !strncmp(system->valuestring, "Eres un gato.\n", 14),
+  const cJSON* text = at(cJSON_GetArrayItem(system, 0), {"text"});
+  check(cJSON_GetArraySize(system) == 1 && is(at(cJSON_GetArrayItem(system, 0), {"type"}), "text") &&
+            cJSON_IsString(text) && !strncmp(text->valuestring, "Eres un gato.\n", 14),
         "the character opens the system prompt");
   const cJSON* message = cJSON_GetArrayItem(at(body, {"messages"}), 0);
   check(is(at(message, {"role"}), "user") && is(at(message, {"content"}), asked.c_str()),
@@ -78,7 +80,8 @@ int main() {
             cJSON_GetArraySize(at(item, {"required"})) == 2, "the owner's actions, and no others");
   check(cJSON_GetArraySize(at(schema, {"required"})) == 3, "and they are required");
   system = at(body, {"system"});
-  check(cJSON_IsString(system) && strstr(system->valuestring, "It is Monday."), "with what it has to know");
+  check(cJSON_GetArraySize(system) == 2 &&
+            is(at(cJSON_GetArrayItem(system, 1), {"text"}), "\nIt is Monday."), "with what it has to know");
   cJSON_Delete(body);
 
   // A legal pack: 64 names of 48 bytes, all quotes. Its body was 8 KB, on a

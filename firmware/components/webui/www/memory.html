@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Desktop Buddy: memoria</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/memory.js" blocking="render"></script>
+</head>
+<body data-page="memoria">
+  <header>
+    <h1 id="title">Desktop Buddy</h1>
+    <nav aria-label="Páginas">
+      <a href="/settings">Ajustes</a>
+      <a href="/personality">Personalidad</a>
+      <a href="/">Reflejos</a>
+      <a href="/actions">Acciones</a>
+      <a href="/memory" aria-current="page">Memoria</a>
+    </nav>
+  </header>
+
+  <main class="actions">
+    <section aria-labelledby="notes-title">
+      <h2 id="notes-title">Lo que sabe de ti</h2>
+      <p>Tu buddy apunta lo que le pides recordar y algunas cosas sencillas que le cuentas. Son suyas, lleve el pack que lleve.</p>
+      <div id="closed" hidden>
+        <p class="message" id="closed-message" role="status"></p>
+        <button id="open" type="button"></button>
+      </div>
+      <div id="opened" hidden>
+        <ul class="running notes" id="notes"></ul>
+        <p class="message" id="message" role="status"></p>
+        <form id="add" novalidate>
+          <label for="text">Apuntar algo más
+            <input id="text" maxlength="200" autocomplete="off" placeholder="Le gusta el café sin azúcar.">
+          </label>
+          <div class="buttons"><button type="submit">Apuntar</button></div>
+        </form>
+        <div class="buttons"><button id="clear" type="button">Borrar todo</button></div>
+      </div>
+      <p class="hint">Se guarda en el buddy. Con cada pregunta que le haces, tus notas viajan a Claude para que pueda usarlas. No apuntes contraseñas ni claves.</p>
+    </section>
+  </main>
+
+  <footer>
+    <p id="link" role="status"></p>
+    <button class="open-terminal" type="button"><kbd>/</kbd> terminal</button>
+  </footer>
+</body>
+</html>

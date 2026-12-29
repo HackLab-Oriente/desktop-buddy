@@ -101,11 +101,15 @@ std::string call_claude(const Ask& ask, const std::string& character, const cJSO
   std::vector<std::string> faces = s_cfg.faces();
   if (const size_t dropped = fit_faces(faces))
     ESP_LOGW(TAG, "too many face names: Claude cannot pick the last %d", (int)dropped);
-  OwnerTurn owner;
-  const bool can_act = ask.owner && s_cfg.act;
-  if (can_act) owner = {s_cfg.action_names(), s_cfg.action_prompt()};
-  const JsonText body = build_request(s_access.model, character, faces, messages,
-                                      can_act ? &owner : nullptr);
+  JsonText body;
+  {
+    // Gone before anything is sent: with what the buddy knows of its owner it is a few
+    // KB, and in internal RAM.
+    OwnerTurn owner;
+    const bool can_act = ask.owner && s_cfg.act;
+    if (can_act) owner = {s_cfg.action_names(), s_cfg.action_prompt()};
+    body = build_request(s_access.model, character, faces, messages, can_act ? &owner : nullptr);
+  }
   const int body_len = body ? strlen(body.get()) : 0;
   if (!body_len) { *reason = brain_error::kTimeout; return ""; }
 
@@ -195,6 +199,7 @@ bool give(const Ask& ask, const char* text) {
     return s_cfg.act ? s_cfg.act(actions) : std::string();
   };
   if (!take_actions(text, act, &reply)) return false;
+  if (s_cfg.answered) s_cfg.answered();
   s_talk.answered(reply.turn);
   bus().publish("brain.reply", reply.event);
   answer_owner(ask.owner, OwnerAnswer::State::kSaid, cut_text(reply.words, kMaxAnswer));
@@ -308,6 +313,8 @@ bool brain_start(const BrainConfig& cfg) {
   });
   return true;
 }
+
+void brain_new_talk() { s_restarts++; }
 
 const char* brain_ask_owner(const std::string& text, uint32_t* id) {
   if (!s_started) return brain_error::kOffline;

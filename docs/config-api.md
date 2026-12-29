@@ -88,7 +88,8 @@ El comando `/pregunta` de la terminal y la página `/actions` usan estas rutas.
 
 **Solo estas preguntas, y las que se hacen de viva voz, pueden hacer algo.** Claude contesta con palabras y con una
 lista de acciones, y el firmware las revisa contra una lista cerrada: hoy, poner o
-cancelar un temporizador y mostrar o quitar el reloj. Lo que un pack pregunta con
+cancelar un temporizador, mostrar o quitar el reloj, y apuntar u olvidar algo de su
+dueño. Lo que un pack pregunta con
 `buddy.ask()` va sin esa lista, porque puede llevar el texto de cualquier tarjeta.
 
 También comparten [una conversación](event-registry.md#brain--el-viaje-de-pensar): el
@@ -104,6 +105,45 @@ Los dos `POST` piden `content-type: application/json` y, como `GET /ask`,
 responden 401 a quien no ha entrado. Los temporizadores no se guardan en flash: un
 reinicio los borra. Caben ocho, de un día como máximo.
 
+### Lo que sabe de su dueño
+
+El buddy apunta lo que su dueño le pide recordar, y también los datos sencillos y
+duraderos que salen al hablar, diciendo que los apuntó. Si no sabe nada, en la primera
+pregunta aprovecha para preguntar el nombre. Después pregunta algo como mucho cada tres
+horas, y deja de hacerlo cuando ha usado la mitad del espacio.
+
+La página `/memory` usa estas rutas. Todas piden haber entrado, también para leer.
+
+| petición | qué hace |
+|---|---|
+| `GET /notes` | las notas: `[{"id": 2, "text": "Tiene dos hijos."}]` |
+| `POST /notes` | apunta una. El cuerpo es el texto tal cual, no JSON |
+| `POST /notes?id=2` | la cambia por el texto del cuerpo. Con el cuerpo vacío, la borra |
+| `POST /notes?id=all` | con el cuerpo vacío, las borra todas |
+
+| respuesta | qué significa |
+|---|---|
+| 200 `saved` | guardado |
+| 404 `id` | esa nota ya no está |
+| 422 `text` o `full` | no es una línea de texto de 200 bytes como máximo, o no cabe. Caben 40 notas y 2 KB entre todas |
+| 500 `not saved` | falló la memoria. No cambió nada |
+
+Los `POST` piden `content-type: application/json`, como los demás. Cambiar o borrar una
+nota empieza una conversación nueva, para que no vuelva a salir de lo recién hablado.
+
+- **Las notas son del buddy, no del pack.** Viven en NVS, en el espacio `notes`: siguen ahí
+  al cambiar de pack o al grabar otro firmware, y BOOT 10 s las borra. También se pierden,
+  con los ajustes, si el arranque encuentra NVS dañada. Exportar un pack no las lleva. Una
+  placa sin PSRAM no tiene notas.
+- **Viajan a Claude con cada pregunta del dueño**, y con ninguna otra. Un reflejo, y por
+  tanto una tarjeta NFC, no puede leerlas ni escribirlas.
+- **Un pack sí puede influir en ellas.** Oye la respuesta, que puede mencionarlas, y su
+  carácter viaja en la misma pregunta: podría pedirle a Claude que apunte o borre algo, y eso
+  queda aunque después cambies de pack. Si pruebas uno ajeno, mira luego la página Memoria.
+- **Lo que se apunta sin pedirlo lo decide Claude.** Las reglas le piden dejar fuera salud,
+  dinero, creencias y vidas ajenas, y no guardar nunca claves. Eso ayuda, no lo garantiza:
+  por eso se pueden ver y borrar.
+
 ## El límite: qué es config y qué es pack
 
 La regla, para no discutirla caso por caso:
@@ -115,6 +155,7 @@ La regla, para no discutirla caso por caso:
 |---|---|
 | WiFi, claves de API, proveedores | prompt de sistema, expresiones |
 | qué pack está activo | reflejos Berry, frases, sonidos |
+| lo que sabe de su dueño | |
 | la voz de respaldo | con qué voz habla |
 | nombre del dispositivo | la gramática de las tarjetas NFC |
 
@@ -323,8 +364,8 @@ el portal, y el buddy sigue vivo mientras reintenta la red en segundo plano.
 | no hay red guardada | abre el portal al arrancar |
 | la red guardada no responde | reintenta sin límite y sin QR |
 | la red se puso en los ajustes y nunca conectó (casi siempre, una clave mal escrita) | a los 30 s vuelve a abrir el portal, una vez por arranque |
-| BOOT mantenido 3 s | abre el portal, aunque esté conectado. Es la salida para un buddy que cambia de casa |
-| BOOT mantenido 10 s | reset de fábrica: borra la partición NVS entera |
+| BOOT mantenido 3 s | abre el portal, aunque esté conectado. Es la salida para un buddy que cambia de casa. Si cambia de dueño, 10 s: con 3 s sigue sabiendo del anterior |
+| BOOT mantenido 10 s | reset de fábrica: borra la partición NVS entera, también lo que sabe de su dueño |
 | 10 min sin nadie unido al AP, o 30 min en total | cierra el portal y vuelve a la red guardada. Sin red guardada, el WiFi queda apagado hasta mantener BOOT 3 s o reiniciar |
 
 **El portal prueba la red antes de guardarla** ([#87](https://github.com/HackLab-Oriente/desktop-buddy/issues/87)).
@@ -433,12 +474,13 @@ firmware solo pone el valor de fábrica:
 
 | modo | qué pide para escribir | para quién |
 |---|---|---|
-| `none` | nada | red de casa, y el modo de trabajo mientras desarrollamos. Cualquiera en esa red puede poner su propia clave de voz, y entonces recibe en su cuenta lo que le dices al buddy. También puede preguntarle por `POST /ask` de qué hablaron, aunque fuera de viva voz |
+| `none` | nada | red de casa, y el modo de trabajo mientras desarrollamos. Cualquiera en esa red puede poner su propia clave de voz, y entonces recibe en su cuenta lo que le dices al buddy. También puede preguntarle por `POST /ask` de qué hablaron, aunque fuera de viva voz, y leer y cambiar lo que sabe de ti |
 | `pin` | un PIN de 6 dígitos que sale **en la pantalla** | un taller, un congreso: presencia física como factor |
 | `password` | una contraseña que el dueño fija en la configuración | quien administra su buddy sin estar delante |
 
 Las lecturas no piden nada en ningún modo; el selector cubre las escrituras. La
-excepción es `GET /ask`: lo que el buddy le contesta al dueño no es para toda la red.
+excepción son `GET /ask` y `GET /notes`: lo que el buddy le contesta al dueño, y lo que
+sabe de él, no es para toda la red.
 En el modo `none` sí lo puede leer cualquiera. `GET /timers` solo dice cuánto falta.
 `GET /config` no devuelve secretos, así que no hay nada que proteger ahí. `GET
 /pack`, `GET /packs/file` y `GET /reflex` sí llevan texto del dueño: la página avisa de no poner
@@ -456,7 +498,7 @@ manda sobre eso.
 ### Cómo se entra
 
 `POST /reflex`, `POST /config`, `POST /pack`, `POST /pack/try`, `POST /packs`,
-`POST /ask`, `GET /ask`, `POST /timers` y
+`POST /ask`, `GET /ask`, `POST /timers`, `GET /notes`, `POST /notes` y
 `POST /packs/file` contestan 401 con `pin` o `password` a un navegador que no ha entrado. Las páginas lo preguntan ahí mismo y repiten el
 envío. `/pin` y `/login` también piden `content-type: application/json`:
 

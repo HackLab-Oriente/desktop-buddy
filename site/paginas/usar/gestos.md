@@ -16,7 +16,7 @@ Así reacciona el pack que trae de fábrica. Otro pack puede reaccionar distinto
 | Cuánto lo mantienes | Qué pasa |
 |---|---|
 | 3 segundos | Abre el portal WiFi: aparece el QR |
-| 10 segundos | **Borra toda la configuración**, incluida la red guardada |
+| 10 segundos | **Borra toda la configuración**, incluida la red guardada, y [lo que sabe de ti](memoria.md) |
 
 Suelta apenas aparezca el QR si solo quieres cambiar de red.
 

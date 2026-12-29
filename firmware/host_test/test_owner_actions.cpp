@@ -1,0 +1,124 @@
+// An answer of Claude's with its actions, from the JSON to the notes in flash. The cases
+// are the ones the reviews of the notes found.
+#include <cstdio>
+#include <string>
+
+#include "actions.h"
+#include "brain.h"
+#include "brain_reply.h"
+#include "bus.h"
+#include "clock.h"
+#include "esp_heap_caps.h"
+#include "esp_timer.h"
+#include "notes.h"
+#include "nvs.h"
+#include "pack.h"
+#include "timers.h"
+
+std::map<std::string, std::string> g_nvs;
+int g_nvs_writes_left = 1000000;
+FakeTimer g_timer;
+static int64_t s_now_us = 1000000;
+int64_t esp_timer_get_time() { return s_now_us; }
+
+static int s_timers = 0;
+static int s_new_talks = 0;
+namespace buddy {
+void brain_new_talk() { s_new_talks++; }
+std::string pack_phrase(Phrase) { return ""; }
+bool clock_local(struct tm*) { return false; }
+bool clock_face(ClockText*) { return true; }
+uint32_t timers_add(uint32_t) { return ++s_timers; }
+bool timers_cancel(uint32_t) { return true; }
+void timers_clear() {}
+std::vector<TimerInfo> timers_list() { return {}; }
+}  // namespace buddy
+
+static int failed = 0;
+static void check(bool ok, const char* what) {
+  if (!ok) { failed++; std::printf("FAIL %s\n", what); }
+}
+
+// What is said, after doing them.
+static std::string answer(const std::string& actions) {
+  const std::string json = R"({"emotion":"happy","utterance":"Hecho.","actions":[)" + actions + "]}";
+  buddy::OwnerReply reply;
+  check(buddy::take_actions(json.c_str(), buddy::actions_run, &reply), "an answer");
+  check(reply.event.find("actions") == std::string::npos, "the packs do not hear the actions");
+  return reply.words;
+}
+static std::string act(const char* what, const std::string& value) {
+  return std::string(R"({"do":")") + what + R"(","value":")" + value + "\"}";
+}
+static std::string notes() {
+  std::string out;
+  for (const buddy::Note& n : buddy::notes_list()) out += std::to_string(n.id) + n.text + "|";
+  return out;
+}
+static bool asks() {
+  std::string prompt;
+  buddy::notes_prompt(&prompt);
+  return prompt.find("good moment") != std::string::npos;
+}
+
+int main() {
+  using namespace buddy;
+  const std::string no = "Eso no lo pude apuntar.";
+
+  // Flash that cannot be read: starting empty would write over what is there.
+  g_nvs["all"] = "1\n1 Se llama Ana.\n";
+  g_nvs_blobs_broken = true;
+  notes_start();
+  check(notes_add("otra") == NoteResult::kNotSaved && g_nvs["all"] == "1\n1 Se llama Ana.\n", "never written over");
+  g_nvs_blobs_broken = false;
+  stub_psram = 0;
+  notes_start();
+  check(notes_add("otra") == NoteResult::kNotSaved, "none without PSRAM");
+  stub_psram = 1;
+  g_nvs.clear();
+  notes_start();
+
+  check(answer(act("remember", "Se llama Ana.") + "," + act("remember", "Tiene un gato.")) == "Hecho." &&
+            notes() == "1Se llama Ana.|2Tiene un gato.|", "two notes");
+  check(actions_prompt().find("2. Tiene un gato.") != std::string::npos, "which go with the next question");
+
+  // A correction, in either order, and it does not cut the conversation.
+  answer(act("forget", "2") + "," + act("remember", "Tiene dos gatos."));
+  answer(act("remember", "Tiene tres gatos.") + "," + act("forget", "2"));
+  check(notes() == "1Se llama Ana.|2Tiene tres gatos.|" && s_new_talks == 0, "corrected in place");
+  check(answer(act("forget", "2") + "," + act("remember", std::string(201, 'a'))) == no &&
+            notes() == "1Se llama Ana.|2Tiene tres gatos.|", "a bad correction loses nothing");
+  check(answer(act("forget", "9") + "," + act("remember", "Vive en Cali.")) == "Hecho." &&
+            notes() == "1Se llama Ana.|2Tiene tres gatos.|3Vive en Cali.|", "of one that was gone");
+
+  check(answer(act("forget", "3")) == "Hecho." && s_new_talks == 1, "forgotten, and out of the conversation");
+  check(answer(act("forget", "3")) == "Eso no lo puedo hacer.", "not twice");
+
+  // A note that nobody asked for took the timer with it.
+  check(answer(act("remember", std::string(201, 'a')) + "," + act("timer", "600")) == no && s_timers == 1,
+        "the rest is done when a note is refused");
+  std::string cyrillic;
+  for (int i = 0; i < 100; i++) cyrillic += "ж";
+  check(answer(act("remember", cyrillic)) == "Hecho.", "100 letters in any alphabet");
+
+  // Flash that says no: everything as it was, here and there.
+  const std::string before = notes(), saved = g_nvs["all"];
+  g_nvs_writes_left = 0;
+  check(answer(act("remember", "Baila.")) == no && notes_clear() == NoteResult::kNotSaved &&
+            notes() == before && g_nvs["all"] == saved, "nothing changed");
+  g_nvs_writes_left = 1000000;
+
+  while (notes_add("nota " + std::to_string(notes_list().size())) == NoteResult::kSaved) {}
+  check(answer(act("remember", "Tiene cuatro gatos.") + "," + act("forget", "2")) == "Hecho." &&
+            notes().find("2Tiene cuatro gatos.|") != std::string::npos, "corrected with the notes full");
+
+  // It asked with every question: an answer without actions never counted.
+  notes_clear();
+  check(asks() && asks(), "until it is answered");
+  answer("");
+  notes_answered();
+  check(!asks(), "and then not for hours");
+
+  std::printf(failed ? "%d FAILED\n" : "owner actions: all tests passed\n", failed);
+  return failed != 0;
+}

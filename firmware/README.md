@@ -57,7 +57,7 @@ red no responde, espera 15 s y la criatura despierta igual; el WiFi se sigue
 reintentando por detrás.
 
 **El botón BOOT**: mantenerlo 3 s abre el portal WiFi (aparece el QR: ya se puede
-soltar) y 10 s borra toda la configuración. El detalle está en
+soltar) y 10 s borra toda la configuración y lo que sabe de su dueño. El detalle está en
 [docs/config-api.md](../docs/config-api.md).
 
 ## Setup
@@ -177,6 +177,7 @@ components/lines/        las frases del pack: escritas y recombinadas
 components/markov/       el generador que las recombina (librería C)
 components/brain/        contrato de cerebro: adaptador cloud (Claude)
 components/actions/      lo que el buddy hace cuando se lo pide su dueño: una lista cerrada
+components/notes/        lo que sabe de su dueño: en NVS, suyo y no del pack
 components/voice/        micrófono, parlante y los servicios que oyen y hablan (opcional)
 components/timers/       cuentas atrás, y si hay alguien cerca
 components/clock/        la hora local

@@ -44,7 +44,7 @@ Tres implementaciones intercambiables de ese contrato:
    servidor compañero (cualquier Pi/portátil). Apuntar el dispositivo a un
    hub desbloquea lo que un ESP32 pelado genuinamente no puede: recibir
    webhooks (el dispositivo está tras NAT), integraciones OAuth
-   (correo/calendario), memoria a largo plazo, modelos más baratos o locales.
+   (correo/calendario), un diario largo de lo que se habló, modelos más baratos o locales.
 3. **Sin cerebro (offline).** Los reflejos siguen corriendo. El buddy está
    vivo, solo que no conversa. Nunca un ladrillo.
 
@@ -94,7 +94,7 @@ es [event-registry.md](event-registry.md).
 - Las **Skills** son herramientas expuestas al LLM por el Brain que esté
   activo. El cerebro dispositivo-cloud no trae ninguna (v1); el del hub aloja
   las de la comunidad. Lo que sí trae es una lista cerrada de **acciones** del
-  dueño (temporizadores y reloj): van en la misma respuesta que la emoción y las
+  dueño (temporizadores, reloj y lo que sabe de él): van en la misma respuesta que la emoción y las
   palabras, las revisa el firmware, y un pack no puede sumar otras.
 
 ## 5. Packs de personalidad
