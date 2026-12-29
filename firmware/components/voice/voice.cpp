@@ -56,9 +56,11 @@ constexpr int kDrainMs = 100;
 // A usual answer whole. While it does not fit nobody reads the socket, and what
 // arrives waits in WiFi buffers.
 constexpr size_t kStreamBytes = 512 * 1024;   // 11 s at the higher rate
-// What has to be there before it starts to sound, and before it goes on if the
-// network fell behind: one pause, and not a word in pieces.
+// What has to be there before it starts to sound. If the network falls behind,
+// three times as much each time: one long pause is better than eight short ones,
+// which is what 400 every time gave on a bad day.
 constexpr int kPrebufferMs = 400;
+constexpr int kMaxPrebufferMs = 3600;
 // Nothing for this long is falling behind. Sooner is not heard: the driver still
 // has 60 ms at the higher rate.
 constexpr int kDryMs = 40;
@@ -255,11 +257,11 @@ void record(int64_t pressed_us) {
   while (!let_go && ptt_held()) vTaskDelay(pdMS_TO_TICKS(20));
 }
 
-bool ready_to_play() {
+bool ready_to_play(int prebuffer_ms = kPrebufferMs) {
   const Playback now = s_playback;
   if (now == Playback::kSilent) return false;
   return now == Playback::kFilled ||
-         xStreamBufferBytesAvailable(s_stream) >= static_cast<size_t>(s_rate * 2 / 1000 * kPrebufferMs);
+         xStreamBufferBytesAvailable(s_stream) >= static_cast<size_t>(s_rate * 2 / 1000 * prebuffer_ms);
 }
 
 // Until the sentence ends or the button goes down: you want to talk over it.
@@ -269,6 +271,7 @@ void play() {
     Loudness loudness(rate);
     int16_t in[128];
     int dry_ms = 0;
+    int prebuffer_ms = kPrebufferMs;
     while (!ptt_held()) {
       // Asked before reading, or the last piece could arrive in between.
       const bool filled = s_playback == Playback::kFilled;
@@ -277,7 +280,9 @@ void play() {
         if (filled || s_playback == Playback::kSilent) break;
         if ((dry_ms += 20) < kDryMs) continue;
         ESP_LOGW(TAG, "the network fell behind");
-        while (!ptt_held() && s_playback == Playback::kFilling && !ready_to_play()) vTaskDelay(pdMS_TO_TICKS(10));
+        prebuffer_ms = std::min(prebuffer_ms * 3, kMaxPrebufferMs);
+        while (!ptt_held() && s_playback == Playback::kFilling && !ready_to_play(prebuffer_ms))
+          vTaskDelay(pdMS_TO_TICKS(10));
         continue;
       }
       dry_ms = 0;
