@@ -38,13 +38,12 @@ implementations: on-device cloud adapter (default), optional hub server, none
 
 ## Key Technical Decisions
 
-- **Cache the expensive render, blit the cheap change.** The eye SDF costs
-  40–100 ms a frame, but the image only changes on a blink or an emotion
-  change — a saccade is a *translation* of an unchanged image. Rendering once
-  per state into PSRAM sprites and blitting took 13 fps → ~30 with identical
-  pixels. Generalise the principle: when quality is expensive and state changes
-  rarely, cache per state. It makes quality free at runtime, which turns
-  "expensive vs fast" arguments into pure taste questions.
+- **Fill by runs, send only what changed.** The eyes used to be drawn once per
+  state into PSRAM and blitted, because asking every pixel for its distance was
+  too slow; that allowed three openings and nothing in between. Now only the edge
+  asks, the inside is filled, and only the box of the face goes to the panel: the
+  whole screen is 23 ms of SPI. `face_box()` has to contain everything a face
+  draws, and `host_test/test_face.cpp` checks it and that the pixels are the same.
 - **Byte-order discipline at buffer boundaries.** LovyanGFX stores 16bpp
   sprites big-endian (SPI byte order). Any code writing `getBuffer()` directly
   must convert. Getting this wrong renders flat colours wrong and gradients as
@@ -73,7 +72,7 @@ implementations: on-device cloud adapter (default), optional hub server, none
   owner's alternative for either.
   Stream LLM replies — that's where perceived latency is won.
 - **Memory discipline**: DMA + WiFi buffers in internal RAM only; TLS ≈ 50 KB
-  per connection; big buffers (eye cache, audio) in PSRAM. Audio tasks pinned to
+  per connection; big buffers (audio) in PSRAM. Audio tasks pinned to
   core 1, network to core 0.
 - **Secrets in NVS only**, entered via web UI. Never in packs — packs must be
   shareable without leaking keys. Kconfig can still compile in a factory key;
