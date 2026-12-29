@@ -605,6 +605,9 @@ bool radio_init() {
     wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
     err = esp_wifi_init(&init);
   }
+  // It has a cable. Asleep between beacons, the radio adds up to 100 ms to every round
+  // trip, and a turn of talking has a dozen.
+  if (err == ESP_OK) esp_wifi_set_ps(WIFI_PS_NONE);
   if (err != ESP_OK) ESP_LOGE(TAG, "no wifi this boot: %s", esp_err_to_name(err));
   return err == ESP_OK;
 }
