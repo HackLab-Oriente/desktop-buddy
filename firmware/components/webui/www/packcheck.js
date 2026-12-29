@@ -12,19 +12,19 @@ export const LIMITS = {
 };
 export const MARKOV = { order: [1, 3], mix: [0, 1], max_words: [1, 40], no_repeat_last: [0, 32] };
 export const MOMENTS = ['thinking', 'listening', 'timer'];
-export const PHRASES = ['timer', 'cannot', 'timers_full', 'no_clock', 'not_noted'];
+export const PHRASES = ['timer', 'cannot', 'timers_full', 'no_clock', 'not_noted', 'reminder', 'reminder_late', 'reminders_full'];
 export const VOICES = ['elevenlabs', 'openai'];
 export const isVoice = (id) => typeof id === 'string' && /^(?!sk[_-])[A-Za-z0-9_-]{1,64}$/.test(id);   // as pack_parse.h
 export const CALLS = ['on', 'emit', 'log', 'say', 'line', 'hint', 'ask', 'pack_load', 'led.mood', 'face.emotion', 'face.look'];
 // Those of the firmware. A reflex can have others, with names of its own.
 export const EVENTS = ['touch.down', 'touch.poke', 'touch.pet', 'touch.hold', 'nfc.tag', 'nfc.text', 'nfc.gone', 'time.synced',
-  'timer.done', 'timer.idle', 'timer.active',
+  'timer.done', 'timer.idle', 'timer.active', 'timer.reminder',
   'brain.ask', 'brain.owner', 'brain.thinking', 'brain.reasoned', 'brain.reply', 'brain.error', 'brain.idle',
   'voice.listening', 'voice.thinking', 'voice.idle', 'voice.error',
   'face.emotion', 'face.say', 'face.look', 'face.clock', 'led.mood', 'speech.say', 'speech.line', 'boot.status', 'boot.ready',
   'system.reload', 'config.changed', 'config.setup', 'config.closed', 'pack.changed', 'pack.failed'];
 const MODULES = ['string', 'math', 'json', 'time'];
-const RESERVED = /^(system\.|config\.|boot\.|pack\.|timer\.|touch\.hold$)/;
+const RESERVED = /^(system\.|config\.|boot\.|pack\.|timer\.|voice\.|touch\.(hold|down)$)/;
 
 const KNOWN = ['id', 'name', 'version', 'api_level', 'author', 'language', 'brain', 'markov', 'pools', 'expressions', 'moods', 'moments', 'phrases', 'voice'];
 // In docs/pack-format.md, but nothing reads them yet.

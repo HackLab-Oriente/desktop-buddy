@@ -81,6 +81,16 @@
       <p class="message error" id="timers-message" role="status"></p>
       <p class="hint">Para poner un temporizador, pídeselo de viva voz si tu buddy tiene micrófono, o abre la terminal y escribe: /pregunta avísame en diez minutos</p>
     </section>
+    <section aria-labelledby="reminders-title">
+      <h2 id="reminders-title">Recordatorios</h2>
+      <div id="closed" hidden>
+        <p class="message">Solo quien cuida al buddy puede ver sus recordatorios.</p>
+        <button id="open" type="button">Ver los recordatorios</button>
+      </div>
+      <ul class="running notes" id="reminders"></ul>
+      <p class="message error" id="reminders-message" role="status"></p>
+      <p class="hint">Pídeselos igual: «recuérdame mañana a las ocho llamar a mamá». Se guardan aunque se apague. Si estaba apagado a esa hora, te avisa al volver. El aviso se queda en la pantalla hasta que lo toques o le hables.</p>
+    </section>
   </main>
 
   <footer>

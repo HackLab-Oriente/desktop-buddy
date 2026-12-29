@@ -43,6 +43,9 @@ int main() {
   const time_t delhi = time(nullptr) + 19800;
   gmtime_r(&delhi, &utc);
   CHECK(buddy::clock_local(&now) && now.tm_hour == utc.tm_hour);
+  CHECK(buddy::clock_words(at(8, 0), true) == "8:00" && buddy::clock_words(at(8, 0), false) == "lun 28 dic, 8:00");
+  s_config.clock_format = "12";
+  CHECK(buddy::clock_words(at(20, 5), true) == "8:05 p. m.");
   s_config.clock_show = "never";
   CHECK(!buddy::clock_face(&text));
   std::printf(failed ? "%d FAILED\n" : "clock: all tests passed\n", failed);

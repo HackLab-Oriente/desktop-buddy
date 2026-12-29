@@ -9,6 +9,7 @@
 #include "pack.h"
 #include "payload_parser.h"
 #include "setup_page.h"
+#include "reminders.h"
 #include "timers.h"
 #include "urldecode.h"
 #include "net.h"
@@ -152,7 +153,7 @@ bool owner_only(httpd_req_t* req) {
 // For everything that changes something here: owner_only, and in the modes that
 // ask for a PIN or a password, a browser that already gave it. Reading asks for
 // nothing in any mode, except for the answers in GET /ask and
-// what is in GET /notes. The 401 says which mode, so that the page knows what to
+// what is in GET /notes and GET /reminders. The 401 says which mode, so that the page knows what to
 // ask for.
 bool may_change(httpd_req_t* req) {
   if (!owner_only(req)) return false;
@@ -841,7 +842,9 @@ esp_err_t get_timers(httpd_req_t* req) {
 }
 
 // {"cancel": id}. An object and not the bare id: one day there will be a way to add.
-esp_err_t post_timers(httpd_req_t* req) {
+// `out` is 0 when it is not one, and then the answer is out.
+esp_err_t read_cancel(httpd_req_t* req, uint32_t* out) {
+  *out = 0;
   if (!may_change(req)) return ESP_OK;
   if (!content_type_ok(req))
     return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "send content-type: application/json");
@@ -852,10 +855,57 @@ esp_err_t post_timers(httpd_req_t* req) {
   cJSON* order = cJSON_ParseWithLength(body.data(), body.size());
   const cJSON* cancel = cJSON_GetObjectItemCaseSensitive(order, "cancel");
   // cJSON cuts a number to an int by itself, so anything else is just no id.
-  const uint32_t id = cJSON_IsNumber(cancel) && cancel->valueint > 0 ? static_cast<uint32_t>(cancel->valueint) : 0;
+  *out = cJSON_IsNumber(cancel) && cancel->valueint > 0 ? static_cast<uint32_t>(cancel->valueint) : 0;
   cJSON_Delete(order);
-  if (!id) return send_text(req, "422 Unprocessable Content", "cancel");
+  return *out ? ESP_OK : send_text(req, "422 Unprocessable Content", "cancel");
+}
+
+esp_err_t post_timers(httpd_req_t* req) {
+  uint32_t id;
+  const esp_err_t err = read_cancel(req, &id);
+  if (!id) return err;
   return timers_cancel(id) ? send_text(req, "200 OK", "cancelled") : send_text(req, "404 Not Found", "id");
+}
+
+// 500 and not 404 when the flash said no: it will still be told.
+esp_err_t post_reminders(httpd_req_t* req) {
+  uint32_t id;
+  const esp_err_t err = read_cancel(req, &id);
+  if (!id) return err;
+  switch (reminders_change({id}, {})) {
+    case ReminderResult::kSaved:
+      // It is still in what was said, and from there Claude could set it again.
+      brain_new_talk();
+      return send_text(req, "200 OK", "cancelled");
+    case ReminderResult::kNotFound: return send_text(req, "404 Not Found", "id");
+    default: return send_text(req, "500 Internal Server Error", "not saved");
+  }
+}
+
+esp_err_t send_list(httpd_req_t* req, cJSON* list) {
+  char* text = cJSON_PrintUnformatted(list);
+  cJSON_Delete(list);
+  if (!text) return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "no memory");
+  httpd_resp_set_type(req, "application/json");
+  httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+  const esp_err_t err = httpd_resp_sendstr(req, text);
+  cJSON_free(text);
+  return err;
+}
+
+// In the owner's words, so not for everyone on the network.
+esp_err_t get_reminders(httpd_req_t* req) {
+  if (!may_change(req)) return ESP_OK;
+  cJSON* list = cJSON_CreateArray();
+  for (const Reminder& reminder : reminders_list()) {
+    cJSON* one = cJSON_CreateObject();
+    cJSON_AddNumberToObject(one, "id", reminder.id);
+    cJSON_AddStringToObject(one, "at", wall_text(reminder.when).c_str());
+    cJSON_AddStringToObject(one, "text", reminder.text.c_str());
+    cJSON_AddBoolToObject(one, "told", reminder.told);
+    cJSON_AddItemToArray(list, one);
+  }
+  return send_list(req, list);
 }
 
 // What the buddy knows about its owner. Not for everyone on the network either.
@@ -868,14 +918,7 @@ esp_err_t get_notes(httpd_req_t* req) {
     cJSON_AddStringToObject(one, "text", note.text.c_str());
     cJSON_AddItemToArray(list, one);
   }
-  char* text = cJSON_PrintUnformatted(list);
-  cJSON_Delete(list);
-  if (!text) return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "no memory");
-  httpd_resp_set_type(req, "application/json");
-  httpd_resp_set_hdr(req, "Cache-Control", "no-store");
-  const esp_err_t err = httpd_resp_sendstr(req, text);
-  cJSON_free(text);
-  return err;
+  return send_list(req, list);
 }
 
 // The body is the note as it was typed: a new one, or in place of the one that ?id=
@@ -926,6 +969,8 @@ constexpr Route kRoutes[] = {
     {"/ask", HTTP_POST, post_ask},
     {"/timers", HTTP_GET, get_timers},
     {"/timers", HTTP_POST, post_timers},
+    {"/reminders", HTTP_GET, get_reminders},
+    {"/reminders", HTTP_POST, post_reminders},
     {"/pack", HTTP_GET, get_pack},
     {"/pack", HTTP_POST, post_pack},
     {"/pack/try", HTTP_POST, post_try},

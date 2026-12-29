@@ -183,12 +183,15 @@ LastBoot read_last_boot() {
 // closes the provisioning portal, and a reflex emitting it at boot would shut
 // the only door to a buddy with no network, on every boot.
 //
+// touch.down too: it means that somebody saw the reminder on the screen, which is then
+// erased.
+//
 // voice.*: with voice.idle it could hide that the microphone is open.
 bool firmware_only(const char* name) {
   static const char* kReserved[] = {"system.", "config.", "boot.", "pack.", "timer.", "voice."};
   for (const char* p : kReserved)
     if (strncmp(name, p, strlen(p)) == 0) return true;
-  return strcmp(name, "touch.hold") == 0;
+  return strcmp(name, "touch.hold") == 0 || strcmp(name, "touch.down") == 0;
 }
 
 int native_emit(bvm* vm) {

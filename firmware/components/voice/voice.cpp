@@ -789,9 +789,10 @@ void voice_notice(const std::string& text) {
   if (!s_started) return;
   {
     std::lock_guard<std::mutex> lock(s_mu);
-    // Two can end during one turn.
-    if (s_notice.empty() || s_notice.size() > 400) s_notice = text;
-    else s_notice += " " + text;
+    // Two can end during one turn, and after a night without power there can be twenty:
+    // the first ones are said, and the screen has them all.
+    if (s_notice.empty()) s_notice = text;
+    else if (s_notice.size() + text.size() < 400) s_notice += " " + text;
   }
   xTaskNotifyGive(s_speech);
 }

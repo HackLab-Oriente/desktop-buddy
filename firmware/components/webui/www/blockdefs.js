@@ -19,6 +19,7 @@ const EVENTS = [
   ['terminen de hablarme', 'voice.thinking'],
   ['no entienda lo que me dicen', 'voice.error'],
   ['termine un temporizador', 'timer.done'],
+  ['llegue la hora de un recordatorio', 'timer.reminder'],
   ['pase un rato sin nadie', 'timer.idle'],
   ['vuelva alguien', 'timer.active'],
 ];

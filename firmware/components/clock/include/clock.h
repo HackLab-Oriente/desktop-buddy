@@ -19,6 +19,10 @@ struct ClockText {
 };
 ClockText clock_text(const struct tm& now, bool twelve_hours);
 
+// The same in one line, for a sentence: "8:00", or "mié 30 dic, 8:00" when it is not today.
+// In the format that the owner chose.
+std::string clock_words(const struct tm& when, bool today);
+
 // What the screen shows. False when it cannot, or when the owner does not want a
 // clock at all.
 bool clock_face(ClockText* out);
