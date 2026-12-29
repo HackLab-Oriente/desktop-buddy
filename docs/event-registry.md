@@ -165,7 +165,10 @@ quitarla al final.
 
 El volumen de la voz no sale por el bus: serían treinta eventos por segundo. Va por
 llamada de `voice` a la cara (`VoiceConfig::level`), que mueve con él el anillo de
-la pantalla, o las barras del reloj.
+la pantalla, o las barras del reloj. La voz del buddy va igual: `VoiceConfig::voice_on`
+dice cuándo hay una y `VoiceConfig::voice_level` lo fuerte que suena, que es lo que abre la
+boca. Las palabras no van con ella: si un `face.say` cae mientras suena otra frase, se lee
+a su ritmo y sigue ahí hasta que esa voz acabe.
 
 Si alguien vuelve a pulsar antes de que salga la pregunta, llega otro `voice.listening` y
 del turno anterior no se sabe más. Si la pregunta ya iba para el cerebro, su
@@ -194,7 +197,7 @@ fallaría igual, sin fin.
 | evento | payload | lo consume | notas |
 |---|---|---|---|
 | `face.emotion` | nombre de expresión, **el que declare el pack** | round_face, led_ring, main | el anillo copia el color de la cara **y adopta el mood que esa expresión declare**, salvo que llegue un `led.mood` explícito después |
-| `face.say` | texto | round_face | palabras **en pantalla**: por partes debajo de la cara, o en toda la pantalla si está el reloj o el QR. Es lo que publica `buddy.hint()` |
+| `face.say` | texto | round_face | palabras **en pantalla**: por partes debajo de la cara, o en toda la pantalla si está el reloj o el QR. Duran lo que la voz, o lo que se tarda en leerlas si no hay. Es lo que publica `buddy.hint()` |
 | `face.look` | `"x,y"`, de −100 a 100: `x` hacia la derecha, `y` hacia abajo | round_face | los ojos van ahí durante 1,5 s y vuelven a lo suyo. Lo publican los reflejos, con `buddy.face.look(x, y)` |
 | `face.clock` | `"on"`, `"idle"` u `"off"` | round_face | la hora y la fecha en lugar de los ojos, hasta que alguien toque el buddy (si hay un aviso encima, ese toque quita solo el aviso). Con `"on"`, que es el reloj que pidió el dueño, sigue puesto durante una pregunta, con cinco barras que se mueven con la voz en lugar de la fecha mientras escucha y tres puntos mientras piensa, y vuelve después de las palabras. El que sale solo, `"idle"`, se va también con una tarjeta o una pregunta del dueño; una pregunta de un reflejo no lo quita. Un pack puede usarlo: con `"off"` en `timer.idle` se queda la cara, aunque el dueño hubiera pedido el reloj. Con dos temporizadores o más, la hora va en una sola línea, para dejar sitio a sus anillos. Sin hora o sin zona horaria, sigue la cara |
 | `led.mood` | nombre de mood, **abierto: lo define el pack** | led_ring | estilo de animación, no color. Ya **no** es una lista cerrada: un pack declara los suyos sobre primitivas cerradas del firmware (`breathe`, `spin`, `flow`, `pulse`, `solid`, `off`). Un nombre desconocido deja el mood actual y avisa |

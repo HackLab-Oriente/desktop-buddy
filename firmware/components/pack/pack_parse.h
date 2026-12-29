@@ -298,7 +298,7 @@ constexpr const char* kShapes[] = {"round", "heart", "star", "cross", "arc"};
 constexpr const char* kFills[] = {"shade", "two", "rainbow"};
 constexpr const char* kMouths[] = {"none", "smile", "sad", "flat", "open", "cat", "teeth"};
 constexpr const char* kPupils[] = {"none", "round", "slit", "shine"};
-constexpr const char* kGestures[] = {"auto", "none", "hop", "shake", "sink", "jump", "lean", "doze",
+constexpr const char* kGestures[] = {"none", "hop", "shake", "sink", "jump", "lean", "doze",
                                      "sweep", "away", "roll", "stare", "beat", "drop", "waddle"};
 constexpr const char* kAnims[] = {"solid", "breathe", "spin", "pulse", "flow", "off"};
 

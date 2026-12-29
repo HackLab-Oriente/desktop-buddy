@@ -289,7 +289,7 @@ archivos. En `faces/expressions.json`, cada cara es una entrada. `neutral` es ob
 | `mouth` | `none`, `smile`, `sad`, `flat`, `open`, `cat` o `teeth` |
 | `cheeks` | `true`: mejillas |
 | `pupil`, `pupil_size` | `none`, `round`, `slit` o `shine`; 10 a 90 |
-| `gesture` | lo que hace al llegar: `hop`, `shake`, `sink`, `jump`, `lean`, `doze`, `sweep`, `away`, `roll`, `stare`, `beat`, `drop`, `waddle`, `none`. Sin él, el de su nombre si es una de las conocidas |
+| `gesture` | lo que hace al llegar: `hop`, `shake`, `sink`, `jump`, `lean`, `doze`, `sweep`, `away`, `roll`, `stare`, `beat`, `drop`, `waddle`, `none`. Sin él, ninguno |
 | `mood` | la animación del anillo que acompaña a la cara |
 
 De `width` a `brow` van dentro de `eye`; el resto, fuera.

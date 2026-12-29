@@ -231,7 +231,7 @@ size_t read_mic(int16_t* out, size_t room, Level& level) {
 
 // Before it is silent and not after: then the next sentence can begin.
 void be_silent() {
-  s_cfg.talking(false);
+  s_cfg.voice_on(false);
   s_playback = Playback::kSilent;
 }
 
@@ -483,7 +483,7 @@ bool play() {
         in[i] = static_cast<int16_t>(loudness(in[i]));
         peak = std::max(peak, std::abs(static_cast<int>(in[i])));
       }
-      s_cfg.spoken(dbfs(peak));
+      s_cfg.voice_level(dbfs(peak));
       size_t wrote = 0;
       s_sounded = true;
       if (const int arrived = s_times.arrived.exchange(0))
@@ -520,7 +520,10 @@ void voice_task(void*) {
       const int64_t pressed_us = esp_timer_get_time();
       vTaskDelay(pdMS_TO_TICKS(kPressMs));
       if (!ptt_held()) continue;
-      be_silent();
+      {
+        std::lock_guard<std::mutex> lock(s_mu);   // say() may be about to begin
+        be_silent();
+      }
       record(pressed_us);
     } else if (ready_to_play()) {
       more = play() && s_follow_ups < kMaxFollowUps;
@@ -613,7 +616,7 @@ bool say(const std::string& text) {
     s_rate = speech_rate(access.provider);
     s_sounded = false;
     s_goes_on = false;
-    s_cfg.talking(true);
+    s_cfg.voice_on(true);
     s_playback = Playback::kFilling;
   }
 
@@ -681,7 +684,7 @@ bool say(const std::string& text) {
   // Only if nobody cut in.
   Playback filling = Playback::kFilling;
   const bool whole = s_playback.compare_exchange_strong(filling, Playback::kFilled);
-  if (!whole) s_cfg.talking(false);   // it can have been silenced as it began
+  if (!whole) s_cfg.voice_on(false);   // it can have been silenced as it began
   s_problem = reason;
   if (reason) ESP_LOGE(TAG, "not said: %s", reason);
   // Without a speaker it would be tried for ever.

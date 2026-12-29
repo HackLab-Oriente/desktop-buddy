@@ -24,6 +24,7 @@
 #include "latin1.h"
 #include "face_model.h"
 #include "face_motion.h"
+#include "face_speech.h"
 #include "face_paint.h"
 #include "hearing_show.h"
 #include "net.h"
@@ -441,7 +442,7 @@ void splash_boot() {
 
 // ===== speech / gaze state =====
 std::mutex s_say_mu;
-char s_say_text[128];
+char s_say_text[256];   // the voice reads all of it, and these are its words
 volatile int64_t s_say_until = 0;
 volatile bool s_say_dirty = false;
 
@@ -491,60 +492,10 @@ volatile int64_t s_look_until = 0;
 std::atomic<uint32_t> s_voice_turn{0};   // odd while it is
 std::atomic<float> s_voice{kNoSound};
 
-// What is being said, from the text to the last word of the voice.
-class Speech {
- public:
-  // The text on the bus lasts until `until`, and 0 takes it away. True while it is said.
-  bool step(int64_t now, int64_t until, int ms) {
-    const uint32_t turn = s_voice_turn;
-    const bool voice = turn % 2;
-    const float loud = s_voice.exchange(kNoSound);
-    if (!on_) return false;
-    if (voice && loud > kNoSound) {
-      if (heard_ != turn) {   // the first sound: what was read until now begins again
-        heard_ = turn;
-        words.again();
-      }
-      last_ = loud, last_at_ = now;
-    }
-    const bool sounds = voice && heard_ == turn;
-    if (!sounds && heard_ && !ended_) ended_ = now;
-    if (sounds) ended_ = 0;
-    // A piece of sound lasts longer than a frame, and between two sentences there is none.
-    open = lips_.step(sounds && now - last_at_ < 80 ? last_ : kNoSound, ms);
-    if (!voice || sounds) words.step(ms, sounds);   // while it is coming, they wait for it
-    const bool more = voice && now < began_ + kLongestMs;
-    on_ = until != 0 && (more || (ended_ ? now < ended_ + 500 : now < std::max(until, reads_until_)));
-    return on_;
-  }
-  void begin(const std::string& what, int64_t now) {
-    text = what;
-    words.set(text, words_width());
-    lips_.rest();
-    open = 0;
-    began_ = now;
-    reads_until_ = now + words.reading_ms();
-    heard_ = 0;
-    ended_ = 0;
-    on_ = true;
-  }
-
-  std::string text;
-  Subtitles words;
-  float open = 0;   // the mouth, 0..1
-
- private:
-  static constexpr int64_t kLongestMs = 40000;   // in case the end of a voice is lost
-  Lips lips_;
-  bool on_ = false;
-  uint32_t heard_ = 0;   // the turn of the voice that it was heard in
-  float last_ = kNoSound;
-  int64_t last_at_ = 0, began_ = 0, reads_until_ = 0, ended_ = 0;
-};
-
 // While something moves. It never asks for the panel without a pause: see the end of the loop.
 constexpr int kFrameMs = 25, kRestMs = 8;
 constexpr int kBreathMs = 100;   // between two frames of a face that only breathes
+constexpr int kHearMs = 400;     // and of one that listens: the ring goes with the voice, and comes first
 
 void face_task(void*) {
   follow_face();
@@ -596,10 +547,11 @@ void face_task(void*) {
         s_say_dirty = false;
         memcpy(text, s_say_text, sizeof text);
       }
-      if (now < s_say_until) speech.begin(text, now);
+      if (now < s_say_until) speech.begin(text, words_width(), now, s_voice_turn);
       drew_text = false;
     }
-    const bool saying = speech.step(now, s_say_until, static_cast<int>(std::clamp<int64_t>(now - spoke, 1, 200)));
+    const bool saying = speech.step(now, s_say_until, static_cast<int>(std::clamp<int64_t>(now - spoke, 1, 200)),
+                                    s_voice_turn, s_voice.exchange(kNoSound));
     spoke = now;
     // It talks with its face. With no face there, the words take the screen.
     bool faceless = s_ap_mode;
@@ -725,16 +677,16 @@ void face_task(void*) {
     is.listens = hearing;
     is.talks = saying;
     is.thinks = under == UnderTime::kDots && !saying;
+    is.sounds = saying && speech.sounds;
     is.voice = speech.open;
     is.looks = now < s_look_until;
     is.look_x = s_look_tx;
     is.look_y = s_look_ty;
     is.sway = hearing ? s_ring.sway() : VoiceRing::kSway;
-    const bool other = is.listens != drew.listens || is.talks != drew.talks || is.thinks != drew.thinks ||
+    const bool other = is.listens != drew.listens || is.talks != drew.talks || is.sounds != drew.sounds || is.thinks != drew.thinks ||
                        is.looks != drew.looks || is.look_x != drew.look_x || is.look_y != drew.look_y;
-    if (s_dirty || other || fast || now >= drawn + kBreathMs) {
+    if (s_dirty || other || fast || now >= drawn + (hearing ? kHearMs : kBreathMs)) {
       s_dirty = false;
-      if (s_eyes.empty()) motion.wake();
       const FaceMotion::Frame frame = motion.step(static_cast<int>(std::min<int64_t>(now - drawn, 1000)), is);
       drawn = now;
       drew = is;
@@ -747,7 +699,7 @@ void face_task(void*) {
     // drawing does it less often, and rests as long as it took: a pack can ask for one that
     // takes more than a tenth of a second.
     const int64_t took = now_ms() - now;
-    vTaskDelay(pdMS_TO_TICKS(std::max({int64_t{kRestMs}, (fast ? kFrameMs : 40) - took, fast ? 0 : took})));
+    vTaskDelay(pdMS_TO_TICKS(std::max({int64_t{kRestMs}, took / 4, (fast ? kFrameMs : 40) - took, fast ? 0 : took})));
   }
 }
 

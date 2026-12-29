@@ -1,6 +1,7 @@
 #include "face_model.h"
 
 #include <cstring>
+#include <iterator>
 #include <mutex>
 #include <utility>
 
@@ -9,17 +10,24 @@ namespace buddy {
 // The fallback set. A board with no pack — or with a pack that fails to
 // parse — still has a face. See set_emotions() for why "neutral" is required.
 const std::vector<Emotion>& builtin_emotions() {
-  static const std::vector<Emotion> v = {
-      //name          eye {w,h,open,lift,brow}   blink  r    g    b     mood
-      {"neutral",    {26, 30, 100,  0,  0},      3800,   0, 190, 255, "calm"},
-      {"happy",      {26, 30, 100, 14,  0},      3000,  40, 235, 120, "excited"},
-      {"curious",    {30, 34, 100,  0,  0},      2600,   0, 210, 235, "thinking"},
-      {"sleepy",     {26, 30,  35,  0,  0},      6000,  90,  90, 200, "off"},
-      {"surprised",  {34, 40, 100,  0,  0},      5000, 150, 240, 255, "excited"},
-      {"angry",      {28, 28, 100,  0,  1},      3200, 255,  50,  25, "calm"},
-      {"sad",        {24, 26,  75,  0, -1},      5200,  50, 110, 255, "calm"},
-      {"suspicious", {26, 30,  55,  0,  1},      2200, 255, 180,  20, "calm"},
-  };
+  static const std::vector<Emotion> v = [] {
+    std::vector<Emotion> all = {
+        //name          eye {w,h,open,lift,brow}   blink  r    g    b     mood
+        {"neutral",    {26, 30, 100,  0,  0},      3800,   0, 190, 255, "calm"},
+        {"happy",      {26, 30, 100, 14,  0},      3000,  40, 235, 120, "excited"},
+        {"curious",    {30, 34, 100,  0,  0},      2600,   0, 210, 235, "thinking"},
+        {"sleepy",     {26, 30,  35,  0,  0},      6000,  90,  90, 200, "off"},
+        {"surprised",  {34, 40, 100,  0,  0},      5000, 150, 240, 255, "excited"},
+        {"angry",      {28, 28, 100,  0,  1},      3200, 255,  50,  25, "calm"},
+        {"sad",        {24, 26,  75,  0, -1},      5200,  50, 110, 255, "calm"},
+        {"suspicious", {26, 30,  55,  0,  1},      2200, 255, 180,  20, "calm"},
+    };
+    constexpr Gesture kActs[] = {Gesture::None, Gesture::Hop, Gesture::Lean, Gesture::Doze,
+                                 Gesture::Jump, Gesture::Shake, Gesture::Sink, Gesture::Sweep};
+    static_assert(std::size(kActs) == 8);
+    for (size_t i = 0; i < all.size(); i++) all[i].gesture = kActs[i];
+    return all;
+  }();
   return v;
 }
 

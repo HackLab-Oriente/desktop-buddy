@@ -14,18 +14,6 @@
 
 namespace buddy {
 
-// The one that goes with a name, for a pack that asks for none.
-inline Gesture gesture_of(const Emotion& e) {
-  if (e.gesture != Gesture::Auto) return e.gesture;
-  struct { const char* name; Gesture gesture; } constexpr kUsual[] = {
-      {"happy", Gesture::Hop},     {"angry", Gesture::Shake}, {"sad", Gesture::Sink},
-      {"surprised", Gesture::Jump}, {"curious", Gesture::Lean}, {"sleepy", Gesture::Doze},
-      {"suspicious", Gesture::Sweep}, {"huraño", Gesture::Away}};
-  for (const auto& it : kUsual)
-    if (e.name == it.name) return it.gesture;
-  return Gesture::None;
-}
-
 // Where a gesture has the face, over what it was doing.
 struct Act {
   float x = 0, y = 0, turn = 0;
@@ -129,7 +117,7 @@ inline Act act(Gesture gesture, float t) {
         a.fast = true;
       }
       break;
-    case Gesture::Auto: case Gesture::None: break;
+    case Gesture::None: break;
   }
   return a;
 }
@@ -233,8 +221,10 @@ class FaceMotion {
   explicit FaceMotion(uint32_t (*random)()) : random_(random) {}
 
   struct Now {
-    bool listens = false, thinks = false, talks = false;
-    float voice = 0;             // 0..1, while it talks
+    bool listens = false, thinks = false;
+    bool talks = false;          // there are words under the face
+    bool sounds = false;         // and a voice says them: `voice` is how open the mouth is, 0..1
+    float voice = 0;
     bool looks = false;          // somebody said where to look
     float look_x = 0, look_y = 0;
     int sway = 10;               // how far it looks around on its own, in pixels
@@ -261,22 +251,22 @@ class FaceMotion {
     else if (blink_ >= kUpFromMs) blink_ = kDownMs * sqrtf(1 - lid(blink_));
     changes_ = true;
   }
-  // After something else was on the screen.
-  void wake() { blink_ = -1; }
-
   Frame step(int ms, const Now& in) {
     using facepaint::clampf;
     const Emotion& to = *to_;
     const facepaint::Look want(to);
-    ms = std::clamp(ms, 1, kMaxStepMs);
+    const int waited = std::clamp(ms, 1, 1000);   // while it listens it draws less often, and blinks as much
+    ms = std::min(waited, kMaxStepMs);
     clock_ = (clock_ + ms) % kBreathMs;
     since_ += ms / 1000.f;
     if (since_ > 5000) since_ -= 4000;   // whole cycles of Doze, and the others are over
     Frame f;
     f.fast = false;
 
-    // Whoever listens or thinks is not acting.
-    const Act a = in.listens || in.thinks ? Act{} : act(gesture_of(to), since_);
+    // Whoever listens or thinks is not acting. But a reflex changes the face and asks at
+    // once, and then the gesture goes first.
+    const bool thinks = in.thinks && !in.listens && (to.gesture == Gesture::None || since_ >= kActsFor);
+    const Act a = in.listens || thinks ? Act{} : act(to.gesture, since_);
     f.fast |= a.fast;
 
     // The shapes, as springs: they go a little further than where they stop.
@@ -315,7 +305,7 @@ class FaceMotion {
 
     // Down, shut for a frame, and up slower.
     if (blink_ >= 0) blink_ += std::min(ms, static_cast<int>(kDownMs));   // a slow face is seen shut too
-    else if ((next_blink_ -= ms) <= 0) blink_ = 0;
+    else if ((next_blink_ -= waited) <= 0) blink_ = 0;
     if (blink_ >= kDownMs && changes_) {
       changes_ = false;
       if (swaps_shape) {
@@ -339,14 +329,14 @@ class FaceMotion {
     f.open = 100 * a.open * (blink_ >= 0 ? lid(blink_) : 1.f);
 
     // Where it looks.
-    if ((next_look_ -= ms) <= 0) {
+    if ((next_look_ -= waited) <= 0) {
       const float wide = in.listens ? 3.f : in.talks ? 5.f : in.sway;
       rest_x_ = wide * around();
       rest_y_ = wide * 0.45f * around();
       next_look_ = random_() % 10 < 3 ? 260 : 900 + static_cast<int>(random_() % 2400);
     }
     float lx = clampf(rest_x_, -in.sway, in.sway), ly = rest_y_, turn = a.turn;
-    if (in.thinks) {   // up, from one side to the other, as who looks for a word
+    if (thinks) {   // up, from one side to the other, as who looks for a word
       think_ = (think_ + ms) % 2400;
       const bool right = think_ < 1300;
       lx = right ? 13 : -11;
@@ -365,22 +355,29 @@ class FaceMotion {
     f.fast |= glide(gaze_y_, ly, ms, 42, 0.1f);
     f.fast |= glide(turn_, turn, ms, 83, 0.002f);
     f.fast |= glide(talk_, in.talks ? 1.f : 0.f, ms, 90, 0.01f);
-    f.fast |= in.talks;
+    f.fast |= in.sounds;
 
     // It stretches the way it goes, the eye on that side is nearer, and it breathes.
     const float rush = clampf((fabsf(gaze_x_ - was_x) - fabsf(gaze_y_ - was_y)) / ms * 0.55f, -0.12f, 0.16f);
-    const float breath = sinf(clock_ * (6.2831853f / kBreathMs));
+    const float breath = in.listens ? 0.f : sinf(clock_ * (6.2831853f / kBreathMs));
     f.look = now_;
+    // A spring goes past where it stops, and there is no eye of less than nothing: it would
+    // be drawn out of its box.
+    for (float facepaint::Look::*least : {&facepaint::Look::width, &facepaint::Look::height, &facepaint::Look::openness})
+      f.look.*least = std::max(now_.*least, 1.f);
+    f.look.second = std::max(now_.second, 10.f);
+    f.look.lift = std::max(now_.lift, 0.f);
+    f.look.corner = std::max(now_.corner, 0.f);
     // An eye that grew must not be over the other one.
-    if (now_.count != 1) f.look.gap = std::max(now_.gap, now_.width * facepaint::S / 2 * std::max(1.f, now_.second / 100) + 4);
+    if (now_.count != 1) f.look.gap = std::max(now_.gap, f.look.width * facepaint::S / 2 * std::max(1.f, f.look.second / 100) + 4);
     f.look.at_x = a.x;
-    f.look.at_y = a.y + 1.3f * breath - talk_ * 30 - (in.talks ? 3 * in.voice : 0);
+    f.look.at_y = a.y + 1.3f * breath - talk_ * 30 - (in.sounds ? 3 * in.voice : 0);
     f.look.turn = turn_;
     f.look.size = 1 - 0.12f * talk_;
     f.look.wide = a.wide * (1 + rush);
     f.look.tall = a.tall * (1 - 0.8f * rush) * (1 + 0.013f * breath);
     f.look.near = gaze_x_ * 0.0028f;
-    f.look.voice = in.talks ? in.voice : -1;
+    f.look.voice = in.sounds ? in.voice : -1;
     f.gaze_x = gaze_x_;
     f.gaze_y = gaze_y_;
     return f;
@@ -393,6 +390,7 @@ class FaceMotion {
 
  private:
   static constexpr int kMaxStepMs = 150, kBreathMs = 4200;
+  static constexpr float kActsFor = 1;   // seconds of a gesture that thinking waits for
 
   static float lid(int t) {
     if (t < kDownMs) return 1 - (t / static_cast<float>(kDownMs)) * (t / static_cast<float>(kDownMs));

@@ -243,8 +243,8 @@ const LOOK = [
   ]],
   ['Al llegar', [
     // Only the buddy does it: the drawing on this page stays where it is.
-    ['gesture', 'Gesto', [['auto', 'El de su nombre'], ['none', 'Ninguno'], ['hop', 'Salta de alegría'], ['shake', 'Tiembla'],
-      ['sink', 'Se hunde'], ['jump', 'Da un respingo'], ['lean', 'Ladea la cabeza'], ['doze', 'Cabecea de sueño'],
+    ['gesture', 'Gesto (se ve en el buddy, no aquí)', [['none', 'Ninguno'], ['hop', 'Salta de alegría'], ['shake', 'Tiembla'],
+      ['sink', 'Se hunde'], ['jump', 'Salta del susto'], ['lean', 'Ladea la cabeza'], ['doze', 'Cabecea de sueño'],
       ['sweep', 'Mira a los lados'], ['away', 'Mira a otro lado'], ['roll', 'Pone los ojos en blanco'],
       ['stare', 'Entrecierra los ojos'], ['beat', 'Late'], ['drop', 'Se cae'], ['waddle', 'Se balancea']]],
   ]],
