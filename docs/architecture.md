@@ -84,8 +84,8 @@ se suscriben a eventos y emiten acciones: `face.play(anim)`,
 El registro completo de eventos, con dueños por prefijo y agujeros conocidos,
 es [event-registry.md](event-registry.md).
 
-- Los **Senses** son drivers C++ registrados en el bus (tacto, nivel de
-  micro, GPIO, timers, pollers). Añadir un *nuevo tipo* de sensor es una
+- Los **Senses** son drivers C++ registrados en el bus (tacto, GPIO,
+  timers, pollers). Añadir un *nuevo tipo* de sensor es una
   contribución C++; usar uno existente es nivel script.
 - Las **Expressions** igual: renderer de cara, reproductor de sonido, LED, y
   después motores. La interfaz está diseñada para que los actuadores encajen

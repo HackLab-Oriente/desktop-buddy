@@ -293,6 +293,7 @@ void record_rest(size_t frames, Level level, bool by_button, size_t released) {
     misses = n ? 0 : misses + 1;
     s_frames = frames += n;
     level.add(piece);
+    s_cfg.level(dbfs(piece.peak));
     const bool held = ptt_held();
     released = held ? 0 : released + 1;
     pressed = held ? pressed + 1 : 0;
@@ -367,6 +368,7 @@ void called() {
     misses = 0;
     pieces++;
     level.add(piece);
+    s_cfg.level(dbfs(piece.peak));
     talking = s_gate.feed(dbfs(piece.peak)) == TalkGate::State::kTalking;
   }
   // To choose the numbers in talk_gate.h.

@@ -520,6 +520,7 @@ extern "C" void app_main() {
       .ask = [](const std::string& text) {
         buddy::brain_ask_owner(text);   // it publishes its own errors
       },
+      .level = buddy::face_hearing,
   });
 #endif
 

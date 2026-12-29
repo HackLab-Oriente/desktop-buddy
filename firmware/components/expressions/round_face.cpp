@@ -9,7 +9,8 @@
 //
 // The eyes are CACHED. The SDF costs 40-100 ms per frame, but the eye image
 // only changes on a blink or an emotion change; a saccade is a *translation*
-// of an unchanged image. Rendering once per (emotion, openness) and blitting
+// of an unchanged image. While the buddy listens they follow the voice instead, at
+// any height, and each frame is drawn. Rendering once per (emotion, openness) and blitting
 // at a gaze offset took the spike from 13 fps to ~30, with identical pixels.
 // See spikes/lovyangfx-gc9a01/README.md for the measurements.
 #include "sdkconfig.h"
@@ -26,7 +27,9 @@
 #include "latin1.h"
 #include "face_model.h"
 #include "face_paint.h"
+#include "hearing_show.h"
 
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -127,23 +130,22 @@ void build_cache() {
 // moving only the 7.3 ms CPU half to 240. Uncached it is far higher -- the
 // blit the cache exists to replace is the whole difference.
 #if CONFIG_BUDDY_DEBUG
-void report_frame(int64_t us) {
+void report_frame(int64_t us, bool from_cache) {
   static int64_t sum = 0;
   static int n = 0;
   sum += us;
   if (++n < 40) return;
   const float ms = sum / 1000.0f / n;
   ESP_LOGI(TAG, "render %.1f ms/frame (%.1f fps)%s", ms, 1000.0f / ms,
-           cached ? "" : " uncached");
+           from_cache ? "" : " uncached");
   sum = 0;
   n = 0;
 }
 #endif
 
-void draw_eyes_inner(int open_pct, int gx, int gy) {
-  if (!cached) {
-    // Skips the level lookup, which today is the identity anyway: face_task
-    // only ever passes 100, kLevels[1] or kLevels[2]. It also clips at the
+void draw_eyes_inner(int open_pct, int gx, int gy, bool from_cache) {
+  if (!from_cache) {
+    // At the exact height, which the cache may not have. It also clips at the
     // final position rather than inside the cache, so an eye wide enough to
     // reach the edge stays whole under a gaze offset instead of losing the
     // column the cache had already cut.
@@ -166,13 +168,13 @@ void draw_eyes_inner(int open_pct, int gx, int gy) {
   });
 }
 
-void draw_eyes(int open_pct, int gx, int gy) {
+void draw_eyes(int open_pct, int gx, int gy, bool from_cache = cached) {
 #if CONFIG_BUDDY_DEBUG
   const int64_t t0 = esp_timer_get_time();
-  draw_eyes_inner(open_pct, gx, gy);
-  report_frame(esp_timer_get_time() - t0);
+  draw_eyes_inner(open_pct, gx, gy, from_cache);
+  report_frame(esp_timer_get_time() - t0, from_cache);
 #else
-  draw_eyes_inner(open_pct, gx, gy);
+  draw_eyes_inner(open_pct, gx, gy, from_cache);
 #endif
 }
 
@@ -210,29 +212,41 @@ void draw_pin(const std::string& pin) {
 }
 
 // ===== clock =====
-// In the two styles of clock.style; www/actions.html draws the same. `dots`: which of
-// three is lit, in the place of the date, or -1 for none.
-void draw_clock(const ClockText& text, int dots) {
+// What is under the time. The bars are not drawn with it: see draw_bars().
+enum class UnderTime { kDate, kDots, kBars };
+
+int date_y(const ClockText& text) { return text.stacked ? clock_y::kStackedDate : clock_y::kLineDate; }
+
+// `lit`: which of the three dots.
+void draw_clock(const ClockText& text, UnderTime under, int lit) {
   render_frame([&] {
-    int y = 168;
+    const int y = date_y(text);
     if (text.stacked) {
       const size_t colon = text.time.find(':');
-      facetext::draw(fb, facetext::kDigits, text.time.substr(0, colon), CX, 58, 0xFFFF);
-      facetext::draw(fb, facetext::kDigits, text.time.substr(colon + 1), CX, 149, ink());
-      facetext::draw(fb, facetext::kSmall, text.half, 210, 104, 0xFFFF);
-      y = 211;
+      facetext::draw(fb, facetext::kDigits, text.time.substr(0, colon), CX, clock_y::kHour, 0xFFFF);
+      facetext::draw(fb, facetext::kDigits, text.time.substr(colon + 1), CX, clock_y::kMinutes, ink());
+      facetext::draw(fb, facetext::kSmall, text.half, 210, clock_y::kHalf, 0xFFFF);
     } else {
-      facetext::draw(fb, facetext::kTime, text.time, CX, 108, 0xFFFF);
+      facetext::draw(fb, facetext::kTime, text.time, CX, clock_y::kLine, 0xFFFF);
     }
-    if (dots >= 0) {
+    if (under == UnderTime::kBars) return;
+    if (under == UnderTime::kDots) {
       for (int i = 0; i < 3; i++)
-        spr.fillCircle(CX + (i - 1) * 24, y, i == dots ? 6 : 4, i == dots ? spr.color565(255, 255, 255) : spr.color565(80, 88, 92));
+        spr.fillCircle(CX + (i - 1) * 24, y, i == lit ? 6 : 4, i == lit ? spr.color565(255, 255, 255) : spr.color565(80, 88, 92));
     } else if (text.stacked) {
       facetext::draw(fb, facetext::kSmall, text.date, CX, y, 0xFFFF);
     } else {
       facetext::draw(fb, facetext::kMedium, text.half.empty() ? text.date : text.date + ' ' + text.half, CX, y, ink());
     }
   });
+}
+
+// Only that piece goes to the panel: 2 ms instead of 23, so they can move with the voice.
+void draw_bars(const HearingBars& bars, int y) {
+  bars.paint(fb, CX, y, ink());
+  lcd.setClipRect(CX - bars.kHalfW, y - bars.kHalfH, 2 * bars.kHalfW, 2 * bars.kHalfH);
+  spr.pushSprite(0, 0);
+  lcd.clearClipRect();
 }
 
 // ===== boot splash =====
@@ -413,6 +427,9 @@ bool drop_notice() {
 
 std::mutex s_clock_mu;
 ClockShow s_clock;
+// The loudest since the last frame.
+constexpr float kNoSound = -100;
+std::atomic<float> s_level{kNoSound};
 
 // ===== ap mode =====
 volatile bool s_ap_mode = false;
@@ -434,6 +451,12 @@ void face_task(void*) {
   bool was_saying = false, drew_qr = false, drew_notice = false;
   std::string drew_clock;   // "" while the eyes are there
   int64_t next_clock = 0;
+  HearingBars bars;
+  HearingEyes eyes;
+  bool was_hearing = false;
+  int drew_open = 100;
+  int64_t stepped = 0;
+  int bars_y = 0;
   std::string drew_pin;
   int64_t next_blink = 2000, next_saccade = 1500;
   for (;;) {
@@ -518,11 +541,23 @@ void face_task(void*) {
     // No eyes: only the hour, big enough to read from across the room. If it is
     // not known, the face stays.
     bool clock;
-    int dots;
+    bool hearing;
+    UnderTime under;
+    const int lit = static_cast<int>(now / 400 % 3);
     {
       std::lock_guard<std::mutex> lock(s_clock_mu);
       clock = s_clock.visible();
-      dots = s_clock.busy(now) ? static_cast<int>(now / 400 % 3) : -1;
+      hearing = s_clock.hearing(now);
+      under = hearing ? UnderTime::kBars : s_clock.busy(now) ? UnderTime::kDots : UnderTime::kDate;
+    }
+    if (hearing != was_hearing) {   // at once: somebody is looking
+      was_hearing = hearing;
+      bars.rest();
+      eyes.rest();
+      stepped = now;
+      s_dirty = true;
+      s_level = kNoSound;   // what a turn with a sentence over it left there
+      next_clock = 0;
     }
     if (clock ? now >= next_clock || (s_dirty && !drew_clock.empty()) : !drew_clock.empty()) {
       ClockText text;
@@ -530,24 +565,45 @@ void face_task(void*) {
         if (!drew_clock.empty()) s_dirty = true;
         drew_clock.clear();
       } else {
-        const std::string all = text.time + text.date + text.half + (text.stacked ? '|' : ' ') + std::to_string(dots);
+        const std::string all = text.time + text.date + text.half + (text.stacked ? '|' : ' ') +
+                                std::to_string(static_cast<int>(under)) + (under == UnderTime::kDots ? std::to_string(lit) : "");
         if (s_dirty || drew_clock != all) {
           s_dirty = false;
           drew_clock = all;
-          draw_clock(text, dots);
+          draw_clock(text, under, lit);
+          bars_y = date_y(text);
         }
       }
-      next_clock = now + (dots < 0 ? 500 : 200);
+      next_clock = now + (under == UnderTime::kDots ? 200 : 500);
     }
     if (!drew_clock.empty()) {
+      if (hearing) {
+        bars.step(s_level.exchange(kNoSound));
+        draw_bars(bars, bars_y);
+      }
       vTaskDelay(pdMS_TO_TICKS(40));
       continue;
     }
 
     const bool looking = now < s_look_until;
+    const int nx = gaze_x + ((looking ? static_cast<int>(s_look_tx) : 0) - gaze_x) / 2;
+    const int ny = gaze_y + ((looking ? static_cast<int>(s_look_ty) : 0) - gaze_y) / 2;
+
+    // No blinks and no glances: it looks at whoever talks, once a face.look is over.
+    if (hearing) {
+      const int open = eyes.step(s_level.exchange(kNoSound), static_cast<int>(now - stepped));
+      stepped = now;
+      if (open != drew_open || nx != gaze_x || ny != gaze_y || s_dirty || moves(*s_face)) {
+        gaze_x = nx; gaze_y = ny; drew_open = open; s_dirty = false;
+        draw_eyes(open, gaze_x, gaze_y, false);
+      }
+      // A frame takes longer than one from the cache. What is left is for the ring.
+      const int left = 40 - static_cast<int>(now_ms() - now);
+      vTaskDelay(pdMS_TO_TICKS(moves(*s_face) ? 100 : left > 20 ? left : 20));
+      continue;
+    }
+
     if (looking) {
-      const int nx = gaze_x + (s_look_tx - gaze_x) / 2;
-      const int ny = gaze_y + (s_look_ty - gaze_y) / 2;
       if (nx != gaze_x || ny != gaze_y || s_dirty || moves(*s_face)) {
         gaze_x = nx; gaze_y = ny; s_dirty = false;
         draw_eyes(100, gaze_x, gaze_y);
@@ -590,6 +646,10 @@ void face_notice(const std::string& text) {
     s_notice_until = now_ms() + kNoticeMs;
   }
   s_dirty = true;
+}
+
+void face_hearing(float dbfs) {
+  if (dbfs > s_level) s_level = dbfs;   // one writer; a frame in between loses 32 ms
 }
 
 void face_start() {
@@ -667,20 +727,31 @@ void face_start() {
   // So is whoever holds the button to talk. One that ends after this stays.
   bus().subscribe("voice.listening", [](const Event&) {
     drop_notice();
-    // The dots of a turn that this one replaces.
+    s_say_until = 0;   // the sentence that they cut would hide that it listens
     std::lock_guard<std::mutex> lock(s_clock_mu);
+    s_clock.somebody();
+    s_clock.answered();   // the dots of a turn that this one replaces
+    s_clock.listening(now_ms());
+  });
+  bus().subscribe("voice.thinking", [](const Event&) {
+    std::lock_guard<std::mutex> lock(s_clock_mu);
+    s_clock.heard();
+    s_clock.thinking(now_ms());
+  });
+  bus().subscribe("voice.idle", [](const Event&) {
+    std::lock_guard<std::mutex> lock(s_clock_mu);
+    s_clock.heard();
     s_clock.answered();
   });
-  for (const char* here : {"brain.owner", "nfc.tag", "voice.listening"})
+  for (const char* here : {"brain.owner", "nfc.tag"})
     bus().subscribe(here, [](const Event&) {
       std::lock_guard<std::mutex> lock(s_clock_mu);
       s_clock.somebody();
     });
-  for (const char* wait : {"voice.thinking", "brain.thinking"})
-    bus().subscribe(wait, [](const Event&) {
-      std::lock_guard<std::mutex> lock(s_clock_mu);
-      s_clock.thinking(now_ms());
-    });
+  bus().subscribe("brain.thinking", [](const Event&) {
+    std::lock_guard<std::mutex> lock(s_clock_mu);
+    s_clock.thinking(now_ms());
+  });
   // Without a key or a network a question has an error and no brain.idle. "busy" is
   // about one that was turned away while this one goes on.
   bus().subscribe("brain.error", [](const Event& ev) {
@@ -690,7 +761,7 @@ void face_start() {
   });
   // main's own brain.idle can land after the next queued question began, and then its
   // dots are missing. The ring has the same gap.
-  for (const char* over : {"voice.idle", "brain.reply", "brain.idle"})
+  for (const char* over : {"brain.reply", "brain.idle"})
     bus().subscribe(over, [](const Event&) {
       std::lock_guard<std::mutex> lock(s_clock_mu);
       s_clock.answered();
