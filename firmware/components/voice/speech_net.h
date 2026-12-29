@@ -37,6 +37,11 @@ int speech_rate(SpeechProvider provider);
 // false to stop. Also called with nothing while there is a wait, to ask.
 using SpeechSink = std::function<bool(const uint8_t*, size_t)>;
 
+// Connects now, for a sentence that is about to come. It costs nothing to the owner:
+// only what is said is paid. True if something was left open.
+bool speak_soon(const SpeechAccess& access);
+void speak_never();   // no sentence came: closes it
+
 // Null when all of it was said, or it was stopped; otherwise the reason.
 const char* speak(const SpeechAccess& access, const std::string& text, const SpeechSink& sink);
 

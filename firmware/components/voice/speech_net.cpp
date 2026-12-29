@@ -225,7 +225,7 @@ esp_transport_handle_t s_tls = nullptr;
 // A WebSocket message can come in several frames, and a frame in several reads.
 class Socket {
  public:
-  explicit Socket(const std::string& api_key) {
+  explicit Socket(const std::string& api_key) : api_key_(api_key) {
     if (!s_tls && (s_tls = esp_transport_ssl_init()))
       esp_transport_ssl_crt_bundle_attach(s_tls, esp_crt_bundle_attach);
     ws_ = s_tls ? esp_transport_ws_init(s_tls) : nullptr;
@@ -255,6 +255,7 @@ class Socket {
   Socket(const Socket&) = delete;
   Socket& operator=(const Socket&) = delete;
 
+  const std::string& api_key() const { return api_key_; }
   bool connected() const { return connected_; }
   int status() const { return ws_ ? esp_transport_ws_get_upgrade_request_status(ws_) : 0; }
 
@@ -292,14 +293,18 @@ class Socket {
 
  private:
   static constexpr size_t kMaxMessage = 256 * 1024;
+  const std::string api_key_;
   esp_transport_handle_t ws_ = nullptr;
   char* message_ = nullptr;
   bool connected_ = false;
 };
 
-const char* speak_openai(const SpeechAccess& access, const std::string& text,
-                         const SpeechSink& sink) {
-  Socket socket(access.api_key);
+// Open and with nothing asked yet. Never two at a time: they share s_tls.
+std::unique_ptr<Socket> s_ready;
+
+// `heard` is set once there is sound.
+const char* speak_openai(Socket& socket, const SpeechAccess& access, const std::string& text,
+                         const SpeechSink& sink, bool* heard) {
   if (!socket.connected()) {
     const int status = socket.status();
     ESP_LOGE(TAG, "no realtime connection (HTTP %d)", status);
@@ -319,6 +324,7 @@ const char* speak_openai(const SpeechAccess& access, const std::string& text,
       return reason;
     }
     if (event.kind != RealtimeEvent::Kind::kAudio) continue;
+    *heard = true;
     // On top of itself: what comes out is always behind what goes in.
     auto* audio = reinterpret_cast<uint8_t*>(const_cast<char*>(event.audio.data()));
     size_t bytes = 0;
@@ -328,7 +334,36 @@ const char* speak_openai(const SpeechAccess& access, const std::string& text,
   }
 }
 
+const char* speak_openai(const SpeechAccess& access, const std::string& text,
+                         const SpeechSink& sink) {
+  bool heard = false;
+  if (std::unique_ptr<Socket> ready = std::move(s_ready); ready && ready->api_key() == access.api_key) {
+    const int64_t start_us = esp_timer_get_time();
+    const char* reason = speak_openai(*ready, access, text, sink, &heard);
+    // The server can have hung up while it waited, and that is only found out by
+    // using it. One that took the sentence and says nothing does not get it again.
+    const bool hung_up = reason == voice_error::kTimeout && !heard &&
+                         esp_timer_get_time() - start_us < kTimeoutMs * 1000LL;
+    if (!hung_up || !sink(nullptr, 0)) return reason;
+    ESP_LOGW(TAG, "the connection that was ready is gone");
+  }
+  Socket socket(access.api_key);
+  return speak_openai(socket, access, text, sink, &heard);
+}
+
 }  // namespace
+
+bool speak_soon(const SpeechAccess& access) {
+  // The one of ElevenLabs is kept between turns.
+  if (access.provider != SpeechProvider::kOpenAi) return false;
+  s_ready.reset();   // before the next one, see s_tls
+  s_ready = std::make_unique<Socket>(access.api_key);
+  // Said again, with the reason, if the sentence cannot be said either.
+  if (!s_ready->connected()) s_ready.reset();
+  return s_ready != nullptr;
+}
+
+void speak_never() { s_ready.reset(); }
 
 std::optional<std::string> hear(const SpeechAccess& access, const Recording& recording,
                                 const char** reason) {

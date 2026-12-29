@@ -83,6 +83,8 @@ constexpr int kMaxPrebufferMs = 3600;
 // Nothing for this long is falling behind. Sooner is not heard: the driver still
 // has 60 ms at the higher rate.
 constexpr int kDryMs = 40;
+// How long a connection waits open for the answer of the brain.
+constexpr int kReadyMs = 20000;
 
 VoiceConfig s_cfg;
 i2s_chan_handle_t s_rx = nullptr;
@@ -122,6 +124,21 @@ std::atomic<Playback> s_playback{Playback::kSilent};
 std::atomic<int> s_rate{0};
 std::atomic<bool> s_sounded{false};   // some of it was heard
 StreamBufferHandle_t s_stream = nullptr;
+
+// Where the time of a turn goes, for the log: from the end of the recording until it
+// was understood, there was an answer, its sound began to come, and it was heard.
+struct TurnTimes {
+  std::atomic<uint32_t> end_ms{0};
+  std::atomic<int> understood{0}, answer{0}, arrived{0};   // zero: not yet
+  std::atomic<const char*> hearing{""}, speaking{""};
+};
+TurnTimes s_times;
+
+const char* name(SpeechProvider provider) {
+  return provider == SpeechProvider::kOpenAi ? "OpenAI" : "ElevenLabs";
+}
+
+int turn_ms() { return static_cast<int>(static_cast<uint32_t>(esp_timer_get_time() / 1000) - s_times.end_ms); }
 
 int ms_since(int64_t start_us) {
   return static_cast<int>((esp_timer_get_time() - start_us) / 1000);
@@ -256,6 +273,7 @@ void begin_turn(size_t frames) {
     s_say.clear();
     s_playback = Playback::kSilent;   // one may have started since the press
   }
+  s_times.understood = s_times.answer = s_times.arrived = 0;
   memcpy(s_clip, s_start, frames * sizeof(int16_t));
   s_frames = frames;
   xTaskNotifyGive(s_speech);
@@ -286,6 +304,7 @@ void record_rest(size_t frames, Level level, bool by_button, size_t released) {
   log_level(frames, level);
   // In this order: what comes after the recording ends the thinking.
   bus().publish("voice.thinking");
+  s_times.end_ms = static_cast<uint32_t>(esp_timer_get_time() / 1000);
   s_recorded = true;
   const bool let_go = !by_button || released >= kReleaseChunks;
   confirm(let_go);
@@ -412,6 +431,10 @@ void play() {
       for (size_t i = 0; i < n; i++) in[i] = static_cast<int16_t>(loudness(in[i]));
       size_t wrote = 0;
       s_sounded = true;
+      if (const int arrived = s_times.arrived.exchange(0))
+        ESP_LOGI(TAG, "turn: understood %d ms (%s), answer %d, sound %d (%s), heard %d",
+                 s_times.understood.load(), s_times.hearing.load(), s_times.answer.load(), arrived,
+                 s_times.speaking.load(), turn_ms());
       i2s_channel_write(s_tx, in, n * sizeof *in, &wrote, 1000);
     }
     speaker_off(true);
@@ -455,7 +478,8 @@ void give_up(const char* reason) {
   bus().publish("voice.error", reason);
 }
 
-void hear_turn(uint32_t turn) {
+// True if it was understood, and the brain has it.
+bool hear_turn(uint32_t turn) {
   const auto stale = [turn] { return s_turn != turn; };
   const SpeechAccess access = s_cfg.hearing();
   const char* reason = nullptr;
@@ -468,11 +492,28 @@ void hear_turn(uint32_t turn) {
                             }, stale}, &reason);
   // It can fail while the owner still talks. The turn ends when they are done.
   while (!s_recorded && !stale()) vTaskDelay(pdMS_TO_TICKS(20));
-  if (stale()) return;
+  if (stale()) return false;
   if (text && text->empty()) reason = voice_error::kUnheard;
-  if (reason || !text) return give_up(reason ? reason : voice_error::kTimeout);
+  if (reason || !text) {
+    give_up(reason ? reason : voice_error::kTimeout);
+    return false;
+  }
   ESP_LOGI(TAG, "heard: %.200s", text->c_str());
+  s_times.hearing = name(access.provider);
+  s_times.understood = std::max(turn_ms(), 1);
   s_cfg.ask(*text);
+  return true;
+}
+
+// While the brain thinks there is nothing else to do here, and connecting takes most
+// of a second. True if there is something to close when no answer comes.
+bool get_ready() {
+  const SpeechAccess access = s_cfg.speaking();
+  if (access.api_key.empty() || access.voice.empty() || !s_cfg.online()) return false;
+  const int64_t start_us = esp_timer_get_time();
+  const bool ready = speak_soon(access);
+  if (ready) ESP_LOGI(TAG, "ready to speak after %d ms", ms_since(start_us));
+  return ready;
 }
 
 bool interrupted() {
@@ -499,6 +540,12 @@ bool say(const std::string& text) {
   }
 
   const int64_t start_us = esp_timer_get_time();
+  // The first sentence after a question. It can be one of a reflex.
+  const bool answers = s_times.understood && !s_times.answer;
+  if (answers) {
+    s_times.speaking = name(access.provider);
+    s_times.answer = turn_ms();
+  }
   // For the log: whether a pause was the network's. More than kPrebufferMs of
   // waiting, or sound that takes longer to come than to be heard, is heard.
   int64_t first_us = 0, last_us = 0;
@@ -520,6 +567,7 @@ bool say(const std::string& text) {
     if (!first_us) {
       ESP_LOGI(TAG, "first sound after %d ms", ms_since(start_us));
       first_us = esp_timer_get_time();
+      if (answers) s_times.arrived = turn_ms();
     } else {
       longest_ms = std::max(longest_ms, ms_since(last_us));
     }
@@ -549,8 +597,12 @@ bool say(const std::string& text) {
 }
 
 void speech_task(void*) {
+  bool ready = false;
   for (;;) {
-    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    if (!ulTaskNotifyTake(pdTRUE, ready ? pdMS_TO_TICKS(kReadyMs) : portMAX_DELAY)) {
+      speak_never();
+      ready = false;
+    }
     for (;;) {
       bool hear = false;
       uint32_t turn = 0;
@@ -566,7 +618,7 @@ void speech_task(void*) {
         s_busy = hear || !text.empty();
       }
       if (hear) {
-        hear_turn(turn);
+        if (hear_turn(turn) && !interrupted()) ready = get_ready();
       } else if (text.empty()) {
         break;
       } else if (!say(text) && notice) {
