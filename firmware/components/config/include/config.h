@@ -30,6 +30,7 @@ struct Config {
   std::string elevenlabs_voice;
   std::string openai_key;
   std::string openai_voice;
+  std::string follow_up;       // listen again after an answer: always, question or off
   std::string clock_zone;      // "America/Bogota", for the page; empty: never chosen
   std::string clock_tz;        // the same as a POSIX rule, "<-05>5"
   std::string clock_format;    // 24 or 12
@@ -57,6 +58,7 @@ struct ConfigChange {
   std::optional<std::string> elevenlabs_voice;
   std::optional<std::string> openai_key;
   std::optional<std::string> openai_voice;
+  std::optional<std::string> follow_up;
   std::optional<std::string> clock_zone;
   std::optional<std::string> clock_tz;
   std::optional<std::string> clock_format;

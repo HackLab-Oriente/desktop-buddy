@@ -222,9 +222,15 @@ palabra, como el nombre de cada buddy, significa pagarle a Espressif el
 entrenamiento o usar **microWakeWord** (lo que usa Home Assistant Voice PE):
 entrenable por nosotros, corre en el S3.
 
-La v2 reabre los problemas que PTT borró. El fin de frase, solo después de la
-palabra, lo decide el volumen: un segundo de silencio, con un tope de 15 s
-(`talk_gate.h`), que no distingue una voz de un televisor. Y sigue siendo
+Después de responder también puede seguir escuchando sin botón, siempre o solo si
+terminó con una pregunta (`voice.follow_up` en los [ajustes](config-api.md)).
+
+La v2 reabre los problemas que PTT borró. Sin botón, el fin de frase lo decide el
+volumen: un segundo de silencio, con un tope de 15 s (`talk_gate.h`). Silencio es lo
+que queda claramente por debajo de la voz, y no de lo más callado del cuarto, para
+que la música de fondo no alargue el turno. No distingue una voz de un televisor igual
+de fuerte. Un detector de voz de ESP-SR (VADNet) lo intentaría, y pide 20 KB de RAM
+interna de los 33 que quedan libres en el peor momento. Y sigue siendo
 half-duplex: mientras el buddy habla no oye la palabra, y para interrumpirlo
 está el botón. Las APIs realtime/speech-to-speech son un posible atajo que merece un
 spike. Chirp+texto sigue siendo primera clase todo el tiempo — la voz es

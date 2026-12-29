@@ -569,6 +569,7 @@ esp_err_t get_config(httpd_req_t* req) {
   cJSON* voice = cJSON_AddObjectToObject(root, "voice");
   cJSON_AddStringToObject(voice, "stt", config.stt.c_str());
   cJSON_AddStringToObject(voice, "tts", config.tts.c_str());
+  cJSON_AddStringToObject(voice, "follow_up", config.follow_up.c_str());
   const auto provider = [voice](const char* name, const std::string& key, const std::string& id,
                                 const std::string& packs) {
     cJSON* item = cJSON_AddObjectToObject(voice, name);

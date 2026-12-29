@@ -179,7 +179,7 @@ async function reset(what) {
     modelo: { brain: { model: '' } },
     clave: { brain: { api_key: '' } },
     proteccion: { auth: { mode: '', password: '' } },
-    voz: { voice: { stt: '', tts: '', elevenlabs: { api_key: '', voice: '' }, openai: { api_key: '', voice: '' } } },
+    voz: { voice: { stt: '', tts: '', follow_up: '', elevenlabs: { api_key: '', voice: '' }, openai: { api_key: '', voice: '' } } },
   }[plain(what)];
   if (!change) return print('Di cuál: nombre, modelo, clave, voz o protección.', 'error');
   await save(change);

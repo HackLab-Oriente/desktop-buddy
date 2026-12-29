@@ -107,9 +107,9 @@ Un nombre que no existe no rompe nada: la cara o el anillo se quedan como estaba
 | `brain.owner` | vacío | el dueño preguntó algo, desde la web o de viva voz. Ya va en camino: no contestes |
 | `brain.idle` | vacío | terminó sin elegir una animación; vuelve al reposo |
 | `brain.error` | `offline`, `no_key`, `auth`, `rate_limit`, `timeout`, `bad_reply` o `busy` | no hubo respuesta |
-| `voice.listening` | vacío | alguien le va a hablar: mantiene el botón, o dijo «Hey, Buddy» |
+| `voice.listening` | vacío | alguien le va a hablar: mantiene el botón, dijo «Hey, Buddy», o el buddy acaba de responderle y sigue escuchando |
 | `voice.thinking` | vacío | terminaron de hablarle. Si entendió algo, siguen `brain.owner` y `brain.thinking`: lo que le dicen va solo al cerebro |
-| `voice.idle` | vacío | no hay nada que preguntar. Justo después llega `voice.error`, salvo si dijeron «Hey, Buddy» y no siguieron, o pulsaron el botón |
+| `voice.idle` | vacío | no hay nada que preguntar. Justo después llega `voice.error`, salvo si escuchaba sin botón y nadie habló, si tras una respuesta no hubo palabras, o si pulsaron el botón |
 | `voice.error` | `offline`, `no_key`, `auth`, `rate_limit`, `plan`, `timeout`, `bad_reply` o `unheard` | por qué. `unheard`: no había palabras |
 | `pack.changed` | id del pack | este pack acaba de ponerse en uso |
 | `pack.failed` | id del pack | se pidió otro pack y no se pudo, o reinició la placa y volvió este |
@@ -164,7 +164,7 @@ minutos»: solo reacciona a eventos. Tampoco puede:
 - `main.be` puede pesar hasta 32 KB, contando los bloques si se hizo con ellos,
   con menos de 10 bloques uno dentro de otro.
 - Un pack no puede publicar `system.*`, `config.*`, `boot.*`, `pack.*`,
-  `timer.*` ni `touch.hold`.
+  `timer.*`, `voice.*` ni `touch.hold`.
 - Si una función falla, las que escuchaban después ese mismo evento no corren.
 
 ## Berry en un minuto

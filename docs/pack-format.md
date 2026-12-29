@@ -205,7 +205,8 @@ expresiones del pack usar ([#74](https://github.com/HackLab-Oriente/desktop-budd
 
 - `timer`: cuando termina un temporizador (`timer.done`). Se queda puesta, como la
   de una respuesta.
-- `listening`: mientras escucha (`voice.listening`). Si el buddy atiende a «Hey,
+- `listening`: mientras escucha (`voice.listening`), también si sigue escuchando después
+  de responder. Si el buddy atiende a «Hey,
   Buddy», es lo que dice que la oyó. Un anillo en el borde de la
   pantalla, con el color de esta expresión, crece con la voz y tapa lo que llegue
   hasta ahí. Si corre algún temporizador, queda por dentro [de los suyos](#el-borde-de-la-pantalla). Con el reloj

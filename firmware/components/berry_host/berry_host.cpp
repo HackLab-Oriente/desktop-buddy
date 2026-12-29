@@ -182,8 +182,10 @@ LastBoot read_last_boot() {
 // touch.hold is reserved by its full name, unlike the rest of touch.*: it
 // closes the provisioning portal, and a reflex emitting it at boot would shut
 // the only door to a buddy with no network, on every boot.
+//
+// voice.*: with voice.idle it could hide that the microphone is open.
 bool firmware_only(const char* name) {
-  static const char* kReserved[] = {"system.", "config.", "boot.", "pack.", "timer."};
+  static const char* kReserved[] = {"system.", "config.", "boot.", "pack.", "timer.", "voice."};
   for (const char* p : kReserved)
     if (strncmp(name, p, strlen(p)) == 0) return true;
   return strcmp(name, "touch.hold") == 0;
