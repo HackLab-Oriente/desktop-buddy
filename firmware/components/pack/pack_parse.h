@@ -244,6 +244,31 @@ inline std::string parse_language(const std::string& manifest) {
   return out;
 }
 
+// "voice" in pack.json: the voice to speak with, one for each provider because their
+// names mean nothing to the other. Empty: the owner's.
+struct Voices {
+  std::string elevenlabs;
+  std::string openai;
+};
+
+// One goes into a URL and the other into a request, as they are. The same rule as
+// voice_ok() in config.cpp.
+inline Voices parse_voices(const std::string& manifest) {
+  Voices out;
+  cJSON* root = depth_ok(manifest.c_str()) ? cJSON_Parse(manifest.c_str()) : nullptr;
+  const cJSON* voice = cJSON_GetObjectItemCaseSensitive(root, "voice");
+  get_string(voice, "elevenlabs", out.elevenlabs);
+  get_string(voice, "openai", out.openai);
+  cJSON_Delete(root);
+  for (std::string* v : {&out.elevenlabs, &out.openai}) {
+    bool ok = v->size() <= 64;
+    for (const char c : *v)
+      ok &= (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '-' || c == '_';
+    if (!ok) v->clear();
+  }
+  return out;
+}
+
 // The faces for what the buddy is doing, by their names. Empty: the pack does not say.
 struct Moments {
   std::string thinking;

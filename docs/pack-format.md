@@ -79,7 +79,7 @@ la copia. Si el pack activo falta o no carga, el buddy arranca con `zero`.
     "system_prompt": "You are the warm, funny game-night host of this café…",
     "guardrails": "Only discuss the café's board games."
   },
-  "voice": { "mode": "cached-first", "voice_id": "warm_host" },
+  "voice": { "elevenlabs": "AbCdEf0123456789wxYZ", "openai": "marin" },
   "expressions": { "map": "faces/expressions.json" },
   "senses": { "touch": { "pet_ms": 400 } }
 }
@@ -100,10 +100,13 @@ o no sirve, usa un carácter mínimo propio y lo dice en el log.
 - `brain.guardrails`: **todavía no se lee**, y el log lo avisa. Se concatenarán de forma no
 negociable después del prompt — los packs tipo kiosco (de cara al público) viven
 o mueren por este campo. Mientras tanto, esas reglas van en `system_prompt`.
-- `voice`: **todavía no se lee**. La voz la elige el dueño en los ajustes del
-buddy, y es la misma con todos los packs.
-- `voice.mode`: `"live"` (siempre TTS), `"cached-first"` (reproduce un
-archivo de media si el reflejo lo nombra, TTS si no).
+- `voice`: con qué voz habla, una por proveedor: en `elevenlabs` el «voice ID», en
+`openai` el nombre. Las dos son opcionales. El dueño elige el proveedor en Ajustes, y
+el pack solo la voz. Sin ella, habla con la voz de Ajustes. También si el proveedor no
+acepta la del pack: una voz de ElevenLabs puede no existir en otra cuenta, o no entrar
+en su plan. En ese caso vuelve a intentar con la del pack a los diez minutos.
+- `voice.mode`: **propuesto, todavía no se lee**. `"live"` (siempre TTS) o
+`"cached-first"` (reproduce un archivo de media si el reflejo lo nombra, TTS si no).
 
 
 

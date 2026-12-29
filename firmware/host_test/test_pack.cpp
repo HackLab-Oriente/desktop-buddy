@@ -331,6 +331,22 @@ static int test_phrases() {
   return 0;
 }
 
+static int test_voices() {
+  const packparse::Voices v = packparse::parse_voices(R"({"voice":{"elevenlabs":"AbCdEf0123456789wxYZ","openai":"marin"}})");
+  CHECK(v.elevenlabs == "AbCdEf0123456789wxYZ" && v.openai == "marin");
+  CHECK(packparse::parse_voices(R"({"voice":{"elevenlabs":"a/b","openai":"cedar"}})").openai == "cedar");
+  // It goes into a URL as it is: no path, no query and no line of its own.
+  for (const std::string& none : {std::string(), std::string("{}"), std::string(R"({"voice":"abc"})"),
+                                  std::string(R"({"voice":{"elevenlabs":7}})"),
+                                  std::string(R"({"voice":{"elevenlabs":"../user"}})"),
+                                  std::string(R"({"voice":{"elevenlabs":"a?b=c"}})"),
+                                  std::string(R"({"voice":{"elevenlabs":"a\r\nx: y"}})"),
+                                  R"({"voice":{"elevenlabs":")" + std::string(65, 'a') + "\"}}",
+                                  R"({"voice":)" + std::string(5000, '[')})
+    CHECK(packparse::parse_voices(none).elevenlabs.empty());
+  return 0;
+}
+
 static int test_language() {
   CHECK(packparse::parse_language(R"({"language":"es"})") == "es");
   // It goes into a request as it is, so it must not bring a line of its own.
@@ -399,6 +415,7 @@ int main() {
   if (test_moods()) return 1;
   if (test_moments()) return 1;
   if (test_phrases()) return 1;
+  if (test_voices()) return 1;
   if (test_language()) return 1;
   if (test_system_prompt()) return 1;
   std::printf("pack parser: %d checks passed\n", checks);

@@ -158,7 +158,9 @@ otro, y usar el mismo para las dos cosas pediría pegarla dos veces. Los modelos
 no se eligen: van con el firmware, que es el que sabe hablar con ellos. `voice`
 no sale en `GET /config` si el firmware se compiló sin voz. Cuando la última
 frase no se pudo pronunciar trae además `problem`, con las palabras de
-`voice.error`, o `no_audio` si no arrancó el micrófono o el parlante.
+`voice.error`, o `no_audio` si no arrancó el micrófono o el parlante. Si el pack
+en uso trae su propia voz, el proveedor lleva `pack_voice`, solo de lectura, y
+`pack_refused` dice que el proveedor la rechazó y se usa la de aquí.
 
 **Los proveedores se validan contra una lista, no son texto libre.** Una errata
 en `"opanai"` no debe descubrirse como un 401 raro tres capas más abajo; se

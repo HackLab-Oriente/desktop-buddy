@@ -6,6 +6,7 @@
 
 #include "cJSON.h"
 #include "speech_wire.h"
+#include "voice_choice.h"
 
 namespace {
 using namespace buddy;
@@ -114,6 +115,27 @@ int main() {
   refused(0, R"({"type":"error","error":{"code":"invalid_api_key"}})", voice_error::kAuth);
   refused(0, R"({"type":"error"})", voice_error::kBadReply);
   refused(500, "", voice_error::kBadReply);
+
+  // The voice of a pack that this account cannot use.
+  {
+    VoiceChoice choice;
+    const SpeechAccess packs{SpeechProvider::kElevenLabs, "key", "packs", "es", "own"};
+    const SpeechAccess alone{SpeechProvider::kElevenLabs, "key", "own", "es", ""};
+    check(choice.pick(packs, 0).voice == "packs", "the pack's voice goes first");
+    check(VoiceChoice::try_own(packs, voice_error::kPlan, false), "not in the plan: the owner's");
+    check(VoiceChoice::try_own(packs, voice_error::kBadReply, false), "no such voice: the owner's");
+    check(!VoiceChoice::try_own(packs, voice_error::kPlan, true), "never twice what was heard");
+    check(!VoiceChoice::try_own(packs, voice_error::kAuth, false), "a bad key is bad for both");
+    check(!VoiceChoice::try_own(packs, nullptr, false), "it was said");
+    check(!VoiceChoice::try_own(alone, voice_error::kPlan, false), "there is no other voice");
+    choice.refused(packs, 1000);
+    check(choice.pick(packs, 1001).voice == "own", "then it does not ask again");
+    check(choice.pick(packs, 1000 + VoiceChoice::kRestMs).voice == "packs", "until a while later");
+    SpeechAccess other = packs;
+    other.voice = "another";
+    check(choice.pick(other, 1001).voice == "another", "another pack is not to blame");
+    check(choice.pick(alone, 1001).voice == "own", "without a voice in the pack");
+  }
 
   printf(failed ? "\n%d failed\n" : "\nall good\n", failed);
   return failed ? 1 : 0;

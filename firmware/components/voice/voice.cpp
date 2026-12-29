@@ -35,6 +35,7 @@
 #include "speech_net.h"
 #include "speech_wire.h"
 #include "talk_gate.h"
+#include "voice_choice.h"
 #include "wake.h"
 
 namespace buddy {
@@ -111,6 +112,7 @@ int64_t s_mic_us = 0;   // when the microphone opened
 // What speech_task has to do. The last sentence wins: nobody wants to hear an
 // old one after a new one.
 std::mutex s_mu;
+VoiceChoice s_choice;   // with s_mu
 bool s_hear = false;
 bool s_called = false;   // the wake word was heard and they may be about to talk
 bool s_busy = false;     // speech_task has one of the others in its hands
@@ -508,6 +510,13 @@ void hear_turn(uint32_t turn) {
   s_cfg.ask(*text);
 }
 
+// With the voice decided: the pack's, or the owner's if that one was refused.
+SpeechAccess speaking() {
+  SpeechAccess access = s_cfg.speaking();
+  std::lock_guard<std::mutex> lock(s_mu);
+  return s_choice.pick(std::move(access), esp_timer_get_time() / 1000);
+}
+
 // Connecting takes from half a second to almost three, so it starts with the turn, and
 // is not done again while the conversation goes on.
 void ready_task(void*) {
@@ -516,7 +525,7 @@ void ready_task(void*) {
       speak_keep();
       continue;
     }
-    const SpeechAccess access = s_cfg.speaking();
+    const SpeechAccess access = speaking();
     if (access.voice.empty() || !s_cfg.online()) continue;
     const int64_t start_us = esp_timer_get_time();
     if (speak_soon(access)) ESP_LOGI(TAG, "ready to speak after %d ms", ms_since(start_us));
@@ -530,7 +539,7 @@ bool interrupted() {
 
 // False when the button went down before any of it was heard.
 bool say(const std::string& text) {
-  const SpeechAccess access = s_cfg.speaking();
+  SpeechAccess access = speaking();
   if (access.api_key.empty() || access.voice.empty() || !s_cfg.online()) return true;   // it is on the screen
   while (s_playback != Playback::kSilent) {   // the one before
     if (interrupted()) return false;
@@ -569,7 +578,7 @@ bool say(const std::string& text) {
     }
     return true;
   };
-  const char* reason = speak(access, text, [&](const uint8_t* data, size_t len) {
+  const SpeechSink sink = [&](const uint8_t* data, size_t len) {
     if (len == 0) return s_playback == Playback::kFilling;
     if (!first_us) {
       ESP_LOGI(TAG, "first sound after %d ms", ms_since(start_us));
@@ -590,7 +599,18 @@ bool say(const std::string& text) {
     const bool taken = give(data, len - has_odd);
     last_us = esp_timer_get_time();   // not what it waited for room
     return taken;
-  });
+  };
+  const char* reason = speak(access, text, sink);
+  if (VoiceChoice::try_own(access, reason, first_us != 0) && s_playback == Playback::kFilling) {
+    ESP_LOGW(TAG, "the voice of the pack was refused (%s): using the owner's", reason);
+    const SpeechAccess packs = access;
+    access.voice = access.own_voice;
+    reason = speak(access, text, sink);
+    if (!reason && first_us) {
+      std::lock_guard<std::mutex> lock(s_mu);
+      s_choice.refused(packs, esp_timer_get_time() / 1000);
+    }
+  }
   if (first_us)
     ESP_LOGI(TAG, "%d ms of sound came in %d ms, the longest wait %d ms",
              static_cast<int>(bytes * 1000LL / (s_rate * 2)), ms_since(first_us), longest_ms);
@@ -731,5 +751,12 @@ void voice_notice(const std::string& text) {
 }
 
 const char* voice_problem() { return s_no_speaker ? "no_audio" : s_problem.load(); }
+
+bool voice_pack_refused() {
+  if (!s_started) return false;
+  const SpeechAccess access = s_cfg.speaking();
+  std::lock_guard<std::mutex> lock(s_mu);
+  return s_choice.resting(access, esp_timer_get_time() / 1000);
+}
 
 }  // namespace buddy

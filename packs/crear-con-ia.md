@@ -53,6 +53,7 @@ Lee el código antes de subirlo, sobre todo si viene de alguien que no conoces.
 | Frases propias, una por línea | `lines/<cara>.txt` | desde la página «Personalidad», al instante |
 | Luces de cada cara | `moods` en `pack.json` | desde la página «Personalidad», al instante |
 | Idioma en que le hablan | `language` en `pack.json`, dos letras (`"es"`) | subiendo el pack otra vez (`.zip`) |
+| Voz con la que habla | `voice` en `pack.json`: `{ "elevenlabs": "<voice ID>", "openai": "marin" }`. Si la cuenta del dueño no puede usarla, habla con la de sus Ajustes | subiendo el pack otra vez (`.zip`) |
 | Carácter: quién es y cómo habla | `brain.system_prompt` en `pack.json` | desde la página «Personalidad», al instante |
 
 La página cambia una cara a la vez. Para escribir los archivos enteros, o unas

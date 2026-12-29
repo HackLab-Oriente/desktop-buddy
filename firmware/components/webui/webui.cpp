@@ -559,14 +559,17 @@ esp_err_t get_config(httpd_req_t* req) {
   cJSON* voice = cJSON_AddObjectToObject(root, "voice");
   cJSON_AddStringToObject(voice, "stt", config.stt.c_str());
   cJSON_AddStringToObject(voice, "tts", config.tts.c_str());
-  const auto provider = [voice](const char* name, const std::string& key, const std::string& id) {
+  const auto provider = [voice](const char* name, const std::string& key, const std::string& id,
+                                const std::string& packs) {
     cJSON* item = cJSON_AddObjectToObject(voice, name);
     cJSON_AddBoolToObject(item, "api_key_set", !key.empty());
     cJSON_AddStringToObject(item, "voice", id.c_str());
+    if (!packs.empty()) cJSON_AddStringToObject(item, "pack_voice", packs.c_str());
   };
-  provider("elevenlabs", config.elevenlabs_key, config.elevenlabs_voice);
-  provider("openai", config.openai_key, config.openai_voice);
+  provider("elevenlabs", config.elevenlabs_key, config.elevenlabs_voice, pack_voice(VoiceOf::kElevenLabs));
+  provider("openai", config.openai_key, config.openai_voice, pack_voice(VoiceOf::kOpenAi));
   if (const char* problem = voice_problem()) cJSON_AddStringToObject(voice, "problem", problem);
+  if (voice_pack_refused()) cJSON_AddTrueToObject(voice, "pack_refused");
 #endif
   cJSON* clock = cJSON_AddObjectToObject(root, "clock");
   cJSON_AddStringToObject(clock, "zone", config.clock_zone.c_str());
