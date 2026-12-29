@@ -215,14 +215,18 @@ Notas de ingeniería (donde se van las horas de depuración):
 
 ### v2: wake word (post-talleres)
 
-Wake word en el dispositivo vía las instrucciones vectoriales del S3.
-Advertencia que el lab debe saber de entrada: WakeNet de Espressif solo trae
-palabras pre-entrenadas — un "Hey Buddy" a medida significa pagarle a
-Espressif el entrenamiento. La ruta abierta es **microWakeWord** (lo que usa
-Home Assistant Voice PE): entrenable por nosotros, corre en el S3. La v2
-también reabre los problemas que PTT borró: VAD siempre-encendido para el fin
-de frase, y el compromiso half-duplex vs interrupción mientras el buddy
-habla. Las APIs realtime/speech-to-speech son un posible atajo que merece un
+Wake word en el dispositivo vía las instrucciones vectoriales del S3, apagada de
+fábrica (`BUDDY_WAKE_WORD`). WakeNet de Espressif solo trae palabras
+pre-entrenadas, y desde ESP-SR 3.0.0 «Hey, Buddy» es una de ellas, gratis. Otra
+palabra, como el nombre de cada buddy, significa pagarle a Espressif el
+entrenamiento o usar **microWakeWord** (lo que usa Home Assistant Voice PE):
+entrenable por nosotros, corre en el S3.
+
+La v2 reabre los problemas que PTT borró. El fin de frase, solo después de la
+palabra, lo decide el volumen: un segundo de silencio, con un tope de 15 s
+(`talk_gate.h`), que no distingue una voz de un televisor. Y sigue siendo
+half-duplex: mientras el buddy habla no oye la palabra, y para interrumpirlo
+está el botón. Las APIs realtime/speech-to-speech son un posible atajo que merece un
 spike. Chirp+texto sigue siendo primera clase todo el tiempo — la voz es
 aditiva.
 
@@ -238,7 +242,7 @@ aditiva.
 - **M3 — Escucha:** bucle de voz push-to-talk — mantener para hablar → STT
   cloud → Brain → respuesta TTS, latencia enmascarada con gestos de pensar.
 - **M4 — Es tuyo:** carcasa propia montada, pack por defecto pulido, demo.
-- **v2+ (post-talleres):** wake word (microWakeWord), cerebro en hub, Skills,
+- **v2+ (post-talleres):** wake word propia (microWakeWord), cerebro en hub, Skills,
   el módulo **base de potencia** (batería 18650 + carga/boost clase IP5306 +
   cuello con 2× servos MG90S, acoplándose a la carcasa v1 preparada para
   cuello), cartuchos de pack por NFC (stretch de la sesión 4 si da tiempo),

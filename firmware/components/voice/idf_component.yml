@@ -1,2 +1,10 @@
 dependencies:
   espressif/cjson: "~1.7.19"   # keep in step with firmware/main/idf_component.yml
+  # WakeNet, only for builds that listen for the wake word: it is a big download
+  # and it writes the model partition when flashing.
+  espressif/esp-sr:
+    version: "~3.0.0"
+    rules:
+      # First, because BUDDY_WAKE_WORD does not exist while voice is off.
+      - if: "$CONFIG{BUDDY_VOICE_ENABLED} == True"
+      - if: "$CONFIG{BUDDY_WAKE_WORD} == True"

@@ -1,12 +1,13 @@
 #pragma once
-// Voice: the ears and the mouth. Hold the button and talk; what was understood
-// goes to the brain as a question of the owner, and every speech.say comes out
-// of the speaker.
+// Voice: the ears and the mouth. Hold the button and talk, or say the wake word and go
+// on (BUDDY_WAKE_WORD); what was understood goes to the brain as a question of the
+// owner, and every speech.say comes out of the speaker.
 //
 // Consumes: speech.say      (the words to say out loud)
-// Emits:    voice.listening (the microphone is recording)
-//           voice.thinking  (the button is up: the wait begins)
-//           voice.idle      (the turn ended with nothing to ask) and then
+// Emits:    voice.listening (the microphone is open for somebody)
+//           voice.thinking  (they are done: the wait begins)
+//           voice.idle      (it ended with nothing to ask) and then, unless
+//                           nobody went on after the wake word,
 //           voice.error     (payload: why, one of the reasons below)
 //
 // A sentence that could not be SPOKEN is only logged. It is already on the
@@ -14,7 +15,8 @@
 // fail the same way for ever.
 //
 // Half-duplex in hardware: the amplifier is shut down whenever the microphone
-// is open, and the I2S port is rebuilt on every change of direction.
+// is open, and the I2S port is rebuilt on every change of direction. So it does not
+// hear the wake word while it talks: to cut in there is the button.
 //
 // Recordings stay in RAM. Neither they nor what was understood go on the bus,
 // which every pack can read.

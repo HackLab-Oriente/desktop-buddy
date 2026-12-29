@@ -8,7 +8,7 @@
 #   phy_init   4K
 #   factory    3M   app image (1.14M used today — headroom for LVGL, audio, Berry)
 #   storage    4M   LittleFS packs: reflexes, faces, chirps, assets
-#   model      4M   raw, memory-mappable: local model weights
+#   model      4M   raw, memory-mappable: the wake word, or local model weights
 #   (free)  4.94M   unallocated from 0xB10000 — reserved for a future OTA app pair
 #
 # Why "model" is a raw partition and not a file in LittleFS:
@@ -17,7 +17,8 @@
 # copying them into RAM. mmap works on a raw partition; it does NOT work on a
 # file inside a LittleFS image. Hence a dedicated raw region.
 # Subtype 0x40 is an arbitrary free data subtype — it just has to be stable.
-# See docs/local-model-bringup.md.
+# See docs/local-model-bringup.md. esp-sr looks for it by its name, "model", and
+# `idf.py flash` writes it whole when BUDDY_WAKE_WORD is on.
 #
 # Name,   Type, SubType,  Offset,   Size
 nvs,      data, nvs,      0x9000,   0x6000

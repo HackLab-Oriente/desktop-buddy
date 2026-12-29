@@ -51,7 +51,7 @@ jobs:
           path: firmware
 
       - name: Build what is off by default
-        # The voice, whose wiring in main.cpp nothing else here compiles.
+        # The voice, whose wiring in main.cpp nothing else here compiles, and the wake word.
         uses: espressif/esp-idf-ci-action@v1
         with:
           esp_idf_version: v6.1
@@ -59,7 +59,7 @@ jobs:
           path: firmware
           command: >-
             idf.py -B build-dev -DSDKCONFIG=build-dev/sdkconfig
-            "-DSDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.defaults.esp32s3;sdkconfig.defaults.dev"
+            "-DSDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.defaults.esp32s3;sdkconfig.defaults.dev;sdkconfig.defaults.wake"
             build
 
       - name: Berry redirects reached the firmware
@@ -271,6 +271,11 @@ jobs:
             -fsanitize=address,undefined -fno-sanitize-recover=all \
             -I../components/voice test_loudness.cpp -o test_loudness
           ./test_loudness
+          # When a turn begins and ends after the wake word.
+          c++ -std=c++17 -Wall -Wextra \
+            -fsanitize=address,undefined -fno-sanitize-recover=all \
+            -I../components/voice test_talk_gate.cpp -o test_talk_gate
+          ./test_talk_gate
 
       - name: Actions, countdowns and clock (with sanitizers)
         # What a model may make the buddy do is a closed list, and it can be talked

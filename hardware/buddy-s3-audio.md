@@ -147,5 +147,15 @@ entendió:
 | `peak` por debajo de −45 | habla más cerca |
 | `nothing: check the microphone's SD` | no llegan datos: revisa `SD` en GPIO 17 y `L/R` a GND |
 
+### «Hey, Buddy»
+
+Para llamarlo sin tocarlo, compila con `sdkconfig.defaults.wake` al final de la lista. La
+primera vez graba todo (`idf.py flash`): el modelo va en la partición `model`, y
+`app-flash` no la escribe. Di «Hey, Buddy» y sigue hablando, de una vez o tras una pausa de
+hasta 5 s. Pone la cara de escuchar, sin sonido. Un segundo de silencio termina la frase.
+
+El log dice `the wake word` cuando la oye, y `the room` es el ruido del cuarto. Con un
+televisor cerca puede activarse sola o no saber cuándo terminaste: el tope son 15 s.
+
 El gesto está por decidir: el diseño pedía la almohadilla táctil (GPIO 4), que ya
 usan las caricias y el gesto de 10 s. El pin del botón se cambia en `menuconfig`.

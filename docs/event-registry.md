@@ -154,9 +154,9 @@ Solo en un firmware compilado con `BUDDY_VOICE_ENABLED`.
 
 | evento | payload | lo emite | cuándo |
 |---|---|---|---|
-| `voice.listening` | — | voice | el botón está mantenido y el micro graba. Un toque de menos de 100 ms no publica nada |
-| `voice.thinking` | — | voice | soltaste el botón y empieza la espera. A la vez suenan dos notas cortas. Si se entendió algo, sigue `brain.owner` y desde ahí mandan los `brain.*` |
-| `voice.idle` | — | voice | el turno acabó **sin llegar a preguntar**. Detrás va siempre `voice.error` |
+| `voice.listening` | — | voice | el micro está abierto para alguien: mantiene el botón, o dijo «Hey, Buddy» (`BUDDY_WAKE_WORD`) y tiene 5 s para empezar a hablar. Un toque de menos de 100 ms no publica nada |
+| `voice.thinking` | — | voice | soltaste el botón, o callaste un segundo si no lo usaste, y empieza la espera. A la vez suenan dos notas cortas. Si se entendió algo, sigue `brain.owner` y desde ahí mandan los `brain.*` |
+| `voice.idle` | — | voice | acabó **sin llegar a preguntar**. Detrás va `voice.error`, salvo si después de «Hey, Buddy» nadie habló, o alguien pulsó el botón |
 | `voice.error` | `offline` \| `no_key` \| `auth` \| `rate_limit` \| `plan` \| `timeout` \| `bad_reply` \| `unheard` | voice | por qué. `unheard`: todo funcionó y no había palabras. `plan`: no queda crédito, o el plan no incluye lo pedido |
 
 `main` los escucha para poner la cara que el pack tiene para esos momentos y
@@ -166,6 +166,10 @@ Si alguien vuelve a pulsar antes de que salga la pregunta, llega otro `voice.lis
 del turno anterior no se sabe más. Si la pregunta ya iba para el cerebro, su
 respuesta llega igual: no se pronuncia si cae mientras le hablan, y sí si cae
 después.
+
+**Después de «Hey, Buddy» nada sale de la placa hasta que alguien habla**, y un turno así
+dura 15 s como mucho. El botón sigue mandando: si se pulsa en medio, es él quien lo termina.
+Mientras el buddy habla no oye la palabra, porque el micro y el parlante comparten el puerto.
 
 **Ni la grabación ni lo que se entendió salen por el bus**, que lo oyen todos los
 packs. La respuesta sí sale, y un pack puede

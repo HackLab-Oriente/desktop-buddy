@@ -62,9 +62,10 @@ implementations: on-device cloud adapter (default), optional hub server, none
   genuinely goes.
 - **Behavior is data, not firmware**: anything a pack author touches must be
   hot-reloadable via the web UI. Recompiling to change behavior is a bug.
-- **Voice v1 = push-to-talk only**: release = end of utterance (no VAD),
+- **Voice v1 = push-to-talk**: release = end of utterance (no VAD),
   the button cuts the buddy off (half-duplex, no AEC). STT is one HTTPS POST,
-  uploaded while the owner talks. Wake word is v2.
+  uploaded while the owner talks. "Hey, Buddy" (WakeNet, on the chip) is off from
+  the factory; after it a second of silence ends the turn.
 - **Provider picks** (see `docs/services.md`; all swappable behind the Brain):
   Claude Haiku 5.5 (LLM); ElevenLabs for STT and TTS, with OpenAI as the
   owner's alternative for either.
