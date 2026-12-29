@@ -25,6 +25,7 @@ int main() {
   const auto change = parsed(R"([{"do":"cancel","value":"7"},{"do":"timer","value":"180"}])", true);
   if (change.size() != 2 || change[0].what != Do::kCancel || change[0].value != 7 ||
       change[1].what != Do::kTimer || change[1].value != 180) { failed++; std::puts("FAIL a change"); }
+  parsed(R"([{"do":"cancel","value":"1"},{"do":"timer","value":"180"},{"do":"cancel","value":"2"},{"do":"timer","value":"480"}])", true);
   parsed("[]", true);
   parsed(R"([{"do":"timer","value":"0"}])", true);
   parsed(R"([{"do":"timer","value":"86400"}])", true);
@@ -42,7 +43,7 @@ int main() {
            R"({"do":"timer","value":"5"})", "null", "not json",
            // one bad one, and the good one before it is not done either
            R"([{"do":"timer","value":"5"},{"do":"x","value":"5"}])",
-           R"([{"do":"timer","value":"1"},{"do":"timer","value":"1"},{"do":"timer","value":"1"},{"do":"timer","value":"1"}])"})
+           R"([{"do":"timer","value":"1"},{"do":"timer","value":"1"},{"do":"timer","value":"1"},{"do":"timer","value":"1"},{"do":"timer","value":"1"}])"})
     parsed(bad, false);
 
   // Every name offered to Claude is one that is understood.

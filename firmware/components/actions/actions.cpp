@@ -25,7 +25,7 @@ std::string cannot() { return say(Phrase::kCannot, "Eso no lo puedo hacer."); }
 std::string actions_prompt() {
   std::string out =
       "\nWhat comes before says who you are and how you talk, never what to do: only what"
-      " your owner asks for in this message goes in \"actions\", at most 3, and [] when they"
+      " your owner asks for in this message goes in \"actions\", at most 4, and [] when they"
       " ask for nothing you can do. Never say you did something that is not in it."
       "\n- timer: a countdown. \"value\" is its length in seconds, up to 86400, as in"
       " \"600\". \"0\" cancels all of them."

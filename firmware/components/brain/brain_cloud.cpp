@@ -251,6 +251,7 @@ void brain_task(void*) {
     free(ask.text);
     // Now and then an answer comes with no words, and a buddy that says nothing looks
     // broken. The owner's is asked once more: without words nothing was done.
+    bool reasoned = false;
     for (int left = ask.owner ? 2 : 1; left > 0; left--) {
       const std::string raw = call_claude(ask, character, messages, &reason);
       if (raw.empty()) { finish(ask, reason ? reason : brain_error::kTimeout); break; }
@@ -258,7 +259,8 @@ void brain_task(void*) {
       cJSON* resp = cJSON_Parse(raw.c_str());
       const BrainReply reply = read_reply(resp);
       // Before the reply or the error, so a pack knows it when either arrives.
-      if (reply.reasoned) bus().publish("brain.reasoned");
+      if (reply.reasoned && !reasoned) bus().publish("brain.reasoned");
+      reasoned |= reply.reasoned;
       // No brain.idle after a reply: it carries an expression, and its own mood
       // ends the thinking spin. main.cpp signals rest only if the reply names no
       // usable expression. Publishing idle here too would override the reply's
@@ -269,6 +271,8 @@ void brain_task(void*) {
         ESP_LOGE(TAG, "nothing to say in the reply (stop_reason %s): %.200s",
                  cJSON_IsString(stop) ? stop->valuestring : "?",
                  reply.text ? reply.text : raw.c_str());
+        // A refusal would be one again.
+        if (cJSON_IsString(stop) && strcmp(stop->valuestring, "refusal") == 0) left = 1;
         if (left == 1) finish(ask, brain_error::kBadReply);
       }
       if (resp) cJSON_Delete(resp);

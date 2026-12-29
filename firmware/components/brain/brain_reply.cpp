@@ -32,7 +32,7 @@ bool take_actions(const char* text, const std::function<std::string(const cJSON*
                   OwnerReply* out) {
   cJSON* reply = cJSON_Parse(text);
   const cJSON* theirs = cJSON_GetObjectItemCaseSensitive(reply, "utterance");
-  if (!cJSON_IsString(theirs) || !theirs->valuestring[0]) {
+  if (!cJSON_IsString(theirs) || !theirs->valuestring[strspn(theirs->valuestring, " \t\r\n")]) {
     cJSON_Delete(reply);
     return false;
   }

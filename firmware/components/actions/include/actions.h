@@ -23,7 +23,7 @@ struct Action {
   uint32_t value;
 };
 
-constexpr size_t kMaxActions = 3;
+constexpr size_t kMaxActions = 4;   // to change two countdowns; actions_prompt() says it too
 
 // The names Claude may use, for the schema of the reply.
 std::vector<std::string> actions_names();
