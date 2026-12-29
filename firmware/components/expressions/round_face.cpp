@@ -26,7 +26,9 @@
 #include "latin1.h"
 #include "face_model.h"
 #include "face_paint.h"
+#include "hearing_bars.h"
 
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -210,29 +212,42 @@ void draw_pin(const std::string& pin) {
 }
 
 // ===== clock =====
+constexpr int kBars = -2;   // the bars go over it: see draw_bars()
+
+// Where the date is, or what takes its place.
+int date_y(const ClockText& text) { return text.stacked ? 211 : 168; }
+
 // In the two styles of clock.style; www/actions.html draws the same. `dots`: which of
-// three is lit, in the place of the date, or -1 for none.
+// three is lit, in the place of the date, -1 for none, or kBars.
 void draw_clock(const ClockText& text, int dots) {
   render_frame([&] {
-    int y = 168;
+    const int y = date_y(text);
     if (text.stacked) {
       const size_t colon = text.time.find(':');
       facetext::draw(fb, facetext::kDigits, text.time.substr(0, colon), CX, 58, 0xFFFF);
       facetext::draw(fb, facetext::kDigits, text.time.substr(colon + 1), CX, 149, ink());
       facetext::draw(fb, facetext::kSmall, text.half, 210, 104, 0xFFFF);
-      y = 211;
     } else {
       facetext::draw(fb, facetext::kTime, text.time, CX, 108, 0xFFFF);
     }
     if (dots >= 0) {
       for (int i = 0; i < 3; i++)
         spr.fillCircle(CX + (i - 1) * 24, y, i == dots ? 6 : 4, i == dots ? spr.color565(255, 255, 255) : spr.color565(80, 88, 92));
+    } else if (dots == kBars) {
     } else if (text.stacked) {
       facetext::draw(fb, facetext::kSmall, text.date, CX, y, 0xFFFF);
     } else {
       facetext::draw(fb, facetext::kMedium, text.half.empty() ? text.date : text.date + ' ' + text.half, CX, y, ink());
     }
   });
+}
+
+// Only that piece goes to the panel: 2 ms instead of 23, so they can move with the voice.
+void draw_bars(const HearingBars& bars, int y) {
+  bars.paint(fb, CX, y, ink());
+  lcd.setClipRect(CX - bars.kHalfW, y - bars.kHalfH, 2 * bars.kHalfW, 2 * bars.kHalfH);
+  spr.pushSprite(0, 0);
+  lcd.clearClipRect();
 }
 
 // ===== boot splash =====
@@ -413,6 +428,9 @@ bool drop_notice() {
 
 std::mutex s_clock_mu;
 ClockShow s_clock;
+// The loudest since the last frame.
+constexpr float kNoSound = -100;
+std::atomic<float> s_level{kNoSound};
 
 // ===== ap mode =====
 volatile bool s_ap_mode = false;
@@ -434,6 +452,9 @@ void face_task(void*) {
   bool was_saying = false, drew_qr = false, drew_notice = false;
   std::string drew_clock;   // "" while the eyes are there
   int64_t next_clock = 0;
+  HearingBars bars;
+  bool drew_bars = false;
+  int bars_y = 0;
   std::string drew_pin;
   int64_t next_blink = 2000, next_saccade = 1500;
   for (;;) {
@@ -518,11 +539,18 @@ void face_task(void*) {
     // No eyes: only the hour, big enough to read from across the room. If it is
     // not known, the face stays.
     bool clock;
+    bool hearing;
     int dots;
     {
       std::lock_guard<std::mutex> lock(s_clock_mu);
       clock = s_clock.visible();
-      dots = s_clock.busy(now) ? static_cast<int>(now / 400 % 3) : -1;
+      hearing = clock && s_clock.hearing(now);
+      dots = hearing ? kBars : s_clock.busy(now) ? static_cast<int>(now / 400 % 3) : -1;
+    }
+    if (hearing != drew_bars) {   // at once: somebody is looking
+      drew_bars = hearing;
+      bars.rest();
+      next_clock = 0;
     }
     if (clock ? now >= next_clock || (s_dirty && !drew_clock.empty()) : !drew_clock.empty()) {
       ClockText text;
@@ -535,11 +563,16 @@ void face_task(void*) {
           s_dirty = false;
           drew_clock = all;
           draw_clock(text, dots);
+          bars_y = date_y(text);
         }
       }
       next_clock = now + (dots < 0 ? 500 : 200);
     }
     if (!drew_clock.empty()) {
+      if (hearing) {
+        bars.step(s_level.exchange(kNoSound));
+        draw_bars(bars, bars_y);
+      }
       vTaskDelay(pdMS_TO_TICKS(40));
       continue;
     }
@@ -590,6 +623,10 @@ void face_notice(const std::string& text) {
     s_notice_until = now_ms() + kNoticeMs;
   }
   s_dirty = true;
+}
+
+void face_hearing(float dbfs) {
+  if (dbfs > s_level) s_level = dbfs;   // one writer; a frame in between loses 32 ms
 }
 
 void face_start() {
@@ -670,7 +707,13 @@ void face_start() {
     // The dots of a turn that this one replaces.
     std::lock_guard<std::mutex> lock(s_clock_mu);
     s_clock.answered();
+    s_clock.listening(now_ms());
   });
+  for (const char* over : {"voice.thinking", "voice.idle"})
+    bus().subscribe(over, [](const Event&) {
+      std::lock_guard<std::mutex> lock(s_clock_mu);
+      s_clock.heard();
+    });
   for (const char* here : {"brain.owner", "nfc.tag", "voice.listening"})
     bus().subscribe(here, [](const Event&) {
       std::lock_guard<std::mutex> lock(s_clock_mu);

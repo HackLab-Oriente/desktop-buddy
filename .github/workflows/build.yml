@@ -371,6 +371,10 @@ jobs:
           c++ -std=c++17 -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all \
             -I../components/expressions test_clock_show.cpp -o test_clock_show
           ./test_clock_show
+          c++ -std=c++17 -Wall -Wextra \
+            -fsanitize=address,undefined -fno-sanitize-recover=all \
+            -I../components/expressions -I../components/expressions/include test_hearing_bars.cpp -o test_hearing_bars
+          ./test_hearing_bars
 
       - name: URL Decoder (with sanitizers)
         # Tests the captive portal payload decoder. The interesting cases are 

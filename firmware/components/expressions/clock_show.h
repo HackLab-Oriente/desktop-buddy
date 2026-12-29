@@ -28,14 +28,21 @@ class ClockShow {
   void thinking(int64_t now) { busy_until_ = now + kThinkingMs; }
   void answered() { busy_until_ = 0; }
 
+  // Nor to see it listen. As long as the longest turn, in case the end of it is lost.
+  void listening(int64_t now) { hearing_until_ = now + kListeningMs; }
+  void heard() { hearing_until_ = 0; }
+
   bool visible() const { return state_ != State::kOff; }
   bool busy(int64_t now) const { return now < busy_until_; }
+  bool hearing(int64_t now) const { return now < hearing_until_; }
 
  private:
   static constexpr int64_t kThinkingMs = 70000;
+  static constexpr int64_t kListeningMs = 40000;
   enum class State { kOff, kUntilSomebody, kAsked };
   State state_ = State::kOff;
   int64_t busy_until_ = 0;
+  int64_t hearing_until_ = 0;
 };
 
 }  // namespace buddy

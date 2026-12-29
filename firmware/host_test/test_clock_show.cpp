@@ -36,5 +36,17 @@ int main() {
     c.event("off");
     CHECK(!c.visible());
   }
+  {
+    ClockShow c;
+    c.event("on");
+    c.thinking(0);
+    c.listening(1000);          // a new turn while the one before is being answered
+    c.answered();
+    CHECK(c.hearing(20000) && !c.busy(1001));
+    c.heard();
+    CHECK(!c.hearing(1001) && c.visible());
+    c.listening(2000);          // and its end is lost
+    CHECK(c.hearing(37000) && !c.hearing(42000));
+  }
   printf("clock show: all tests passed\n");
 }

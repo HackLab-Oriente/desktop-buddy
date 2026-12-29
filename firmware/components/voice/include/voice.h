@@ -61,6 +61,8 @@ struct VoiceConfig {
   // return soon and not write to flash: the stack it runs on is in PSRAM. Whoever
   // takes it ends the wait, with a brain.* event: voice says no more of that turn.
   void (*ask)(const std::string& text);
+  // How loud every 32 ms is while it listens, in dBFS. It must return at once.
+  void (*level)(float dbfs);
 };
 
 // False when there is no audio: bad pins, no PSRAM, no memory. Optional
