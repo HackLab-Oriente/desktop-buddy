@@ -383,6 +383,14 @@ void accept_wpa(wifi_config_t* cfg) {
     cfg->sta.threshold.authmode = WIFI_AUTH_WPA_PSK;
 }
 
+// The strongest of a house with several access points, and not the first one that
+// answers. It listens on every channel, so an attempt takes a little longer. The
+// portal does the same, or it would try one and the next boot join another.
+void prefer_strongest(wifi_config_t* cfg) {
+  cfg->sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
+  cfg->sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
+}
+
 // The copies count on network_error().
 wifi_config_t station_config(const NetworkChange& change) {
   wifi_config_t cfg = {};
@@ -424,6 +432,7 @@ bool begin_trial(const NetworkChange& change) {
   }
   wifi_config_t cfg = station_config(change);
   accept_wpa(&cfg);
+  prefer_strongest(&cfg);
   if (err == ESP_OK) {
     esp_wifi_disconnect();   // from the one tried before
     err = esp_wifi_set_config(WIFI_IF_STA, &cfg);
@@ -630,6 +639,7 @@ bool wifi_start(const char* ssid, const char* pass) {
               sizeof(cfg.sta.password));
     }
     accept_wpa(&cfg);   // here and not where it is saved, so older networks work too
+    prefer_strongest(&cfg);
     if (err == ESP_OK) {
       // RAM, or the factory default is saved as if it were the owner's choice
       // and correcting it in menuconfig does nothing until a factory reset. The
