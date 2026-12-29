@@ -106,7 +106,7 @@ el pack solo la voz. Sin ella, habla con la voz de Ajustes. También si el prove
 acepta la del pack: una voz de ElevenLabs puede no existir en otra cuenta, o no entrar
 en su plan. En ese caso vuelve a intentar con la del pack a los diez minutos. Lo que diga se
 cobra a la cuenta del dueño, sea cual sea la voz. Se cambia o se quita en la página
-Personalidad.
+«Personalidad».
 - `voice.mode`: **propuesto, todavía no se lee**. `"live"` (siempre TTS) o
 `"cached-first"` (reproduce un archivo de media si el reflejo lo nombra, TTS si no).
 

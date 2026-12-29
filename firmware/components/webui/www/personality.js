@@ -4,7 +4,7 @@
 import { FACES, LIGHTS } from './blockdefs.js';
 import { change, config, el, loadConfig, request, SPEECH } from './buddy.js';
 import { animate, BUILT_IN, drawFace, readFace, readLights, writeFace } from './face.js';
-import { checkPack } from './packcheck.js';
+import { checkPack, isVoice } from './packcheck.js';
 import { fromImage, fromZip, NotAPack, toImage, toZip, whatIsIn } from './packfile.js';
 import './terminal.js';
 
@@ -13,7 +13,6 @@ const MAX_LINE = 120;
 const MAX_FILE = 64 * 1024;
 const MAX_NAMES = 256;   // what Claude gets to choose from, brain_request.h
 const MAX_COLORS = 8;
-const VOICE_ID = /^[A-Za-z0-9_-]{0,64}$/;   // as in pack_parse.h
 
 const NEW = {};
 const PACKS = {};
@@ -70,7 +69,7 @@ function readPack(json) {
   const voices = {};
   for (const id of Object.keys(SPEECH)) {
     const voice = (manifest.voice || {})[id];
-    voices[id] = typeof voice === 'string' && VOICE_ID.test(voice) ? voice : '';
+    voices[id] = isVoice(voice) ? voice : '';
   }
   return { id: sent.id, prompt: typeof said === 'string' ? said : '', voices, moods, faces };
 }
@@ -160,9 +159,10 @@ function render() {
 
 // ===== the voice =====
 
-// Who speaks now. Without the settings, whoever the pack has a voice for.
-const speaker = () => (config && config.voice ? config.voice.tts : Object.keys(SPEECH).find((id) => now.voices[id].trim()));
-const ownVoice = () => { const id = speaker(); return id ? now.voices[id].trim() : ''; };
+// What the buddy does now, not what is being written. Without the settings, who
+// speaks is not known.
+const speaker = () => (config && config.voice ? config.voice.tts : null);
+const ownVoice = () => { const id = speaker(); return id ? saved.voices[id] : ''; };
 
 const voiceInputs = {};
 function buildVoice() {
@@ -177,17 +177,31 @@ function buildVoice() {
   }));
 }
 
-function renderVoice() {
-  for (const [id, input] of Object.entries(voiceInputs)) if (input.value !== now.voices[id]) input.value = now.voices[id];
+// What to say of it, and whether something is wrong.
+function voiceNow() {
+  if (!config) return ['No se pudo leer con qué servicio habla el buddy.'];
+  if (!config.voice) return ['Este buddy todavía no habla: aquí queda guardada para cuando lo haga.'];
   const id = speaker();
   const own = ownVoice();
-  const set = config && config.voice;
-  const refused = set && set.pack_refused && own && own === saved.voices[id];
-  $('voice-now').className = refused ? 'error' : '';
-  $('voice-now').textContent = config && !config.voice ? 'Este buddy todavía no habla: aquí queda guardada para cuando lo haga.'
-    : refused ? SPEECH[id] + ' no pudo usar la voz de este pack, así que por ahora habla con la de Ajustes. Revisa que esté en tu cuenta y que tu plan la permita.'
-    : own ? `Este pack habla con su propia voz de ${SPEECH[id]}` + (set && set[id].voice === own ? ', la misma de Ajustes.' : ', distinta de la de Ajustes.')
-    : 'Este pack habla con la voz de Ajustes.' + (id ? ` Para darle una propia, escríbela en «Voz de ${SPEECH[id]}», que es el servicio que usas.` : '');
+  const { problem, pack_refused: refused, [id]: { api_key_set: key, voice } } = config.voice;
+  if (!key) return [`No habla todavía: falta la clave de ${SPEECH[id]} en Ajustes.`, true];
+  if (own && refused) {
+    return [`${SPEECH[id]} no pudo usar la voz de este pack, así que por ahora habla con la de Ajustes. Revisa ` +
+      (id === 'openai' ? 'que el nombre esté bien escrito.' : 'que esté en tu cuenta y que tu plan la permita.'), true];
+  }
+  if (problem) return ['La última frase no sonó. En Ajustes dice por qué.', true];
+  if (own) return [`Este pack habla con su propia voz de ${SPEECH[id]}, ${own === voice ? 'la misma' : 'distinta de la'} de Ajustes.`];
+  return [`Este pack habla con la voz de Ajustes. Para darle una propia, escríbela en «Voz de ${SPEECH[id]}», que es el servicio que usas.`];
+}
+
+// A voice is refused when it speaks, and that is after this page was loaded.
+const askVoice = () => loadConfig().catch(console.error);
+
+function renderVoice() {
+  for (const [id, input] of Object.entries(voiceInputs)) if (input.value !== now.voices[id]) input.value = now.voices[id];
+  const [text, wrong] = voiceNow();
+  $('voice-now').className = wrong ? 'error' : '';
+  $('voice-now').textContent = text;
   $('voice-none').hidden = busy || !Object.values(now.voices).some((v) => v.trim());
 }
 
@@ -350,6 +364,7 @@ function open(name) {
   render();
   if (name === NEW) $('new-name').focus();
   if (name === PACKS) listPacks();
+  if (name === VOICE) askVoice();
 }
 
 function copyOf(pack) {
@@ -394,7 +409,7 @@ async function load() {
 
 const WRONG = {
   'system_prompt': 'El carácter no puede quedar vacío ni pasar de 1024 letras. Las tildes y la ñ cuentan doble.',
-  'voice': 'Esa voz no se puede usar: un «voice ID» solo tiene letras sin tildes, números y guiones, hasta 64.',
+  'voice': 'Esa voz no se puede usar: solo letras sin tildes, números y guiones, hasta 64, y nunca una clave de API.',
   'lines': 'Esas frases tienen un carácter que no es texto. Bórralo y vuelve a guardar.',
   'lines.long': 'Hay una frase demasiado larga para la pantalla. Las tildes y la ñ cuentan doble.',
   'lines.size': 'Son demasiadas frases para una sola cara.',
@@ -442,7 +457,6 @@ async function save() {
     todo.push([VOICE, { voice: voices }, () => {
       Object.assign(saved.voices, voices);
       Object.assign(now.voices, voices);
-      loadConfig().catch(console.error);   // it says whether the voice was refused
     }]);
   }
   for (const [name, face] of now.faces) {
@@ -479,10 +493,11 @@ async function save() {
     }
   }
   busy = false;
+  if (Object.keys(voices).length) loadConfig().catch(console.error);
   render();
   show(was === 'zero'
     ? 'Guardado, y el buddy ya lo usa. Ahora tienes tu propia copia de la personalidad: la original sigue intacta.'
-    : 'Guardado, y el buddy ya lo usa.');
+    : 'Guardado, y el buddy ya lo usa.' + (Object.values(voices).some(Boolean) ? ' Si el servicio no acepta la voz, se sabrá con la próxima frase.' : ''));
 }
 
 async function tryIt() {
@@ -837,6 +852,7 @@ document.addEventListener('drop', (ev) => {
   addFiles([...ev.dataTransfer.files]);
 });
 
+document.addEventListener('visibilitychange', () => { if (!document.hidden && openName === VOICE) askVoice(); });
 document.addEventListener('config', () => { if (now) render(); });
 window.addEventListener('beforeunload', (ev) => {
   if (!dirty()) return;

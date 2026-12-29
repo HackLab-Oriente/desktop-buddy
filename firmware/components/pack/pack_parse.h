@@ -257,6 +257,8 @@ struct Voices {
 constexpr size_t kMaxVoice = 64;
 
 inline bool voice_ok(const std::string& id) {
+  // An API key pasted in the wrong place: packs are shared, and anyone on the network reads them.
+  if (id.compare(0, 3, "sk_") == 0 || id.compare(0, 3, "sk-") == 0) return false;
   for (const char c : id)
     if (!((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '-' || c == '_'))
       return false;

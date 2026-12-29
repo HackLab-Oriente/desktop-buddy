@@ -207,16 +207,25 @@ inline std::string with_system_prompt(const std::string& manifest, const std::st
 
 inline std::string with_voices(const std::string& manifest, const PackEdit& edit) {
   return rewrite(manifest, [&](cJSON* root) {
-    cJSON* voice = cJSON_GetObjectItemCaseSensitive(root, "voice");
+    // A name can be there twice. cJSON reads the first and a browser the last, so
+    // whatever is left behind would speak, or show, instead.
+    const auto drop = [](cJSON* o, const char* key) {
+      while (cJSON_GetObjectItemCaseSensitive(o, key)) cJSON_DeleteItemFromObjectCaseSensitive(o, key);
+    };
+    cJSON* voice = cJSON_DetachItemFromObjectCaseSensitive(root, "voice");
+    drop(root, "voice");
     if (!cJSON_IsObject(voice)) {
+      cJSON_Delete(voice);
       voice = cJSON_CreateObject();
-      if (!set_member(root, "voice", voice)) return false;
     }
-    const auto put = [voice](const char* key, const std::optional<std::string>& id) {
+    if (!voice || !cJSON_AddItemToObject(root, "voice", voice)) {
+      cJSON_Delete(voice);
+      return false;
+    }
+    const auto put = [&](const char* key, const std::optional<std::string>& id) {
       if (!id) return true;
-      if (!id->empty()) return set_member(voice, key, cJSON_CreateString(id->c_str()));
-      cJSON_DeleteItemFromObjectCaseSensitive(voice, key);
-      return true;
+      drop(voice, key);
+      return id->empty() || set_member(voice, key, cJSON_CreateString(id->c_str()));
     };
     if (!put("elevenlabs", edit.elevenlabs_voice) || !put("openai", edit.openai_voice)) return false;
     if (!voice->child) cJSON_DeleteItemFromObjectCaseSensitive(root, "voice");
