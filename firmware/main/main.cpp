@@ -40,6 +40,7 @@
 #include "moments.h"
 #include "mood_model.h"
 #include "net.h"
+#include "notes.h"
 #include "pack.h"
 #include "senses.h"
 #include "timer_text.h"
@@ -139,7 +140,7 @@ void boot_button_task(void *) {
       buddy::wifi_portal_open();
       break;
     case buddy::BootButton::Action::kFactoryReset:
-      ESP_LOGW(TAG, "BOOT held 10 s: erasing NVS and restarting");
+      ESP_LOGW(TAG, "BOOT held 10 s: erasing the settings and what it knows about its owner, and restarting");
       if (nvs_flash_erase() == ESP_OK)
         esp_restart();
       ESP_LOGE(TAG, "Failed to erase NVS");
@@ -277,6 +278,7 @@ extern "C" void app_main() {
   if (nvs != ESP_OK)
     ESP_LOGE(TAG, "no nvs (%s) — wifi will not start", esp_err_to_name(nvs));
   load_config();
+  buddy::notes_start();
 
 #if CONFIG_BUDDY_PIN_BOOT >= 0
   xTaskCreatePinnedToCore(boot_button_task, "boot_button", 3072, nullptr, 5, nullptr, 0);

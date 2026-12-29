@@ -18,6 +18,7 @@ const COMMANDS = [
   { name: 'fabrica', args: '<ajuste>', does: 'vuelve al valor de fábrica', run: reset },
   { name: 'personalidad', does: 'abre sus packs, sus caras y sus frases', run: () => go('/personality') },
   { name: 'reflejos', does: 'abre el editor', run: () => go('/') },
+  { name: 'memoria', does: 'abre lo que el buddy sabe de ti', run: () => go('/memory') },
   { name: 'acciones', does: 'abre el reloj y los temporizadores', run: () => go('/actions') },
   { name: 'ajustes', does: 'abre la placa', run: () => go('/settings') },
   { name: 'ayuda', does: 'esta lista', run: printHelp },

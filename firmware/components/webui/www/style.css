@@ -448,7 +448,7 @@ svg.wires .on path {
     padding: 8px 16px 12px;
   }
 
-  /* Four pages and the name do not fit in one line. */
+  /* Five pages and the name do not fit in one line. */
   header {
     flex-wrap: wrap;
     margin-bottom: 8px;
@@ -461,8 +461,10 @@ svg.wires .on path {
 
   nav {
     flex: 1;
+    flex-wrap: wrap;
     justify-content: space-between;
-    gap: 8px;
+    gap: 0 8px;
+    font-size: clamp(12px, 3.6vw, 14px);
   }
 
   .sheet {
@@ -956,6 +958,41 @@ textarea::selection {
   background: none;
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+
+/* What it knows about its owner: longer than a countdown, and the owner's words */
+.notes li > div {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.notes form {
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+}
+
+.notes input {
+  flex: 1 1 260px;
+}
+
+#add {
+  margin: 20px 0 32px;
+  gap: 14px;
+}
+
+#closed,
+#opened {
+  margin: 16px 0;
+}
+
+#open {
+  min-height: 44px;
+  margin-top: 10px;
+  padding: 0 16px;
 }
 
 @media (max-width: 640px) {

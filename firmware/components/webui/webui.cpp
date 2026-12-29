@@ -5,6 +5,7 @@
 #include "bus.h"
 #include "config.h"
 #include "host_header.h"
+#include "notes.h"
 #include "pack.h"
 #include "payload_parser.h"
 #include "setup_page.h"
@@ -49,6 +50,8 @@ WWW(settings_html_gz);
 WWW(settings_js_gz);
 WWW(actions_html_gz);
 WWW(actions_js_gz);
+WWW(memory_html_gz);
+WWW(memory_js_gz);
 WWW(zone_js_gz);
 WWW(personality_html_gz);
 WWW(personality_js_gz);
@@ -148,7 +151,8 @@ bool owner_only(httpd_req_t* req) {
 
 // For everything that changes something here: owner_only, and in the modes that
 // ask for a PIN or a password, a browser that already gave it. Reading asks for
-// nothing in any mode, except for the answers in GET /ask. The 401 says which mode, so that the page knows what to
+// nothing in any mode, except for the answers in GET /ask and
+// what is in GET /notes. The 401 says which mode, so that the page knows what to
 // ask for.
 bool may_change(httpd_req_t* req) {
   if (!owner_only(req)) return false;
@@ -200,6 +204,11 @@ esp_err_t get_actions(httpd_req_t* req) {
   return send_page(req, actions_html_gz_start, actions_html_gz_end);
 }
 
+esp_err_t get_memory(httpd_req_t* req) {
+  if (!owner_only(req)) return ESP_OK;
+  return send_page(req, memory_html_gz_start, memory_html_gz_end);
+}
+
 // What a page loads. Static and the same for everyone: no guard.
 struct Asset {
   const char* uri;
@@ -217,6 +226,7 @@ const Asset kAssets[] = {
     {"/app.js", kJs, app_js_gz_start, app_js_gz_end},
     {"/settings.js", kJs, settings_js_gz_start, settings_js_gz_end},
     {"/actions.js", kJs, actions_js_gz_start, actions_js_gz_end},
+    {"/memory.js", kJs, memory_js_gz_start, memory_js_gz_end},
     {"/zone.js", kJs, zone_js_gz_start, zone_js_gz_end},
     {"/personality.js", kJs, personality_js_gz_start, personality_js_gz_end},
     {"/packfile.js", kJs, packfile_js_gz_start, packfile_js_gz_end},
@@ -844,6 +854,56 @@ esp_err_t post_timers(httpd_req_t* req) {
   return timers_cancel(id) ? send_text(req, "200 OK", "cancelled") : send_text(req, "404 Not Found", "id");
 }
 
+// What the buddy knows about its owner. Not for everyone on the network either.
+esp_err_t get_notes(httpd_req_t* req) {
+  if (!may_change(req)) return ESP_OK;
+  cJSON* list = cJSON_CreateArray();
+  for (const Note& note : notes_list()) {
+    cJSON* one = cJSON_CreateObject();
+    cJSON_AddNumberToObject(one, "id", note.id);
+    cJSON_AddStringToObject(one, "text", note.text.c_str());
+    cJSON_AddItemToArray(list, one);
+  }
+  char* text = cJSON_PrintUnformatted(list);
+  cJSON_Delete(list);
+  if (!text) return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "no memory");
+  httpd_resp_set_type(req, "application/json");
+  httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+  const esp_err_t err = httpd_resp_sendstr(req, text);
+  cJSON_free(text);
+  return err;
+}
+
+// The body is the note as it was typed: a new one, or in place of the one that ?id=
+// says. With no body that one is forgotten, or every one with ?id=all.
+esp_err_t post_notes(httpd_req_t* req) {
+  if (!may_change(req)) return ESP_OK;
+  if (!content_type_ok(req))
+    return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "send content-type: application/json");
+  if (req->content_len > 500)
+    return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "body must be 0..500 bytes");
+  std::string text(req->content_len, '\0');
+  if (!read_body(req, text.data())) return ESP_FAIL;
+  const std::string which = query_value(req, "id");
+  const uint32_t id = id_of(which);
+  NoteResult result;
+  if (which.empty()) result = notes_add(text);
+  else if (!text.empty()) result = notes_replace(id, text);
+  else if (which == "all") result = notes_clear();
+  else result = notes_forget(id);
+  // What was taken back is still in the conversation, and from there Claude would
+  // say it again, or note it again.
+  if (!which.empty() && result == NoteResult::kSaved) brain_new_talk();
+  switch (result) {
+    case NoteResult::kSaved: return send_text(req, "200 OK", "saved");
+    case NoteResult::kBad: return send_text(req, "422 Unprocessable Content", "text");
+    case NoteResult::kFull: return send_text(req, "422 Unprocessable Content", "full");
+    case NoteResult::kNotFound: return send_text(req, "404 Not Found", "id");
+    case NoteResult::kNotSaved: break;
+  }
+  return send_text(req, "500 Internal Server Error", "not saved");
+}
+
 struct Route {
   const char* uri;
   httpd_method_t method;
@@ -855,6 +915,9 @@ constexpr Route kRoutes[] = {
     {"/settings", HTTP_GET, get_settings},
     {"/personality", HTTP_GET, get_personality},
     {"/actions", HTTP_GET, get_actions},
+    {"/memory", HTTP_GET, get_memory},
+    {"/notes", HTTP_GET, get_notes},
+    {"/notes", HTTP_POST, post_notes},
     {"/ask", HTTP_GET, get_ask},
     {"/ask", HTTP_POST, post_ask},
     {"/timers", HTTP_GET, get_timers},

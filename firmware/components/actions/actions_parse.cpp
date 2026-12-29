@@ -33,6 +33,15 @@ bool parse_one(const cJSON* item, Action* out) {
     out->what = Action::Do::kCancel;
     return number(value->valuestring, &out->value);
   }
+  if (strcmp(what->valuestring, "remember") == 0) {
+    out->what = Action::Do::kRemember;
+    out->text = value->valuestring;   // notes_add() says whether it is one
+    return !out->text.empty();
+  }
+  if (strcmp(what->valuestring, "forget") == 0) {
+    out->what = Action::Do::kForget;
+    return number(value->valuestring, &out->value);
+  }
   if (strcmp(what->valuestring, "clock") == 0) {
     out->what = Action::Do::kClock;
     out->value = strcmp(value->valuestring, "on") == 0;
@@ -43,7 +52,7 @@ bool parse_one(const cJSON* item, Action* out) {
 
 }  // namespace
 
-std::vector<std::string> actions_names() { return {"timer", "cancel", "clock"}; }
+std::vector<std::string> actions_names() { return {"timer", "cancel", "clock", "remember", "forget"}; }
 
 bool actions_parse(const cJSON* list, std::vector<Action>* out) {
   out->clear();

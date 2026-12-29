@@ -54,7 +54,7 @@ const PARTS = [
   },
   {
     id: 'boot', side: 'left', piece: 'En la placa', title: 'Botón BOOT',
-    value: () => '3 s abre el portal WiFi. 10 s borra todos los ajustes.',
+    value: () => '3 s abre el portal WiFi. 10 s borra todos los ajustes y lo que sabe de ti.',
   },
   {
     id: 'auth', side: 'left', piece: 'Puertos', title: 'Protección',

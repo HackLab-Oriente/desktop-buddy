@@ -86,6 +86,10 @@ bool brain_start(const BrainConfig& cfg);
 // also published. From any task.
 const char* brain_ask_owner(const std::string& text, uint32_t* id = nullptr);
 
+// The next question starts a new conversation. For when the owner takes back something
+// they said, which would still be in this one. From any task.
+void brain_new_talk();
+
 struct OwnerAnswer {
   enum class State { kUnknown, kWaiting, kSaid, kFailed } state = State::kUnknown;
   std::string text;   // the words, or one of brain_error

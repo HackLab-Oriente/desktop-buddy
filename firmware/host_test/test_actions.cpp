@@ -30,6 +30,9 @@ int main() {
   parsed(R"([{"do":"timer","value":"0"}])", true);
   parsed(R"([{"do":"timer","value":"86400"}])", true);
   parsed(R"([{"do":"clock","value":"off"}])", true);
+  const auto known = parsed(R"([{"do":"remember","value":"Tiene dos hijos."},{"do":"forget","value":"2"}])", true);
+  if (known.size() != 2 || known[0].what != Do::kRemember || known[0].text != "Tiene dos hijos." ||
+      known[1].what != Do::kForget || known[1].value != 2) { failed++; std::puts("FAIL a note corrected"); }
 
   for (const char* bad : {
            R"([{"do":"timer","value":"86401"}])", R"([{"do":"timer","value":"99999"}])",
@@ -39,6 +42,8 @@ int main() {
            R"([{"do":"cancel","value":""}])", R"([{"do":"cancel","value":"all"}])",
            R"([{"do":"cancel","value":3}])",
            R"([{"do":"clock","value":"ON"}])", R"([{"do":"clock"}])",
+           R"([{"do":"remember","value":""}])", R"([{"do":"remember","value":2}])", R"([{"do":"remember"}])",
+           R"([{"do":"forget","value":"all"}])", R"([{"do":"forget","value":""}])",
            R"([{"do":"reboot","value":"1"}])", R"([{"value":"1"}])", R"([1])", R"([null])",
            R"({"do":"timer","value":"5"})", "null", "not json",
            // one bad one, and the good one before it is not done either
@@ -48,7 +53,7 @@ int main() {
 
   // Every name offered to Claude is one that is understood.
   for (const std::string& name : buddy::actions_names())
-    if (name != "timer" && name != "cancel" && name != "clock") { failed++; std::printf("FAIL untested %s\n", name.c_str()); }
+    if (name != "timer" && name != "cancel" && name != "clock" && name != "remember" && name != "forget") { failed++; std::printf("FAIL untested %s\n", name.c_str()); }
   std::printf(failed ? "%d FAILED\n" : "actions: all tests passed\n", failed);
   return failed != 0;
 }

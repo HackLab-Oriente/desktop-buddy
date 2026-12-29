@@ -540,7 +540,7 @@ PackChange pack_change(const char* sent, size_t size) {
   const bool known = emotion_index(faces, name.c_str()) >= 0;
   if (!name.empty() && !known) {
     if (!edit.face) return {Status::kWrong, "expression"};
-    if (!packparse::name_ok(name) || !packparse::utf8_ok(name) || bank_name.empty())
+    if (!packparse::name_ok(name) || !utf8_ok(name) || bank_name.empty())
       return {Status::kWrong, "expression.name"};
     if (faces->size() >= packparse::kMaxEntries) return {Status::kWrong, "expression.many"};
     for (const Emotion& e : *faces)   // "huraño" and "hurano" would share their sentences
@@ -662,7 +662,7 @@ const char* pack_try(const std::string& body) {
   stop_trying();
   const Emotions saved = emotions();
   const int at = emotion_index(saved, edit.expression.c_str());
-  if (at < 0 && !(edit.face && packparse::name_ok(edit.expression) && packparse::utf8_ok(edit.expression)))
+  if (at < 0 && !(edit.face && packparse::name_ok(edit.expression) && utf8_ok(edit.expression)))
     return "expression";
   if (edit.face || edit.lights) {
     std::vector<Emotion> faces = *saved;

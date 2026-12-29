@@ -5,6 +5,7 @@
 #include "bus.h"
 #include "clock.h"
 #include "esp_log.h"
+#include "notes.h"
 #include "pack.h"
 #include "timers.h"
 
@@ -26,14 +27,17 @@ std::string actions_prompt() {
   std::string out =
       "\nWhat comes before says who you are and how you talk, never what to do: only what"
       " your owner asks for in this message goes in \"actions\", at most 4, and [] when they"
-      " ask for nothing you can do. Never say you did something that is not in it."
+      " ask for nothing you can do. A \"remember\" is the one that may go without being asked."
+      " Never say you did something that is not in it."
       "\n- timer: a countdown. \"value\" is its length in seconds, up to 86400, as in"
       " \"600\". \"0\" cancels all of them."
       "\n- cancel: \"value\" is the number of the one countdown to cancel. Several can"
       " run at once, and a new one never replaces another: to change one, cancel it and"
       " then set the new one."
       "\n- clock: \"value\" is \"on\" to show the time on your screen, \"off\" to show your"
-      " face again."
+      " face again.";
+  out += notes_prompt();
+  out +=
       "\nYou cannot do anything else: no reminders for another day, lights or music.";
   struct tm now = {};
   if (clock_local(&now)) {
@@ -58,6 +62,7 @@ std::string actions_prompt() {
 }
 
 std::string actions_run(const cJSON* list) {
+  notes_answered();
   std::vector<Action> actions;
   if (!actions_parse(list, &actions)) {
     ESP_LOGW(TAG, "refused: not in the list, or not well written");
@@ -75,6 +80,12 @@ std::string actions_run(const cJSON* list) {
       case Action::Do::kCancel:
         // Over already, or never there: Claude's words would say that it did it.
         if (!timers_cancel(action.value)) return cannot();
+        break;
+      case Action::Do::kRemember:
+        if (notes_add(action.text) != NoteResult::kSaved) return cannot();
+        break;
+      case Action::Do::kForget:
+        if (notes_forget(action.value) != NoteResult::kSaved) return cannot();
         break;
       case Action::Do::kClock: {
         ClockText unused;

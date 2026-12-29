@@ -42,6 +42,15 @@ export async function change(path, body, timeout) {
   }
 }
 
+// The same for what is not for everyone on the network, once the owner has asked to
+// see it.
+export async function openUp(path) {
+  for (;;) {
+    const res = await request(path, { cache: 'no-store' });
+    if (res.status !== 401 || !await unlock(res.text, post)) return res;
+  }
+}
+
 // A new element. Text goes in as text and never as markup: a network can be
 // called <script>.
 export function el(tag, props, ...children) {
