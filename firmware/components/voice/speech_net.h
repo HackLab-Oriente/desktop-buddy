@@ -1,6 +1,7 @@
 #pragma once
-// The conversation with the speech providers. Everything here blocks, and all
-// of it is called from one task. Private to voice.
+// The conversation with the speech providers. Everything here blocks, and is
+// called from one task, except speak_soon() and speak_never(), which have another.
+// Private to voice.
 
 #include <cstddef>
 #include <cstdint>
@@ -37,8 +38,9 @@ int speech_rate(SpeechProvider provider);
 // false to stop. Also called with nothing while there is a wait, to ask.
 using SpeechSink = std::function<bool(const uint8_t*, size_t)>;
 
-// Connects now, for a sentence that is about to come. It costs nothing to the owner:
-// only what is said is paid. True if something was left open.
+// Connects now, for a sentence that is about to come: speak() waits for it if it is
+// not done. It costs nothing to the owner, only what is said is paid. True if there
+// is a connection open.
 bool speak_soon(const SpeechAccess& access);
 void speak_never();   // no sentence came: closes it
 

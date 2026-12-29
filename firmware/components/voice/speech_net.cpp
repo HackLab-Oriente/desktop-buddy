@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstring>
 #include <memory>
+#include <mutex>
 
 #include "esp_crt_bundle.h"
 #include "esp_heap_caps.h"
@@ -22,7 +23,7 @@ namespace {
 
 constexpr char TAG[] = "speech";
 constexpr int kTimeoutMs = 15000;
-// For connecting ahead of time: a new turn waits until it gives up.
+// For connecting ahead of time: the sentence waits until it gives up.
 constexpr int kEarlyTimeoutMs = 4000;
 
 // What is kept of a transcript: 30 s of talking is 1 KB, and ElevenLabs sends
@@ -301,7 +302,10 @@ class Socket {
   bool connected_ = false;
 };
 
-// Open and with nothing asked yet. Never two at a time: they share s_tls.
+// For as long as there is a Socket in use, or one being opened. Never two at a time:
+// they share s_tls.
+std::mutex s_socket_mu;
+// Open and with nothing asked yet.
 std::unique_ptr<Socket> s_ready;
 
 // `taken` is set once the server answers to the sentence.
@@ -339,6 +343,11 @@ const char* speak_openai(Socket& socket, const SpeechAccess& access, const std::
 
 const char* speak_openai(const SpeechAccess& access, const std::string& text,
                          const SpeechSink& sink) {
+  std::unique_lock<std::mutex> lock(s_socket_mu, std::defer_lock);
+  while (!lock.try_lock()) {   // speak_soon() is at it
+    if (!sink(nullptr, 0)) return nullptr;
+    vTaskDelay(pdMS_TO_TICKS(10));
+  }
   bool taken = false;
   if (std::unique_ptr<Socket> ready = std::move(s_ready); ready && ready->api_key() == access.api_key) {
     const int64_t start_us = esp_timer_get_time();
@@ -357,16 +366,22 @@ const char* speak_openai(const SpeechAccess& access, const std::string& text,
 }  // namespace
 
 bool speak_soon(const SpeechAccess& access) {
-  s_ready.reset();   // before the next one, see s_tls
+  std::lock_guard<std::mutex> lock(s_socket_mu);
   // The one of ElevenLabs is kept between turns.
-  if (access.provider != SpeechProvider::kOpenAi) return false;
+  const bool wanted = access.provider == SpeechProvider::kOpenAi && !access.api_key.empty();
+  if (s_ready && wanted && s_ready->api_key() == access.api_key) return true;
+  s_ready.reset();   // before the next one, see s_tls
+  if (!wanted) return false;
   s_ready = std::make_unique<Socket>(access.api_key, kEarlyTimeoutMs);
   // Said again, with the reason, if the sentence cannot be said either.
   if (!s_ready->connected()) s_ready.reset();
   return s_ready != nullptr;
 }
 
-void speak_never() { s_ready.reset(); }
+void speak_never() {
+  std::lock_guard<std::mutex> lock(s_socket_mu);
+  s_ready.reset();
+}
 
 std::optional<std::string> hear(const SpeechAccess& access, const Recording& recording,
                                 const char** reason) {

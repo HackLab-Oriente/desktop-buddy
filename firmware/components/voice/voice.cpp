@@ -2,10 +2,10 @@
 // amplifier. The audio numbers come from spike/i2s-mic, where they were
 // measured and chosen by ear.
 //
-// Two tasks. voice_task owns the button and the I2S port; speech_task owns the
+// Three tasks. voice_task owns the button and the I2S port; speech_task owns the
 // connections, where everything blocks. What crosses between them: the
 // recording, which one writes while the other uploads it, and s_stream, the
-// other way round.
+// other way round. ready_task connects for the answer while the owner still talks.
 #include "voice.h"
 
 #include <algorithm>
@@ -83,8 +83,9 @@ constexpr int kMaxPrebufferMs = 3600;
 // Nothing for this long is falling behind. Sooner is not heard: the driver still
 // has 60 ms at the higher rate.
 constexpr int kDryMs = 40;
-// How long a connection waits open for the answer of the brain.
-constexpr int kReadyMs = 20000;
+// How long the connection for the answer waits open, from the start of the turn: more
+// than the longest recording and the brain together.
+constexpr int kReadyMs = 60000;
 
 VoiceConfig s_cfg;
 i2s_chan_handle_t s_rx = nullptr;
@@ -93,6 +94,7 @@ std::atomic<const char*> s_problem{nullptr};
 std::atomic<bool> s_no_speaker{false};   // the last time it was needed
 std::atomic<bool> s_started{false};
 TaskHandle_t s_speech = nullptr;
+TaskHandle_t s_ready = nullptr;
 
 // The recording. s_turn moves on when a new one takes its place.
 int16_t* s_clip = nullptr;
@@ -277,6 +279,7 @@ void begin_turn(size_t frames) {
   memcpy(s_clip, s_start, frames * sizeof(int16_t));
   s_frames = frames;
   xTaskNotifyGive(s_speech);
+  xTaskNotifyGive(s_ready);
 }
 
 // The rest of a turn, until the button goes up. Without one, until they stop talking;
@@ -478,8 +481,8 @@ void give_up(const char* reason) {
   bus().publish("voice.error", reason);
 }
 
-// True if it was understood, and the brain has it.
-bool hear_turn(uint32_t turn) {
+// What they said goes to the brain.
+void hear_turn(uint32_t turn) {
   const auto stale = [turn] { return s_turn != turn; };
   const SpeechAccess access = s_cfg.hearing();
   const char* reason = nullptr;
@@ -492,33 +495,34 @@ bool hear_turn(uint32_t turn) {
                             }, stale}, &reason);
   // It can fail while the owner still talks. The turn ends when they are done.
   while (!s_recorded && !stale()) vTaskDelay(pdMS_TO_TICKS(20));
-  if (stale()) return false;
+  if (stale()) return;
   if (text && text->empty()) reason = voice_error::kUnheard;
   if (reason || !text) {
     give_up(reason ? reason : voice_error::kTimeout);
-    return false;
+    return;
   }
   ESP_LOGI(TAG, "heard: %.200s", text->c_str());
   s_times.hearing = name(access.provider);
   s_times.understood = std::max(turn_ms(), 1);
   s_cfg.ask(*text);
-  return true;
 }
 
-// While the brain thinks there is nothing else to do here, and connecting takes most
-// of a second. True if there is something to close when no answer comes.
-bool get_ready() {
-  speak_never();   // the one of the turn before, which can have an old key
-  {
-    std::lock_guard<std::mutex> lock(s_mu);
-    s_busy = false;   // the wake word may start another turn
+// Connecting takes from half a second to almost three, so it starts with the turn: by
+// the time there is an answer it is done.
+void ready_task(void*) {
+  bool ready = false;
+  for (;;) {
+    if (!ulTaskNotifyTake(pdTRUE, ready ? pdMS_TO_TICKS(kReadyMs) : portMAX_DELAY)) {
+      speak_never();   // no answer came
+      ready = false;
+      continue;
+    }
+    const SpeechAccess access = s_cfg.speaking();
+    if (access.voice.empty() || !s_cfg.online()) continue;
+    const int64_t start_us = esp_timer_get_time();
+    ready = speak_soon(access);
+    if (ready) ESP_LOGI(TAG, "ready to speak after %d ms", ms_since(start_us));
   }
-  const SpeechAccess access = s_cfg.speaking();
-  if (access.api_key.empty() || access.voice.empty() || !s_cfg.online()) return false;
-  const int64_t start_us = esp_timer_get_time();
-  const bool ready = speak_soon(access);
-  if (ready) ESP_LOGI(TAG, "ready to speak after %d ms", ms_since(start_us));
-  return ready;
 }
 
 bool interrupted() {
@@ -602,12 +606,8 @@ bool say(const std::string& text) {
 }
 
 void speech_task(void*) {
-  bool ready = false;
   for (;;) {
-    if (!ulTaskNotifyTake(pdTRUE, ready ? pdMS_TO_TICKS(kReadyMs) : portMAX_DELAY)) {
-      speak_never();
-      ready = false;
-    }
+    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
     for (;;) {
       bool hear = false;
       uint32_t turn = 0;
@@ -623,7 +623,7 @@ void speech_task(void*) {
         s_busy = hear || !text.empty();
       }
       if (hear) {
-        if (hear_turn(turn) && !interrupted()) ready = get_ready();
+        hear_turn(turn);
       } else if (text.empty()) {
         break;
       } else if (!say(text) && notice) {
@@ -680,9 +680,10 @@ void undo() {
   heap_caps_free(s_start);
   if (s_stream) vStreamBufferDeleteWithCaps(s_stream);
   if (s_speech) vTaskDeleteWithCaps(s_speech);
+  if (s_ready) vTaskDeleteWithCaps(s_ready);
   s_clip = s_start = nullptr;
   s_stream = nullptr;
-  s_speech = nullptr;
+  s_speech = s_ready = nullptr;
 }
 
 }  // namespace
@@ -690,13 +691,16 @@ void undo() {
 bool voice_start(const VoiceConfig& cfg) {
   s_cfg = cfg;
   silence_key_log();
-  // Both stacks are in PSRAM because internal RAM is what this board runs out
+  // The stacks are in PSRAM because internal RAM is what this board runs out
   // of, so nothing on these tasks may write to flash. Nor read a partition, which is
   // why the wake word is loaded here.
   const bool audio = setup();
   if (audio) start_wake();
   if (!audio ||
       xTaskCreatePinnedToCoreWithCaps(speech_task, "speech", 10240, nullptr, 4, &s_speech, 0,
+                                      MALLOC_CAP_SPIRAM) != pdPASS ||
+      // Below speech_task: the handshake must not slow down the upload.
+      xTaskCreatePinnedToCoreWithCaps(ready_task, "ready", 10240, nullptr, 3, &s_ready, 0,
                                       MALLOC_CAP_SPIRAM) != pdPASS ||
       xTaskCreatePinnedToCoreWithCaps(voice_task, "voice", 8192, nullptr, 5, nullptr, 1,
                                       MALLOC_CAP_SPIRAM) != pdPASS) {
