@@ -1,10 +1,31 @@
 #pragma once
-// Five bars that move with the voice, for the clock: with no eyes on the screen it is
-// what says that the buddy is listening. Free of ESP dependencies, so that
-// host_test/test_hearing_bars.cpp can draw them.
+// What moves with the voice while the buddy listens: the eyes, or five bars on the clock.
+// Free of ESP dependencies, so that host_test/test_hearing_show.cpp can draw them.
 #include "face_paint.h"
 
 namespace buddy {
+
+// 0 for the quiet of a room, 1 for a voice next to the buddy. After the wake word a voice
+// peaks at -33 to -43 dBFS, and near the button at -23 to -32. The room is at -60 or less.
+inline float loudness(float dbfs) { return facepaint::clampf((dbfs + 58) / 28, 0.f, 1.f); }
+
+// They begin as the expression is, come down to wait, and open again with the voice.
+class HearingEyes {
+ public:
+  static constexpr int kWaiting = 65;   // of 100, as in a blink: clearly not one, and not asleep
+
+  void rest() { level_ = 1; }
+
+  // Once per frame, as HearingBars: how open they are, up fast and down slowly.
+  int step(float dbfs) {
+    const float to = loudness(dbfs);
+    level_ += (to - level_) * (to > level_ ? 0.6f : 0.2f);
+    return kWaiting + static_cast<int>((100 - kWaiting) * level_ + 0.5f);
+  }
+
+ private:
+  float level_ = 1;
+};
 
 class HearingBars {
  public:
@@ -18,7 +39,7 @@ class HearingBars {
   void step(float level) {
     older_ = before_;
     before_ = now_;
-    now_ = std::max(facepaint::clampf((level - kQuiet) / (kLoud - kQuiet), 0.f, 1.f), now_ * kFall);
+    now_ = std::max(loudness(level), now_ * kFall);
   }
 
   // Half the height of one of them, from 0 to 4.
@@ -43,9 +64,6 @@ class HearingBars {
   }
 
  private:
-  // After the wake word a voice peaks at -33 to -43, and near the button at -23 to -32.
-  // The room is at -60 or less.
-  static constexpr float kQuiet = -58, kLoud = -30;
   static constexpr float kFall = 0.7f;
   static constexpr float kHalfWidth = 3.5f;
   static constexpr int kPitch = 14;

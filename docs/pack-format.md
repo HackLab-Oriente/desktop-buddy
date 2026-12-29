@@ -189,9 +189,10 @@ expresiones del pack usar ([#74](https://github.com/HackLab-Oriente/desktop-budd
 - `timer`: cuando termina un temporizador (`timer.done`). Se queda puesta, como la
   de una respuesta.
 - `listening`: mientras escucha (`voice.listening`). Si el buddy atiende a «Hey,
-  Buddy», es lo que dice que la oyó. Con el reloj puesto no hay ojos, y lo dicen
-  cinco barras con el color de esta expresión. `thinking`: desde que terminas de hablar
-  hasta que responde (`voice.thinking`).
+  Buddy», es lo que dice que la oyó. Los ojos esperan un poco cerrados, con esta
+  expresión, y se abren con la voz; mientras tanto no parpadean. Con el reloj puesto
+  no hay ojos, y lo dicen cinco barras con su color.
+- `thinking`: desde que terminas de hablar hasta que responde (`voice.thinking`).
 - Es opcional. Si falta uno, o nombra una expresión que no existe, se usa
   `neutral`, y lo segundo sale en el log.
 - La cara de la respuesta la reemplaza. Si no llega ninguna, el buddy vuelve a la

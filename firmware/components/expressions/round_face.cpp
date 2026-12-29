@@ -26,7 +26,7 @@
 #include "latin1.h"
 #include "face_model.h"
 #include "face_paint.h"
-#include "hearing_bars.h"
+#include "hearing_show.h"
 
 #include <atomic>
 #include <cmath>
@@ -142,6 +142,14 @@ void report_frame(int64_t us) {
 }
 #endif
 
+// At any height, which the cache does not have.
+void draw_eyes_at(int open_pct, int gx, int gy) {
+  render_frame([&] {
+    paint_still(fb, *s_face, open_pct, gx, gy);
+    paint_live(fb, *s_face, open_pct, gx, gy, rainbow_turn(esp_timer_get_time()));
+  });
+}
+
 void draw_eyes_inner(int open_pct, int gx, int gy) {
   if (!cached) {
     // Skips the level lookup, which today is the identity anyway: face_task
@@ -149,10 +157,7 @@ void draw_eyes_inner(int open_pct, int gx, int gy) {
     // final position rather than inside the cache, so an eye wide enough to
     // reach the edge stays whole under a gaze offset instead of losing the
     // column the cache had already cut.
-    render_frame([&] {
-      paint_still(fb, *s_face, open_pct, gx, gy);
-      paint_live(fb, *s_face, open_pct, gx, gy, rainbow_turn(esp_timer_get_time()));
-    });
+    draw_eyes_at(open_pct, gx, gy);
     return;
   }
   // build_cache uses spr as scratch, so it must run BEFORE the clear —
@@ -452,7 +457,9 @@ void face_task(void*) {
   std::string drew_clock;   // "" while the eyes are there
   int64_t next_clock = 0;
   HearingBars bars;
-  bool drew_bars = false;
+  HearingEyes eyes;
+  bool was_hearing = false;
+  int drew_open = 100;
   int bars_y = 0;
   std::string drew_pin;
   int64_t next_blink = 2000, next_saccade = 1500;
@@ -544,12 +551,14 @@ void face_task(void*) {
     {
       std::lock_guard<std::mutex> lock(s_clock_mu);
       clock = s_clock.visible();
-      hearing = clock && s_clock.hearing(now);
+      hearing = s_clock.hearing(now);
       under = hearing ? UnderTime::kBars : s_clock.busy(now) ? UnderTime::kDots : UnderTime::kDate;
     }
-    if (hearing != drew_bars) {   // at once: somebody is looking
-      drew_bars = hearing;
+    if (hearing != was_hearing) {   // at once: somebody is looking
+      was_hearing = hearing;
       bars.rest();
+      eyes.rest();
+      s_dirty = true;
       s_level = kNoSound;   // what a turn with the eyes on left there
       next_clock = 0;
     }
@@ -580,9 +589,21 @@ void face_task(void*) {
     }
 
     const bool looking = now < s_look_until;
+    const int nx = looking ? gaze_x + (s_look_tx - gaze_x) / 2 : gaze_x;
+    const int ny = looking ? gaze_y + (s_look_ty - gaze_y) / 2 : gaze_y;
+
+    // No blinks and no glances: it is paying attention.
+    if (hearing) {
+      const int open = eyes.step(s_level.exchange(kNoSound));
+      if (open != drew_open || nx != gaze_x || ny != gaze_y || s_dirty || moves(*s_face)) {
+        gaze_x = nx; gaze_y = ny; drew_open = open; s_dirty = false;
+        draw_eyes_at(open, gaze_x, gaze_y);
+      }
+      vTaskDelay(pdMS_TO_TICKS(40));
+      continue;
+    }
+
     if (looking) {
-      const int nx = gaze_x + (s_look_tx - gaze_x) / 2;
-      const int ny = gaze_y + (s_look_ty - gaze_y) / 2;
       if (nx != gaze_x || ny != gaze_y || s_dirty || moves(*s_face)) {
         gaze_x = nx; gaze_y = ny; s_dirty = false;
         draw_eyes(100, gaze_x, gaze_y);

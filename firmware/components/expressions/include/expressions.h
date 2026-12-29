@@ -32,7 +32,7 @@ void face_start();
 // not wait for a frame.
 void face_notice(const std::string& text);
 
-// How loud it is while the buddy listens, in dBFS, for the bars on the clock. By call:
+// How loud it is while the buddy listens, in dBFS, for the eyes, or the bars on the clock. By call:
 // thirty a second would fill the bus. From one task; it returns at once.
 void face_hearing(float dbfs);
 

@@ -1,8 +1,8 @@
-// The bars on the clock while the buddy listens: they move with the voice, and never
-// leave their place, whatever the microphone says.
+// The eyes and the bars on the clock while the buddy listens: they move with the voice,
+// and stay in their place, whatever the microphone says.
 #include "clock_show.h"
 #include "face_font.h"
-#include "hearing_bars.h"
+#include "hearing_show.h"
 
 #include <cmath>
 #include <cstdio>
@@ -12,6 +12,25 @@ using namespace buddy;
 #define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); return 1; } } while (0)
 
 int main() {
+  // The eyes: as the expression is, then down to wait and up with a voice.
+  HearingEyes eyes;
+  int open = eyes.step(-65), before = 100;
+  CHECK(open < 100 && open > 85);
+  for (int i = 0; i < 40; i++, before = open) {
+    open = eyes.step(-65);
+    CHECK(open <= before);
+  }
+  CHECK(open == eyes.kWaiting);
+  eyes.step(-43);   // from across the room
+  CHECK(eyes.step(-43) >= eyes.kWaiting + 14);
+  for (float level : {INFINITY, -INFINITY, 0.f, -100.f})
+    for (int i = 0; i < 40; i++) {
+      open = eyes.step(level);
+      CHECK(open >= eyes.kWaiting && open <= 100);
+    }
+  eyes.rest();
+  CHECK(eyes.step(-30) == 100);
+
   HearingBars bars;
   const float dot = bars.half_height(2);
   for (float quiet : {-100.f, -66.f, -60.f, -INFINITY}) {
@@ -70,5 +89,5 @@ int main() {
         for (int x = 120 - bars.kHalfW; x < 120 + bars.kHalfW; x++) CHECK(!fb[y * facepaint::W + x]);
     }
   }
-  printf("hearing bars: ok\n");
+  printf("hearing show: ok\n");
 }
