@@ -1,0 +1,11 @@
+# "Hey, Buddy", for a buddy with a microphone. Not applied by itself:
+#
+#   idf.py -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.esp32s3;sdkconfig.defaults.wake" set-target esp32s3
+#
+# The model is in its own partition: the first time it takes `idf.py flash`, and
+# not `app-flash`.
+CONFIG_BUDDY_VOICE_ENABLED=y
+CONFIG_BUDDY_WAKE_WORD=y
+CONFIG_SR_WN_WN10_EN_HEYBUDDY=y
+# Without this the image carries every operator of esp-dl.
+CONFIG_ESPDL_COMPILE_STRIP=y

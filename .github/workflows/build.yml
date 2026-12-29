@@ -62,6 +62,17 @@ jobs:
             "-DSDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.defaults.esp32s3;sdkconfig.defaults.dev"
             build
 
+      - name: Build the wake word
+        uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: v6.1
+          target: ${{ matrix.target }}
+          path: firmware
+          command: >-
+            idf.py -B build-wake -DSDKCONFIG=build-wake/sdkconfig
+            "-DSDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.defaults.esp32s3;sdkconfig.defaults.wake"
+            build
+
       - name: Berry redirects reached the firmware
         # The host test cannot see CMakeLists.txt. Without a redirect the
         # firmware still builds, only without that check.
@@ -271,6 +282,11 @@ jobs:
             -fsanitize=address,undefined -fno-sanitize-recover=all \
             -I../components/voice test_loudness.cpp -o test_loudness
           ./test_loudness
+          # When a turn begins and ends after the wake word.
+          c++ -std=c++17 -Wall -Wextra \
+            -fsanitize=address,undefined -fno-sanitize-recover=all \
+            -I../components/voice test_talk_gate.cpp -o test_talk_gate
+          ./test_talk_gate
 
       - name: Actions, countdowns and clock (with sanitizers)
         # What a model may make the buddy do is a closed list, and it can be talked

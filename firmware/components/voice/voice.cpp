@@ -1,5 +1,6 @@
-// Push-to-talk on an INMP441 microphone and a MAX98357A amplifier. The audio
-// numbers come from spike/i2s-mic, where they were measured and chosen by ear.
+// Push-to-talk, or the wake word, on an INMP441 microphone and a MAX98357A
+// amplifier. The audio numbers come from spike/i2s-mic, where they were
+// measured and chosen by ear.
 //
 // Two tasks. voice_task owns the button and the I2S port; speech_task owns the
 // connections, where everything blocks. What crosses between them: the
@@ -30,8 +31,11 @@
 #include "freertos/task.h"
 #include "chirp.h"
 #include "loudness.h"
+#include "recent.h"
 #include "speech_net.h"
 #include "speech_wire.h"
+#include "talk_gate.h"
+#include "wake.h"
 
 namespace buddy {
 namespace {
@@ -41,13 +45,28 @@ constexpr char TAG[] = "voice";
 constexpr size_t kChunk = 512;                 // 32 ms
 constexpr size_t kMaxFrames = kMicRate * 30;   // 960 KB of PSRAM
 constexpr int kTapMs = 100;                    // let go sooner and it is not a turn
-// The driver has 90 ms queued from before the press, and those are kept: people
-// start talking as they press.
-constexpr size_t kStartFrames = kMicRate / 4;
+
+// The last second, while it listens for the wake word: somebody can go on in one
+// breath, and TalkGate takes a third of a second or more to be sure of it.
+using LastSound = Recent<kChunk, 32>;
+constexpr size_t kStartFrames = LastSound::kSize;
+// People start talking as they press. The driver has 90 ms queued from before, and
+// if the wake word already took them, these are the same.
+constexpr size_t kBeforePress = 4;
+
+// After the wake word: how long somebody has to start, and how long a turn can be. A
+// television would never stop.
+constexpr int kWaitMs = 5000;
+// What a turn takes from before the word was recognised, if it takes that long to begin.
+constexpr size_t kBeforeCalled = 4;
+constexpr size_t kMaxCalledFrames = kMicRate * 15;
+// The INMP441 takes a quarter of a second to give sound after its clock starts.
+constexpr int kMicStartMs = 300;
 
 // A button bounces, and so does a wire held against GND by hand.
 constexpr int kPressMs = 30;
 constexpr size_t kReleaseChunks = 3;
+constexpr size_t kPressChunks = 2;
 
 // The driver queues six buffers of 240 frames, 90 ms at 16 kHz. Muting before
 // they are out cuts the last word.
@@ -80,10 +99,18 @@ std::atomic<uint32_t> s_turn{0};
 std::atomic<size_t> s_frames{0};
 std::atomic<bool> s_recorded{true};
 
+// The wake word. For voice_task only.
+bool s_wake = false;
+LastSound s_last;
+TalkGate s_gate;
+int64_t s_mic_us = 0;   // when the microphone opened
+
 // What speech_task has to do. The last sentence wins: nobody wants to hear an
 // old one after a new one.
 std::mutex s_mu;
 bool s_hear = false;
+bool s_called = false;   // the wake word was heard and they may be about to talk
+bool s_busy = false;     // speech_task has one of the others in its hands
 std::string s_say;
 std::string s_notice;   // see voice_notice(): a turn delays it, and they add up
 
@@ -155,6 +182,11 @@ bool open(i2s_chan_handle_t& channel, int rate, bool mic) {
 struct Level {
   int peak = 0;         // the loudest sample
   int quiet = 32768;    // the same of the quietest piece: how loud the room is
+
+  void add(const Level& piece) {
+    peak = std::max(peak, piece.peak);
+    quiet = std::min(quiet, piece.quiet);
+  }
 };
 
 size_t read_mic(int16_t* out, size_t room, Level& level) {
@@ -220,18 +252,50 @@ void begin_turn(size_t frames) {
     s_frames = 0;
     s_recorded = false;
     s_hear = true;
+    s_called = false;
     s_say.clear();
     s_playback = Playback::kSilent;   // one may have started since the press
   }
   memcpy(s_clip, s_start, frames * sizeof(int16_t));
   s_frames = frames;
   xTaskNotifyGive(s_speech);
-  bus().publish("voice.listening");
+}
+
+// The rest of a turn, until the button goes up. Without one, until they stop talking;
+// if it goes down in the middle, it is the button that ends it.
+void record_rest(size_t frames, Level level, bool by_button, size_t released) {
+  size_t pressed = 0;
+  int misses = 0;   // a microphone that stopped must not hold the turn for ever
+  for (bool done = false; !done && frames < (by_button ? kMaxFrames : kMaxCalledFrames) && misses < 10;) {
+    Level piece;
+    const size_t n = read_mic(s_clip + frames, kMaxFrames - frames, piece);
+    misses = n ? 0 : misses + 1;
+    s_frames = frames += n;
+    level.add(piece);
+    const bool held = ptt_held();
+    released = held ? 0 : released + 1;
+    pressed = held ? pressed + 1 : 0;
+    if (by_button) {
+      done = released >= kReleaseChunks;
+    } else if (pressed >= kPressChunks) {
+      by_button = true;
+    } else {
+      done = n == kChunk && s_gate.feed(dbfs(piece.peak)) == TalkGate::State::kDone;
+    }
+  }
+  log_level(frames, level);
+  // In this order: what comes after the recording ends the thinking.
+  bus().publish("voice.thinking");
+  s_recorded = true;
+  const bool let_go = !by_button || released >= kReleaseChunks;
+  confirm(let_go);
+  // It hit the 30 s limit. After letting go, a button that is down is a new turn.
+  while (!let_go && ptt_held()) vTaskDelay(pdMS_TO_TICKS(20));
 }
 
 void record(int64_t pressed_us) {
   Level level;
-  size_t frames = 0, released = 0;
+  size_t frames = s_last.copy(s_start, kBeforePress), released = 0;
   // By the clock and not by what was recorded: the first reads give what was
   // queued, and return at once.
   while (ms_since(pressed_us) < kTapMs && frames < kStartFrames) {
@@ -240,21 +304,80 @@ void record(int64_t pressed_us) {
   }
   if (released > 1) return;   // one can be a bounce
   begin_turn(frames);
-  int misses = 0;   // a microphone that stopped must not hold the turn for ever
-  while (released < kReleaseChunks && frames < kMaxFrames && misses < 10) {
-    const size_t n = read_mic(s_clip + frames, kMaxFrames - frames, level);
-    misses = n ? 0 : misses + 1;
-    s_frames = frames += n;
-    released = ptt_held() ? 0 : released + 1;
+  bus().publish("voice.listening");
+  record_rest(frames, level, true, released);
+}
+
+// The next piece of the room, kept in s_last. False when there is none.
+bool hear_room(Level& piece) {
+  if (read_mic(s_last.next(), kChunk, piece) != kChunk) return false;
+  s_last.keep();
+  return true;
+}
+
+// Somebody said the wake word. Nothing leaves the board until they go on, and the
+// button is still first. No sound says that it listens: the port would have to turn
+// around, and what they say in that half a second would be lost.
+void called() {
+  {
+    std::lock_guard<std::mutex> lock(s_mu);
+    // It can be a television, so it takes nothing from what is going on: neither a
+    // question that is being understood, whose end would take the listening face off,
+    // nor a sentence on its way. For those there is the button.
+    if (s_hear || s_busy || s_playback != Playback::kSilent) return;
+    s_called = true;
   }
-  log_level(frames, level);
-  // In this order: what comes after the recording ends the thinking.
-  bus().publish("voice.thinking");
-  s_recorded = true;
-  const bool let_go = released >= kReleaseChunks;
-  confirm(let_go);
-  // It hit the 30 s limit. After letting go, a button that is down is a new turn.
-  while (!let_go && ptt_held()) vTaskDelay(pdMS_TO_TICKS(20));
+  bus().publish("voice.listening");
+
+  Level level;
+  size_t pressed = 0, pieces = 0;
+  int misses = 0;
+  bool talking = false;
+  s_gate.expect();
+  for (const int64_t start_us = esp_timer_get_time();
+       !talking && ms_since(start_us) < kWaitMs && misses < 10 && pressed < kPressChunks;) {
+    Level piece;
+    pressed = ptt_held() ? pressed + 1 : 0;
+    if (!hear_room(piece)) {
+      misses++;
+      continue;
+    }
+    misses = 0;
+    pieces++;
+    level.add(piece);
+    talking = s_gate.feed(dbfs(piece.peak)) == TalkGate::State::kTalking;
+  }
+  // To choose the numbers in talk_gate.h.
+  ESP_LOGI(TAG, "called, and %s after %u ms: peak %.0f dBFS, the room %.0f",
+           talking ? "they talk" : "nobody talks", static_cast<unsigned>(pieces * kChunk * 1000 / kMicRate),
+           dbfs(level.peak), s_gate.floor());
+  if (!talking) {
+    {
+      std::lock_guard<std::mutex> lock(s_mu);
+      s_called = false;
+    }
+    xTaskNotifyGive(s_speech);   // what waited to be said
+    bus().publish("voice.idle");
+    wake_reset();
+    return;
+  }
+  const size_t frames = s_last.copy(s_start, pieces + kBeforeCalled);
+  begin_turn(frames);
+  record_rest(frames, level, false, 0);
+}
+
+// One piece of the room, while nobody talks to it.
+void listen() {
+  Level piece;
+  if (!hear_room(piece)) {
+    vTaskDelay(pdMS_TO_TICKS(10));
+    return;
+  }
+  if (ms_since(s_mic_us) < kMicStartMs) return;
+  s_gate.room(dbfs(piece.peak));
+  if (!wake_heard(s_last.last())) return;
+  ESP_LOGI(TAG, "the wake word");
+  called();
 }
 
 bool ready_to_play(int prebuffer_ms = kPrebufferMs) {
@@ -298,11 +421,15 @@ void play() {
 
 void voice_task(void*) {
   for (;;) {
-    // Open all the time and not only on a press: the INMP441 takes a quarter of
-    // a second to give sound after its clock starts.
-    if (!s_rx && !open(s_rx, kMicRate, true)) {
-      vTaskDelay(pdMS_TO_TICKS(1000));
-      continue;
+    // Open all the time and not only on a press: see kMicStartMs.
+    if (!s_rx) {
+      if (!open(s_rx, kMicRate, true)) {
+        vTaskDelay(pdMS_TO_TICKS(1000));
+        continue;
+      }
+      s_mic_us = esp_timer_get_time();
+      s_last.clear();
+      if (s_wake) wake_reset();
     }
     if (ptt_held()) {
       const int64_t pressed_us = esp_timer_get_time();
@@ -312,6 +439,8 @@ void voice_task(void*) {
       record(pressed_us);
     } else if (ready_to_play()) {
       play();
+    } else if (s_wake) {
+      listen();
     } else {
       vTaskDelay(pdMS_TO_TICKS(10));
     }
@@ -431,8 +560,10 @@ void speech_task(void*) {
         std::lock_guard<std::mutex> lock(s_mu);
         hear = std::exchange(s_hear, false);
         turn = s_turn;
-        notice = !hear && !s_notice.empty();
-        if (!hear) text = std::exchange(notice ? s_notice : s_say, {});
+        // After the wake word it waits: they may be about to talk.
+        notice = !hear && !s_called && !s_notice.empty();
+        if (!hear && !s_called) text = std::exchange(notice ? s_notice : s_say, {});
+        s_busy = hear || !text.empty();
       }
       if (hear) {
         hear_turn(turn);
@@ -472,7 +603,18 @@ bool setup() {
     ESP_LOGE(TAG, "no PSRAM for the recording");
     return false;
   }
+  s_mic_us = esp_timer_get_time();
   return open(s_rx, kMicRate, true);
+}
+
+// Without it there is still the button, so nothing here is fatal.
+void start_wake() {
+  if (!wake_start(kChunk)) return;
+  auto* room = static_cast<int16_t*>(
+      heap_caps_malloc(LastSound::kSize * sizeof(int16_t), MALLOC_CAP_SPIRAM));
+  if (!room) return;
+  s_last.use(room);
+  s_wake = true;
 }
 
 void undo() {
@@ -492,11 +634,14 @@ bool voice_start(const VoiceConfig& cfg) {
   s_cfg = cfg;
   silence_key_log();
   // Both stacks are in PSRAM because internal RAM is what this board runs out
-  // of, so nothing on these tasks may write to flash.
-  if (!setup() ||
+  // of, so nothing on these tasks may write to flash. Nor read a partition, which is
+  // why the wake word is loaded here.
+  const bool audio = setup();
+  if (audio) start_wake();
+  if (!audio ||
       xTaskCreatePinnedToCoreWithCaps(speech_task, "speech", 10240, nullptr, 4, &s_speech, 0,
                                       MALLOC_CAP_SPIRAM) != pdPASS ||
-      xTaskCreatePinnedToCoreWithCaps(voice_task, "voice", 6144, nullptr, 5, nullptr, 1,
+      xTaskCreatePinnedToCoreWithCaps(voice_task, "voice", 8192, nullptr, 5, nullptr, 1,
                                       MALLOC_CAP_SPIRAM) != pdPASS) {
     undo();
     s_problem = "no_audio";

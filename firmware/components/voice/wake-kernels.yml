@@ -1,0 +1,17 @@
+# esp-sr 3.0.0 leaves these out of its own list (tool/esp-sr-req.yml), and with
+# CONFIG_ESPDL_COMPILE_STRIP the model then fails on every chunk: "no Mul kernel
+# for packed key 0x11". Remove this file when esp-sr ships a complete list.
+spec_version: "0.1"
+targets:
+  esp32s3:
+    modules:
+      Add:
+        register: true
+        kernels:
+          - dl_tie728_s16_add_n_n
+          - dl_tie728_s16_add_n_n_unaligned
+      Mul:
+        register: true
+        kernels:
+          - dl_tie728_s16_mul_n_n
+          - dl_tie728_s16_mul_n_n_unaligned

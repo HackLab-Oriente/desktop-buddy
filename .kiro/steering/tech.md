@@ -62,9 +62,10 @@ implementations: on-device cloud adapter (default), optional hub server, none
   genuinely goes.
 - **Behavior is data, not firmware**: anything a pack author touches must be
   hot-reloadable via the web UI. Recompiling to change behavior is a bug.
-- **Voice v1 = push-to-talk only**: release = end of utterance (no VAD),
+- **Voice v1 = push-to-talk**: release = end of utterance (no VAD),
   the button cuts the buddy off (half-duplex, no AEC). STT is one HTTPS POST,
-  uploaded while the owner talks. Wake word is v2.
+  uploaded while the owner talks. "Hey, Buddy" (WakeNet, on the chip) is off from
+  the factory; after it a second of silence ends the turn.
 - **Provider picks** (see `docs/services.md`; all swappable behind the Brain):
   Claude Haiku 5.5 (LLM); ElevenLabs for STT and TTS, with OpenAI as the
   owner's alternative for either.
@@ -92,7 +93,8 @@ packs, a 4 MB **raw** `model` partition, and ~5 MB reserved for a future OTA
 pair. The model partition is raw because only a raw partition can be
 memory-mapped — but note the Step 0 finding: **run inference from PSRAM, not
 from the mapping**. Every token reads the whole weight set, it does not fit in
-the MMU cache, and copying to PSRAM at boot is 2.5× faster.
+the MMU cache, and copying to PSRAM at boot is 2.5× faster. With the wake word on,
+`idf.py flash` writes WakeNet's model there, over whatever it had.
 
 ## Development Environment
 
