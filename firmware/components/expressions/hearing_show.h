@@ -43,6 +43,11 @@ class VoiceRing {
   }
   float level() const { return level_; }
 
+  // How far to the sides the eyes can look without going under it, for the widest of
+  // packs/zero. With no timer that is all they ever do on their own.
+  int sway() const { return std::clamp(inner() - kEyes, 0, kSway); }
+  static constexpr int kSway = 10, kEyes = 87;
+
   // Over whatever was there: a face that is wider than this loses its edge meanwhile.
   void paint(uint16_t* fb, uint16_t ink) const {
     using namespace facepaint;

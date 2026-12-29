@@ -51,7 +51,8 @@ int main() {
   // It stays outside of its hole, inside of what is sent, and off the timers.
   for (int timers = 0; timers <= TimerRings::kMax; timers++) {
     ring.make_room(timers);
-    CHECK(ring.inner() > 86);   // half of the widest eyes of packs/zero
+    CHECK(VoiceRing::kEyes + ring.sway() <= ring.inner());   // the eyes stay whole when they look around
+    CHECK(timers > 1 || ring.sway() == VoiceRing::kSway);
     std::unique_ptr<bool[]> sent(new bool[facepaint::W * facepaint::H]());
     int pixels = 0;
     bool inside = true;

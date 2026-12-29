@@ -640,6 +640,11 @@ void face_task(void*) {
       next_blink = now + period / 2 + esp_random() % period;
     };
     follow_voice();
+    const int sway = hearing ? s_ring.sway() : VoiceRing::kSway;
+    if (now >= s_look_until && abs(gaze_x) > sway) {
+      gaze_x = std::clamp(gaze_x, -sway, sway);
+      s_dirty = true;
+    }
     if (hearing && !s_dirty && !moves(*s_face)) draw_ring();   // else it goes with the eyes
 
     const bool looking = now < s_look_until;
@@ -658,7 +663,7 @@ void face_task(void*) {
     if (s_dirty || moves(*s_face)) { s_dirty = false; draw_eyes(100, gaze_x, gaze_y); }
     if (now >= next_blink) blink();
     if (now >= next_saccade) {
-      gaze_x = static_cast<int>(esp_random() % 21) - 10;
+      gaze_x = static_cast<int>(esp_random() % (2 * sway + 1)) - sway;
       gaze_y = 0;
       draw_eyes(100, gaze_x, gaze_y);
       next_saccade = now + 800 + esp_random() % 2500;

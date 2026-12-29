@@ -63,7 +63,8 @@ class TimerRings {
     for (int y = 0; y < H; y++) {
       const float dy = y + 0.5f - CY, hole2 = inner * inner - dy * dy;
       const int hole = hole2 > 0 ? static_cast<int>(sqrtf(hole2)) : 0;
-      for (int x = 0; x < W; x++) {
+      const int edge = std::min(static_cast<int>(sqrtf(120 * 120 - dy * dy)) + 1, CX);
+      for (int x = CX - edge; x < CX + edge; x++) {
         if (hole && x == CX - hole) x = CX + hole;   // the rest of the face
         const float dx = x + 0.5f - CX, d2 = dx * dx + dy * dy;
         if (d2 < inner * inner || d2 > 120 * 120) continue;
