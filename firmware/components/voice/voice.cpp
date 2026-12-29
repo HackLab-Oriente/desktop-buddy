@@ -83,9 +83,8 @@ constexpr int kMaxPrebufferMs = 3600;
 // Nothing for this long is falling behind. Sooner is not heard: the driver still
 // has 60 ms at the higher rate.
 constexpr int kDryMs = 40;
-// How long the connection for the answer waits open: more than the longest recording
-// and the brain together.
-constexpr int kReadyMs = 60000;
+// How often the connection for the answer is looked after, see speak_keep().
+constexpr int kKeepMs = 10000;
 
 VoiceConfig s_cfg;
 i2s_chan_handle_t s_rx = nullptr;
@@ -509,21 +508,18 @@ void hear_turn(uint32_t turn) {
   s_cfg.ask(*text);
 }
 
-// Connecting takes from half a second to almost three, so it starts with the turn: by
-// the time there is an answer it is done.
+// Connecting takes from half a second to almost three, so it starts with the turn, and
+// is not done again while the conversation goes on.
 void ready_task(void*) {
-  bool ready = false;
   for (;;) {
-    if (!ulTaskNotifyTake(pdTRUE, ready ? pdMS_TO_TICKS(kReadyMs) : portMAX_DELAY)) {
-      speak_never();   // no answer came
-      ready = false;
+    if (!ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(kKeepMs))) {
+      speak_keep();
       continue;
     }
     const SpeechAccess access = s_cfg.speaking();
     if (access.voice.empty() || !s_cfg.online()) continue;
     const int64_t start_us = esp_timer_get_time();
-    ready = speak_soon(access);
-    if (ready) ESP_LOGI(TAG, "ready to speak after %d ms", ms_since(start_us));
+    if (speak_soon(access)) ESP_LOGI(TAG, "ready to speak after %d ms", ms_since(start_us));
   }
 }
 

@@ -27,6 +27,11 @@ constexpr int kTimeoutMs = 15000;
 // For connecting ahead of time, in each step of it: the sentence waits until it
 // gives up.
 constexpr int kEarlyTimeoutMs = 4000;
+// How long a realtime connection is kept for the next sentence: while there is a
+// conversation, which the brain also forgets after five minutes. OpenAI ends a
+// session after an hour.
+constexpr int64_t kIdleUs = 5 * 60 * 1000000LL;
+constexpr int64_t kSessionUs = 50 * 60 * 1000000LL;
 
 // What is kept of a transcript: 30 s of talking is 1 KB, and ElevenLabs sends
 // 20 KB more with the timing of each word. Those are read and thrown away, so
@@ -245,6 +250,12 @@ class Socket {
     const int fd = esp_transport_get_socket(ws_);
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &whole, sizeof whole);
     setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &whole, sizeof whole);
+    // Or one that died without a word while it waited would cost a sentence.
+    const int on = 1, idle_s = 15, every_s = 5, count = 3;
+    setsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, &on, sizeof on);
+    setsockopt(fd, IPPROTO_TCP, TCP_KEEPIDLE, &idle_s, sizeof idle_s);
+    setsockopt(fd, IPPROTO_TCP, TCP_KEEPINTVL, &every_s, sizeof every_s);
+    setsockopt(fd, IPPROTO_TCP, TCP_KEEPCNT, &count, sizeof count);
   }
   ~Socket() {
     bool resumable = false;
@@ -268,6 +279,25 @@ class Socket {
 
   const std::string& api_key() const { return api_key_; }
   bool connected() const { return connected_; }
+  void used() { used_us_ = esp_timer_get_time(); }
+
+  // Between sentences. Reads what came, which nobody wants, because the transport
+  // only answers a ping when it is read. False if it is no use any more.
+  bool still_good() {
+    const int64_t now_us = esp_timer_get_time();
+    if (now_us - used_us_ > kIdleUs || now_us - opened_us_ > kSessionUs) return false;
+    int in_frame = 0;
+    for (int reads = 0; reads < 50; reads++) {
+      const int waiting = esp_transport_poll_read(ws_, 0);
+      if (waiting < 0) return false;
+      if (waiting == 0) return in_frame == 0;
+      const int n = esp_transport_read(ws_, message_, kMaxMessage, 1000);
+      if (n < 0) return false;
+      in_frame += n;
+      if (in_frame >= esp_transport_ws_get_read_payload_len(ws_)) in_frame = 0;
+    }
+    return false;
+  }
   int status() const { return ws_ ? esp_transport_ws_get_upgrade_request_status(ws_) : 0; }
 
   bool send(const std::string& text) {
@@ -308,6 +338,8 @@ class Socket {
   esp_transport_handle_t ws_ = nullptr;
   char* message_ = nullptr;
   bool connected_ = false;
+  const int64_t opened_us_ = esp_timer_get_time();
+  int64_t used_us_ = opened_us_;
 };
 
 // For as long as there is a Socket in use, or one being opened. Never two at a time:
@@ -316,9 +348,13 @@ std::mutex s_socket_mu;
 // Open and with nothing asked yet.
 std::unique_ptr<Socket> s_ready;
 
-// `taken` is set once the server answers to the sentence.
+// How far a sentence got.
+struct Progress {
+  bool taken = false;   // the server answered to it
+  bool done = false;    // all of it came, and the connection is good for another
+};
 const char* speak_openai(Socket& socket, const SpeechAccess& access, const std::string& text,
-                         const SpeechSink& sink, bool* taken) {
+                         const SpeechSink& sink, Progress& progress) {
   if (!socket.connected()) {
     const int status = socket.status();
     ESP_LOGE(TAG, "no realtime connection (HTTP %d)", status);
@@ -328,10 +364,13 @@ const char* speak_openai(Socket& socket, const SpeechAccess& access, const std::
   for (;;) {
     const std::string_view message = socket.receive(sink);
     if (message.empty()) return sink(nullptr, 0) ? voice_error::kTimeout : nullptr;
-    // The greeting, "session.created", can have been waiting there.
-    if (message.substr(0, 64).find("\"session.") == message.npos) *taken = true;
+    // And not the greeting, "session.created", or the end of the sentence before.
+    if (message.substr(0, 64).find("\"response.") != message.npos) progress.taken = true;
     const RealtimeEvent event = read_realtime_event(message);
-    if (event.kind == RealtimeEvent::Kind::kDone) return nullptr;
+    if (event.kind == RealtimeEvent::Kind::kDone) {
+      progress.done = true;
+      return nullptr;
+    }
     if (event.kind == RealtimeEvent::Kind::kFailed) {
       const char* reason = failure(0, message);
       if (reason != voice_error::kAuth)   // that one has part of the key
@@ -357,39 +396,53 @@ const char* speak_openai(const SpeechAccess& access, const std::string& text,
     vTaskDelay(pdMS_TO_TICKS(10));
   }
   if (!sink(nullptr, 0)) return nullptr;   // the connection is for the next one
-  bool taken = false;
-  if (std::unique_ptr<Socket> ready = std::move(s_ready); ready && ready->api_key() == access.api_key) {
+  std::unique_ptr<Socket> socket = std::move(s_ready);
+  if (socket && socket->api_key() != access.api_key) socket.reset();
+  const char* reason = nullptr;
+  Progress progress;
+  if (socket) {
     const int64_t start_us = esp_timer_get_time();
-    const char* reason = speak_openai(*ready, access, text, sink, &taken);
+    reason = speak_openai(*socket, access, text, sink, progress);
     // The server can have hung up while it waited, and that is only found out by
     // using it. One that took the sentence does not get it again: it is paid.
-    const bool hung_up = reason == voice_error::kTimeout && !taken &&
-                         esp_timer_get_time() - start_us < kTimeoutMs * 1000LL;
-    if (!hung_up || !sink(nullptr, 0)) return reason;
-    ESP_LOGW(TAG, "the connection that was ready is gone");
+    if (reason == voice_error::kTimeout && !progress.taken &&
+        esp_timer_get_time() - start_us < kTimeoutMs * 1000LL && sink(nullptr, 0)) {
+      ESP_LOGW(TAG, "the connection that was ready is gone");
+      socket.reset();
+    }
   }
-  Socket socket(access.api_key);
-  return speak_openai(socket, access, text, sink, &taken);
+  if (!socket) {
+    socket = std::make_unique<Socket>(access.api_key);
+    reason = speak_openai(*socket, access, text, sink, progress);
+  }
+  if (progress.done) {
+    s_ready = std::move(socket);
+    s_ready->used();
+  }
+  return reason;
 }
 
 }  // namespace
 
 bool speak_soon(const SpeechAccess& access) {
   std::lock_guard<std::mutex> lock(s_socket_mu);
-  // Before the next one, see s_tls. Not used again even if it looks open: only using
-  // it tells whether the server hung up, and now there is time to connect.
-  s_ready.reset();
   // The one of ElevenLabs is kept between turns.
-  if (access.provider != SpeechProvider::kOpenAi || access.api_key.empty()) return false;
+  const bool wanted = access.provider == SpeechProvider::kOpenAi && !access.api_key.empty();
+  if (wanted && s_ready && s_ready->api_key() == access.api_key && s_ready->still_good()) {
+    s_ready->used();
+    return true;
+  }
+  s_ready.reset();   // before the next one, see s_tls
+  if (!wanted) return false;
   s_ready = std::make_unique<Socket>(access.api_key, kEarlyTimeoutMs);
   // Said again, with the reason, if the sentence cannot be said either.
   if (!s_ready->connected()) s_ready.reset();
   return s_ready != nullptr;
 }
 
-void speak_never() {
-  std::lock_guard<std::mutex> lock(s_socket_mu);
-  s_ready.reset();
+void speak_keep() {
+  std::unique_lock<std::mutex> lock(s_socket_mu, std::try_to_lock);
+  if (lock && s_ready && !s_ready->still_good()) s_ready.reset();
 }
 
 std::optional<std::string> hear(const SpeechAccess& access, const Recording& recording,
