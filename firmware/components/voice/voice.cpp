@@ -166,23 +166,24 @@ bool speaker_on(int rate) {
   return true;
 }
 
-void speaker_off(bool cut) {
-  if (!cut) vTaskDelay(pdMS_TO_TICKS(kDrainMs));
+// `cuttable`: the button going down means somebody wants to talk.
+void speaker_off(bool cuttable) {
+  for (int ms = 0; ms < kDrainMs && !(cuttable && ptt_held()); ms += 10) vTaskDelay(pdMS_TO_TICKS(10));
   amp(false);
   close(s_tx);
 }
 
 // While what was said is already on its way to be understood.
-void confirm() {
+void confirm(bool cuttable) {
   if (!speaker_on(kMicRate)) return;
   int16_t out[128];
   constexpr int kTotal = chirp_samples(kMicRate);
-  for (int i = 0; i < kTotal;) {
+  for (int i = 0; i < kTotal && !(cuttable && ptt_held());) {
     size_t n = 0, wrote = 0;
     while (n < std::size(out) && i < kTotal) out[n++] = chirp(i++, kMicRate);
     i2s_channel_write(s_tx, out, n * sizeof *out, &wrote, 1000);
   }
-  speaker_off(false);
+  speaker_off(cuttable);
 }
 
 void log_level(size_t frames, int peak) {
@@ -233,8 +234,10 @@ void record(int64_t pressed_us) {
   // In this order: what comes after the recording ends the thinking.
   bus().publish("voice.thinking");
   s_recorded = true;
-  confirm();
-  while (ptt_held()) vTaskDelay(pdMS_TO_TICKS(20));   // it hit the 30 s limit
+  const bool let_go = released >= kReleaseChunks;
+  confirm(let_go);
+  // It hit the 30 s limit. After letting go, a button that is down is a new turn.
+  while (!let_go && ptt_held()) vTaskDelay(pdMS_TO_TICKS(20));
 }
 
 // Until the sentence ends or the button goes down: you want to talk over it.
@@ -243,8 +246,7 @@ void play() {
   if (speaker_on(rate)) {
     Loudness loudness(rate);
     int16_t in[128];
-    bool cut = false;
-    while (!(cut = ptt_held())) {
+    while (!ptt_held()) {
       // Asked before reading, or the last piece could arrive in between.
       const bool filled = s_playback == Playback::kFilled;
       const size_t n = xStreamBufferReceive(s_stream, in, sizeof in, pdMS_TO_TICKS(20)) / sizeof(int16_t);
@@ -254,7 +256,7 @@ void play() {
       if (n) s_sounded = true;
       if (n) i2s_channel_write(s_tx, in, n * sizeof *in, &wrote, 1000);
     }
-    speaker_off(cut);
+    speaker_off(true);
   }
   s_playback = Playback::kSilent;
 }
