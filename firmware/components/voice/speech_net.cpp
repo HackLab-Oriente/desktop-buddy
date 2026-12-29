@@ -332,7 +332,8 @@ const char* speak_openai(const SpeechAccess& access, const std::string& text,
 
 std::optional<std::string> hear(const SpeechAccess& access, const Recording& recording,
                                 const char** reason) {
-  const Upload upload = transcript_upload(access.provider, access.language);
+  std::string language = access.language;
+  Upload upload = transcript_upload(access.provider, language);
   const std::string url = backend(access.provider).transcribe_url;
   const std::string type = std::string("multipart/form-data; boundary=") + kBoundary;
   Connection& c = connection(access.provider);
@@ -348,7 +349,18 @@ std::optional<std::string> hear(const SpeechAccess& access, const Recording& rec
       return std::nullopt;
     }
     if ((*reason = check_status(client))) {
+      const int status = esp_http_client_get_status_code(client);
       drop(c);
+      // "jp" is two letters and no language: a slip in a pack must not leave the
+      // buddy deaf.
+      if ((status == 400 || status == 422) && *reason == voice_error::kBadReply && !language.empty()) {
+        ESP_LOGW(TAG, "again without the language of the pack, \"%s\"", language.c_str());
+        language.clear();
+        upload = transcript_upload(access.provider, language);
+        *reason = voice_error::kTimeout;
+        attempt = -1;   // a new request, with its own second try
+        continue;
+      }
       return std::nullopt;
     }
     std::string reply;

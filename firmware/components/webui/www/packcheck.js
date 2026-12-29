@@ -203,8 +203,8 @@ export function checkPack(files) {
   }
   if (typeof manifest.api_level === 'number' && manifest.api_level > LIMITS.api) error('pack.json', `api_level: pide la versión ${manifest.api_level} y este buddy tiene la ${LIMITS.api}.`);
 
-  if (typeof manifest.language !== 'string' || !/^[a-z]{2}$/.test(manifest.language)) {
-    warn('pack.json', 'language: faltan las dos letras del idioma en que le hablan, como "es". Sin ellas, entiende peor las frases cortas.');
+  if (manifest.language !== undefined && !(typeof manifest.language === 'string' && /^[a-z]{2}$/.test(manifest.language))) {
+    warn('pack.json', 'language: son las dos letras del idioma en que le hablan, como "es". Así escrito, no se usa.');
   }
 
   const { brain } = manifest;

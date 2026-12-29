@@ -118,6 +118,8 @@ assert(nobody.errors.length === 1 && nobody.errors[0].text.includes('neutral'));
 finds('warning', pack((p) => { p.mood = p.moods; }), 'pack.json', 'mood:');
 finds('warning', pack((p) => { p.voice = {}; }), 'pack.json', 'todavía');
 finds('warning', pack((p) => { p.id = 'Mi Gata'; }), 'pack.json', 'id:');
+finds('warning', pack((p) => { p.language = 'es-CO'; }), 'pack.json', 'language:');
+assert.deepEqual(check(pack((p) => { delete p.language; })), { errors: [], warnings: [] });   // it guesses
 finds('warning', pack((p) => { delete p.name; }), 'pack.json', 'name:');
 finds('warning', pack((p) => { delete p.brain; }), 'pack.json', 'carácter');
 finds('warning', pack((p) => { p.brain.system_prompt = 'ñ'.repeat(513); }), 'pack.json', '1026');

@@ -333,7 +333,7 @@ static int test_phrases() {
 
 static int test_language() {
   CHECK(packparse::parse_language(R"({"language":"es"})") == "es");
-  // It goes into a request as it is: no line of its own, and nothing the API would refuse.
+  // It goes into a request as it is, so it must not bring a line of its own.
   for (const std::string& none : {std::string(), std::string("{}"), std::string(R"({"language":7})"),
                                   std::string(R"({"language":"ES"})"), std::string(R"({"language":"e"})"),
                                   std::string(R"({"language":"es-CO"})"), std::string(R"({"language":"\r\n"})"),

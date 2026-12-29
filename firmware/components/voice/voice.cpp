@@ -59,6 +59,9 @@ constexpr size_t kStreamBytes = 512 * 1024;   // 11 s at the higher rate
 // What has to be there before it starts to sound, and before it goes on if the
 // network fell behind: one pause, and not a word in pieces.
 constexpr int kPrebufferMs = 400;
+// Nothing for this long is falling behind. Sooner is not heard: the driver still
+// has 60 ms at the higher rate.
+constexpr int kDryMs = 40;
 
 VoiceConfig s_cfg;
 i2s_chan_handle_t s_rx = nullptr;
@@ -265,16 +268,19 @@ void play() {
   if (speaker_on(rate)) {
     Loudness loudness(rate);
     int16_t in[128];
+    int dry_ms = 0;
     while (!ptt_held()) {
       // Asked before reading, or the last piece could arrive in between.
       const bool filled = s_playback == Playback::kFilled;
       const size_t n = xStreamBufferReceive(s_stream, in, sizeof in, pdMS_TO_TICKS(20)) / sizeof(int16_t);
       if (n == 0) {
         if (filled || s_playback == Playback::kSilent) break;
+        if ((dry_ms += 20) < kDryMs) continue;
         ESP_LOGW(TAG, "the network fell behind");
         while (!ptt_held() && s_playback == Playback::kFilling && !ready_to_play()) vTaskDelay(pdMS_TO_TICKS(10));
         continue;
       }
+      dry_ms = 0;
       for (size_t i = 0; i < n; i++) in[i] = static_cast<int16_t>(loudness(in[i]));
       size_t wrote = 0;
       s_sounded = true;

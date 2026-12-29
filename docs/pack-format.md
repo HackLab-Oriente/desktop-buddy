@@ -90,7 +90,8 @@ la copia. Si el pack activo falta o no carga, el buddy arranca con `zero`.
 el pack, hoy `1`. El loader rechaza packs del futuro.
 - `language`: el idioma en que le hablan, con las dos letras de ISO 639-1 (`es`).
 Se le dice a quien transcribe la voz: sin él, una palabra corta dicha en voz baja
-puede volver vacía o en otro idioma. Quien le hable en otro idioma a ese pack
+puede volver vacía o en otro idioma. Si el proveedor no conoce el código, se
+pregunta otra vez sin él. Quien le hable en otro idioma a ese pack
 puede salir mal transcrito; para que lo adivine, quita el campo.
 - `brain.system_prompt`: quién es el buddy y cómo habla, incluido el idioma en
 que responde (`language` no lo decide). Va con cada pregunta, hasta 1024
@@ -414,7 +415,7 @@ en un espacio de nombres abierto que cada pack llena.
 ```
 
 El nombre de un mood es contenido del pack, no parte del esquema: se escribe en
-el idioma que declare `pack.json`, como en el ejemplo anterior. `packs/zero` los
+el idioma del pack, como en el ejemplo anterior. `packs/zero` los
 declara en inglés por ser el pack de referencia del repositorio, donde conviven
 con los cuatro nombres que el firmware trae de suelo; es una convención de este
 pack y no una exigencia del formato.
@@ -827,7 +828,7 @@ buddy.hint(text)                  # ✅ publica face.say: solo pantalla, nunca s
 
 buddy.sense(name)                 # lectura cacheada de un sensor; nil si falta o está vieja
 buddy.sense([n1, n2])             # varios de golpe -> map, una sola llamada
-buddy.lang                        # active language code, from pack + device config
+buddy.lang                        # active language code, from pack
 buddy.pack.meta                   # own manifest as a map
 buddy.pack_load(id)               # ✅ pide cambiar de pack; ocurre DESPUÉS del dispatch
 ```
@@ -1025,7 +1026,7 @@ acentos: ver «Nombres de archivo con acentos».
 m5stack-avatar) vs sprite-sheet, o ambos.
 - Semántica del cambio de pack: hoy se pierden las variables de los reflejos y
 la cara vuelve a `neutral`; los ajustes del buddy se quedan. Falta decidir qué
-pasa con lo que aún no existe, como el volumen o el idioma.
+pasa con lo que aún no existe, como el volumen. El idioma en que le hablan ya cambia con el pack.
 - Formato de las animaciones de entrada/salida: GIF es la recomendación, sin
 medir. Pendiente del spike de decodificación en el S3.
 - Multi-pack: una personalidad activa + "packs de contenido" pasivos, ¿o

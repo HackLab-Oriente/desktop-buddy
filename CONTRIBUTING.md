@@ -86,8 +86,8 @@ lidera esa zona; no hace falta que sepas a quién etiquetar.
   quedan en inglés.
 - **En los packs, la clave es código y el valor es contenido.** Las claves del
   esquema (`mood`, `register`, `anim`, `colors`) son API: inglés, como los
-  nombres de eventos. Los valores los escribe quien hace el pack, en el idioma
-  que declare su `pack.json` (`"language": "es"`) — `"register": "cálido"`.
+  nombres de eventos. Los valores los escribe quien hace el pack, en su
+  idioma — `"register": "cálido"`.
   Mezclar los dos lados es lo que produce cosas como `"registro"` junto a
   `"colors"`.
 - **El español del proyecto es neutro, de Colombia.** Pretérito simple y no
