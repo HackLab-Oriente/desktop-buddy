@@ -6,6 +6,13 @@
 
 namespace buddy {
 
+// Where each piece is centred in the two styles of clock.style: in one line, or the hour
+// over the minutes. www/actions.html draws the same.
+namespace clock_y {
+constexpr int kLine = 108, kLineDate = 168;
+constexpr int kHour = 58, kHalf = 104, kMinutes = 149, kStackedDate = 211;
+}  // namespace clock_y
+
 class ClockShow {
  public:
   // The one somebody asked for ("on") stays through a conversation. The one that shows

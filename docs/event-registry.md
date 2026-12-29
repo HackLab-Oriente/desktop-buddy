@@ -162,6 +162,10 @@ Solo en un firmware compilado con `BUDDY_VOICE_ENABLED`.
 `main` los escucha para poner la cara que el pack tiene para esos momentos y
 quitarla al final.
 
+El volumen de la voz no sale por el bus: serían treinta eventos por segundo. Va por
+llamada de `voice` a la cara (`VoiceConfig::level`), que mueve con él las barras del
+reloj.
+
 Si alguien vuelve a pulsar antes de que salga la pregunta, llega otro `voice.listening` y
 del turno anterior no se sabe más. Si la pregunta ya iba para el cerebro, su
 respuesta llega igual: no se pronuncia si cae mientras le hablan, y sí si cae

@@ -1,5 +1,6 @@
 // The bars on the clock while the buddy listens: they move with the voice, and never
 // leave their place, whatever the microphone says.
+#include "clock_show.h"
 #include "face_font.h"
 #include "hearing_bars.h"
 
@@ -38,7 +39,7 @@ int main() {
   // On a heap frame of the exact size, in both places of the date, and at the edge.
   std::unique_ptr<uint16_t[]> fb(new uint16_t[facepaint::W * facepaint::H]);
   for (float level : {-100.f, 0.f, INFINITY})
-    for (int cy : {168, 211, 0, 239}) {
+    for (int cy : {clock_y::kLineDate, clock_y::kStackedDate, 0, 239}) {
       std::fill_n(fb.get(), facepaint::W * facepaint::H, 0x1234);
       for (int i = 0; i < 3; i++) bars.step(level);
       bars.paint(fb.get(), 120, cy, 0xFFFF);
@@ -51,20 +52,20 @@ int main() {
           if (!in) CHECK(px == 0x1234);
           else if (px) {
             ink = true;
-            if (cy == 168 || cy == 211)   // under the bezel
+            if (cy != 0 && cy != 239)   // under the bezel
               CHECK((x - 120) * (x - 120) + (y - 120) * (y - 120) <= 118 * 118);
           }
         }
       CHECK(ink);
     }
-  // They clear their place, so nothing of the time may be in it. As in draw_clock().
+  // They clear their place, so nothing of the time may be in it. Drawn as draw_clock() does.
   for (int minute = 0; minute < 60; minute++) {
     const std::string two = {static_cast<char>('0' + minute / 10), static_cast<char>('0' + minute % 10)};
     for (bool stacked : {true, false}) {
       std::fill_n(fb.get(), facepaint::W * facepaint::H, 0);
-      if (stacked) facetext::draw(fb.get(), facetext::kDigits, two, 120, 149, 0xFFFF);
-      else facetext::draw(fb.get(), facetext::kTime, "12:" + two, 120, 108, 0xFFFF);
-      const int cy = stacked ? 211 : 168;
+      if (stacked) facetext::draw(fb.get(), facetext::kDigits, two, 120, clock_y::kMinutes, 0xFFFF);
+      else facetext::draw(fb.get(), facetext::kTime, "12:" + two, 120, clock_y::kLine, 0xFFFF);
+      const int cy = stacked ? clock_y::kStackedDate : clock_y::kLineDate;
       for (int y = cy - bars.kHalfH; y < cy + bars.kHalfH; y++)
         for (int x = 120 - bars.kHalfW; x < 120 + bars.kHalfW; x++) CHECK(!fb[y * facepaint::W + x]);
     }

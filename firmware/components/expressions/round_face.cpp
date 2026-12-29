@@ -212,28 +212,27 @@ void draw_pin(const std::string& pin) {
 }
 
 // ===== clock =====
-constexpr int kBars = -2;   // the bars go over it: see draw_bars()
+// What is under the time. The bars are not drawn with it: see draw_bars().
+enum class UnderTime { kDate, kDots, kBars };
 
-// Where the date is, or what takes its place.
-int date_y(const ClockText& text) { return text.stacked ? 211 : 168; }
+int date_y(const ClockText& text) { return text.stacked ? clock_y::kStackedDate : clock_y::kLineDate; }
 
-// In the two styles of clock.style; www/actions.html draws the same. `dots`: which of
-// three is lit, in the place of the date, -1 for none, or kBars.
-void draw_clock(const ClockText& text, int dots) {
+// `lit`: which of the three dots.
+void draw_clock(const ClockText& text, UnderTime under, int lit) {
   render_frame([&] {
     const int y = date_y(text);
     if (text.stacked) {
       const size_t colon = text.time.find(':');
-      facetext::draw(fb, facetext::kDigits, text.time.substr(0, colon), CX, 58, 0xFFFF);
-      facetext::draw(fb, facetext::kDigits, text.time.substr(colon + 1), CX, 149, ink());
-      facetext::draw(fb, facetext::kSmall, text.half, 210, 104, 0xFFFF);
+      facetext::draw(fb, facetext::kDigits, text.time.substr(0, colon), CX, clock_y::kHour, 0xFFFF);
+      facetext::draw(fb, facetext::kDigits, text.time.substr(colon + 1), CX, clock_y::kMinutes, ink());
+      facetext::draw(fb, facetext::kSmall, text.half, 210, clock_y::kHalf, 0xFFFF);
     } else {
-      facetext::draw(fb, facetext::kTime, text.time, CX, 108, 0xFFFF);
+      facetext::draw(fb, facetext::kTime, text.time, CX, clock_y::kLine, 0xFFFF);
     }
-    if (dots >= 0) {
+    if (under == UnderTime::kBars) return;
+    if (under == UnderTime::kDots) {
       for (int i = 0; i < 3; i++)
-        spr.fillCircle(CX + (i - 1) * 24, y, i == dots ? 6 : 4, i == dots ? spr.color565(255, 255, 255) : spr.color565(80, 88, 92));
-    } else if (dots == kBars) {
+        spr.fillCircle(CX + (i - 1) * 24, y, i == lit ? 6 : 4, i == lit ? spr.color565(255, 255, 255) : spr.color565(80, 88, 92));
     } else if (text.stacked) {
       facetext::draw(fb, facetext::kSmall, text.date, CX, y, 0xFFFF);
     } else {
@@ -540,16 +539,18 @@ void face_task(void*) {
     // not known, the face stays.
     bool clock;
     bool hearing;
-    int dots;
+    UnderTime under;
+    const int lit = static_cast<int>(now / 400 % 3);
     {
       std::lock_guard<std::mutex> lock(s_clock_mu);
       clock = s_clock.visible();
       hearing = clock && s_clock.hearing(now);
-      dots = hearing ? kBars : s_clock.busy(now) ? static_cast<int>(now / 400 % 3) : -1;
+      under = hearing ? UnderTime::kBars : s_clock.busy(now) ? UnderTime::kDots : UnderTime::kDate;
     }
     if (hearing != drew_bars) {   // at once: somebody is looking
       drew_bars = hearing;
       bars.rest();
+      s_level = kNoSound;   // what a turn with the eyes on left there
       next_clock = 0;
     }
     if (clock ? now >= next_clock || (s_dirty && !drew_clock.empty()) : !drew_clock.empty()) {
@@ -558,15 +559,16 @@ void face_task(void*) {
         if (!drew_clock.empty()) s_dirty = true;
         drew_clock.clear();
       } else {
-        const std::string all = text.time + text.date + text.half + (text.stacked ? '|' : ' ') + std::to_string(dots);
+        const std::string all = text.time + text.date + text.half + (text.stacked ? '|' : ' ') +
+                                std::to_string(static_cast<int>(under)) + (under == UnderTime::kDots ? std::to_string(lit) : "");
         if (s_dirty || drew_clock != all) {
           s_dirty = false;
           drew_clock = all;
-          draw_clock(text, dots);
+          draw_clock(text, under, lit);
           bars_y = date_y(text);
         }
       }
-      next_clock = now + (dots < 0 ? 500 : 200);
+      next_clock = now + (under == UnderTime::kDots ? 200 : 500);
     }
     if (!drew_clock.empty()) {
       if (hearing) {
@@ -704,26 +706,31 @@ void face_start() {
   // So is whoever holds the button to talk. One that ends after this stays.
   bus().subscribe("voice.listening", [](const Event&) {
     drop_notice();
-    // The dots of a turn that this one replaces.
+    s_say_until = 0;   // the sentence that they cut would hide that it listens
     std::lock_guard<std::mutex> lock(s_clock_mu);
-    s_clock.answered();
+    s_clock.somebody();
+    s_clock.answered();   // the dots of a turn that this one replaces
     s_clock.listening(now_ms());
   });
-  for (const char* over : {"voice.thinking", "voice.idle"})
-    bus().subscribe(over, [](const Event&) {
-      std::lock_guard<std::mutex> lock(s_clock_mu);
-      s_clock.heard();
-    });
-  for (const char* here : {"brain.owner", "nfc.tag", "voice.listening"})
+  bus().subscribe("voice.thinking", [](const Event&) {
+    std::lock_guard<std::mutex> lock(s_clock_mu);
+    s_clock.heard();
+    s_clock.thinking(now_ms());
+  });
+  bus().subscribe("voice.idle", [](const Event&) {
+    std::lock_guard<std::mutex> lock(s_clock_mu);
+    s_clock.heard();
+    s_clock.answered();
+  });
+  for (const char* here : {"brain.owner", "nfc.tag"})
     bus().subscribe(here, [](const Event&) {
       std::lock_guard<std::mutex> lock(s_clock_mu);
       s_clock.somebody();
     });
-  for (const char* wait : {"voice.thinking", "brain.thinking"})
-    bus().subscribe(wait, [](const Event&) {
-      std::lock_guard<std::mutex> lock(s_clock_mu);
-      s_clock.thinking(now_ms());
-    });
+  bus().subscribe("brain.thinking", [](const Event&) {
+    std::lock_guard<std::mutex> lock(s_clock_mu);
+    s_clock.thinking(now_ms());
+  });
   // Without a key or a network a question has an error and no brain.idle. "busy" is
   // about one that was turned away while this one goes on.
   bus().subscribe("brain.error", [](const Event& ev) {
@@ -733,7 +740,7 @@ void face_start() {
   });
   // main's own brain.idle can land after the next queued question began, and then its
   // dots are missing. The ring has the same gap.
-  for (const char* over : {"voice.idle", "brain.reply", "brain.idle"})
+  for (const char* over : {"brain.reply", "brain.idle"})
     bus().subscribe(over, [](const Event&) {
       std::lock_guard<std::mutex> lock(s_clock_mu);
       s_clock.answered();
