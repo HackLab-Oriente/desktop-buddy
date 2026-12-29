@@ -300,9 +300,9 @@ jobs:
           c++ -std=c++17 -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all \
             -Istubs -I$C/actions/include -I$C/brain -I$C/brain/include -I$C/bus/include \
             -I$C/clock/include -I$C/notes -I$C/notes/include -I$C/pack/include \
-            -I$C/timers/include -I/usr/include/cjson \
+            -I$C/timers/include -I$C/reminders -I$C/reminders/include -I/usr/include/cjson \
             test_owner_actions.cpp $C/actions/actions.cpp $C/actions/actions_parse.cpp \
-            $C/notes/notes.cpp $C/brain/brain_reply.cpp $C/bus/bus.cpp -lcjson -o test_owner_actions
+            $C/notes/notes.cpp $C/reminders/reminders.cpp $C/brain/brain_reply.cpp $C/bus/bus.cpp -lcjson -o test_owner_actions
           ./test_owner_actions
 
       - name: Actions, countdowns and clock (with sanitizers)
@@ -312,13 +312,20 @@ jobs:
         run: |
           SAN="-std=c++17 -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all"
           C=../components
-          c++ $SAN -I$C/actions/include -I$C/timers/include -I/usr/include/cjson \
+          c++ $SAN -I$C/actions/include -I$C/timers/include -I$C/reminders/include -I/usr/include/cjson \
             test_actions.cpp $C/actions/actions_parse.cpp -lcjson -o test_actions
           ./test_actions
           c++ $SAN -I$C/timers/include test_timers.cpp -o test_timers
           ./test_timers
           c++ $SAN -I$C/clock/include -I$C/config/include test_clock.cpp $C/clock/clock.cpp -o test_clock
           ./test_clock
+          # The date is a model's, and a restart must not lose one or tell it twice.
+          c++ $SAN -Istubs -I$C/reminders -I$C/reminders/include -I$C/pack/include \
+            -I$C/bus/include -I$C/clock/include \
+            test_reminders.cpp $C/reminders/reminders.cpp $C/bus/bus.cpp -o test_reminders
+          ./test_reminders
+          c++ $SAN -I$C/expressions test_notices.cpp -o test_notices
+          ./test_notices
 
       - name: Berry script guard (with sanitizers)
         # A main.be with 40 nested ifs put an S3 in a boot loop: it overflowed

@@ -9,7 +9,7 @@
 //                          which one to go back to after a moment)
 //           voice.listening · voice.thinking  (the face the pack has for them)
 //           voice.idle · brain.idle  (and the one there was, if none came since)
-//           timer.done   (puts the face for it)
+//           timer.done · timer.reminder  (puts the face for it)
 //           timer.idle   (shows the clock, if the owner wants it)
 //           brain.thinking · brain.idle  (only on a board with NO reflexes, to
 //                          map the brain's mood intent to the built-in moods)
@@ -33,6 +33,7 @@
 #include "boot_button.h"
 #include "brain.h"
 #include "bus.h"
+#include "clock.h"
 #include "config.h"
 #include "expressions.h"
 #include "face_model.h"
@@ -43,6 +44,8 @@
 #include "net.h"
 #include "notes.h"
 #include "pack.h"
+#include "reminder_text.h"
+#include "reminders.h"
 #include "senses.h"
 #include "timer_text.h"
 #include "timers.h"
@@ -142,7 +145,7 @@ void boot_button_task(void *) {
       buddy::wifi_portal_open();
       break;
     case buddy::BootButton::Action::kFactoryReset:
-      ESP_LOGW(TAG, "BOOT held 10 s: erasing the settings and what it knows about its owner, and restarting");
+      ESP_LOGW(TAG, "BOOT held 10 s: erasing the settings, the reminders and what it knows about its owner, and restarting");
       if (nvs_flash_erase() == ESP_OK)
         esp_restart();
       ESP_LOGE(TAG, "Failed to erase NVS");
@@ -169,6 +172,21 @@ void timer_over(uint32_t seconds) {
   const std::string text =
       buddy::timer_done_text(seconds, buddy::pack_phrase(buddy::Phrase::kTimer));
   buddy::face_notice(text);
+#if CONFIG_BUDDY_VOICE_ENABLED
+  buddy::voice_notice(text);
+#endif
+}
+
+// The same, but it waits for them: nobody asked to be told at eight only to miss it by
+// being in the kitchen.
+void reminder_over(const buddy::Reminder &reminder, bool late) {
+  struct tm now = {};
+  const bool today = buddy::clock_local(&now) &&
+                     buddy::wall_minutes(now) / 1440 == reminder.when / 1440;
+  const std::string text = buddy::reminder_text(
+      reminder.text, buddy::clock_words(buddy::wall_tm(reminder.when), today), late,
+      buddy::pack_phrase(late ? buddy::Phrase::kReminderLate : buddy::Phrase::kReminder));
+  buddy::face_notice(text, true);
 #if CONFIG_BUDDY_VOICE_ENABLED
   buddy::voice_notice(text);
 #endif
@@ -298,6 +316,7 @@ extern "C" void app_main() {
     ESP_LOGE(TAG, "no nvs (%s) — wifi will not start", esp_err_to_name(nvs));
   load_config();
   buddy::notes_start();
+  buddy::reminders_load();
 
 #if CONFIG_BUDDY_PIN_BOOT >= 0
   xTaskCreatePinnedToCore(boot_button_task, "boot_button", 3072, nullptr, 5, nullptr, 0);
@@ -365,10 +384,11 @@ extern "C" void app_main() {
     if (ev.payload != buddy::brain_error::kBusy) end_moment(s_face.end(buddy::Moment::kThinking));
   });
 
-  // The words are out already, see timer_over().
-  buddy::bus().subscribe("timer.done", [](const buddy::Event &) {
-    buddy::bus().publish("face.emotion", buddy::pack_moment(buddy::Moment::kTimer));
-  });
+  // The words go by themselves, see timer_over() and reminder_over().
+  for (const char *over : {"timer.done", "timer.reminder"})
+    buddy::bus().subscribe(over, [](const buddy::Event &) {
+      buddy::bus().publish("face.emotion", buddy::pack_moment(buddy::Moment::kTimer));
+    });
   buddy::bus().subscribe("timer.idle", [](const buddy::Event &) {
     if (buddy::config_get().clock_show == "idle") buddy::bus().publish("face.clock", "idle");
   });
@@ -555,6 +575,8 @@ extern "C" void app_main() {
   // already seeded. A hard-coded "calm" would override the pack's choice.
   // Tells the face to glitch out of the splash and become a creature.
   buddy::bus().publish("boot.ready");
+  // Last: the ones from while it was off need the face, and the voice.
+  buddy::reminders_start(reminder_over);
   const std::string failed = buddy::pack_failed();
   if (!failed.empty()) buddy::bus().publish("pack.failed", failed);
   ESP_LOGI(TAG, "desktop buddy is alive");

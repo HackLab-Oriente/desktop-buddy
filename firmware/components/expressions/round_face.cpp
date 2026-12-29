@@ -28,6 +28,7 @@
 #include "face_paint.h"
 #include "hearing_show.h"
 #include "net.h"
+#include "notices.h"
 #include "timer_rings.h"
 #include "timers.h"
 
@@ -437,24 +438,19 @@ volatile bool s_say_dirty = false;
 
 // What must not go by unseen: it stays until somebody touches the buddy, and comes
 // back after anything it says meanwhile.
-constexpr int64_t kNoticeMs = 60 * 1000;
+constexpr int64_t kNoticeMs = 60 * 1000;   // when it does not wait for them
 std::mutex s_notice_mu;                // short: face_notice() cannot wait for a frame
-char s_notice_text[128];
-int64_t s_notice_until = 0;            // 0: there is none
+Notices s_notices;
 
-// Whether there is one now. While something covers it, its time does not run.
-bool notice_now(int64_t now, bool covered) {
+// The one there is now, or "".
+std::string notice_now(int64_t now, bool covered) {
   std::lock_guard<std::mutex> lock(s_notice_mu);
-  if (now >= s_notice_until) s_notice_until = 0;
-  else if (covered) s_notice_until = now + kNoticeMs;
-  return s_notice_until != 0;
+  return s_notices.now(now, covered) ? s_notices.text() : std::string();
 }
 
 bool drop_notice() {
   std::lock_guard<std::mutex> lock(s_notice_mu);
-  const bool there = now_ms() < s_notice_until;
-  s_notice_until = 0;
-  return there;
+  return s_notices.now(now_ms(), false) && s_notices.drop();
 }
 
 std::mutex s_clock_mu;
@@ -480,7 +476,8 @@ void face_task(void*) {
   s_dirty = true;
 
   int gaze_x = 0, gaze_y = 0;
-  bool was_saying = false, drew_qr = false, drew_notice = false;
+  bool was_saying = false, drew_qr = false;
+  std::string drew_notice;
   std::string drew_clock;   // "" while the eyes are there
   int64_t next_clock = 0;
   HearingBars bars;
@@ -527,18 +524,20 @@ void face_task(void*) {
     }
     if (was_saying) { was_saying = false; s_dirty = true; }
 
-    // Not over the QR: that is somebody in the middle of something.
-    const bool notice = notice_now(now, s_ap_mode) && !s_ap_mode;
+    // Not over the QR, nor while somebody talks: there can be another one under the one
+    // that they saw.
+    bool covered = s_ap_mode;
+    {
+      std::lock_guard<std::mutex> lock(s_clock_mu);
+      covered |= s_clock.hearing(now);
+    }
+    std::string notice = notice_now(now, covered);
+    if (covered) notice.clear();
     if (notice != drew_notice) { drew_notice = notice; s_dirty = true; }
-    if (notice) {
+    if (!notice.empty()) {
       if (s_dirty) {
         s_dirty = false;
-        char text[sizeof s_notice_text];
-        {
-          std::lock_guard<std::mutex> lock(s_notice_mu);
-          memcpy(text, s_notice_text, sizeof text);
-        }
-        draw_text(text);
+        draw_text(notice.c_str());
       }
       vTaskDelay(pdMS_TO_TICKS(40));
       continue;
@@ -677,13 +676,12 @@ void face_task(void*) {
 
 }  // namespace
 
-void face_notice(const std::string& text) {
-  {
-    std::lock_guard<std::mutex> lock(s_notice_mu);
-    latin1::copy_display_text(s_notice_text, sizeof s_notice_text, text.c_str());
-    s_notice_until = now_ms() + kNoticeMs;
-  }
-  s_dirty = true;
+void face_notice(const std::string& text, bool until_seen) {
+  char shown[128];
+  latin1::copy_display_text(shown, sizeof shown, text.c_str());
+  if (!*shown) return;
+  std::lock_guard<std::mutex> lock(s_notice_mu);
+  s_notices.add(shown, now_ms(), until_seen ? 0 : kNoticeMs);
 }
 
 void face_hearing(float dbfs) {

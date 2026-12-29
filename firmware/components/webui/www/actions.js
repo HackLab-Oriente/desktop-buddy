@@ -1,6 +1,6 @@
-// The clock and the countdowns.
+// The clock, the countdowns and the reminders.
 
-import { change, config, el, loadConfig, request, restarting, saveConfig } from './buddy.js';
+import { change, config, el, loadConfig, openUp, request, restarting, saveConfig } from './buddy.js';
 import { browserZone, knowsZone, posixRule, zones } from './zone.js';
 import './terminal.js';
 
@@ -155,11 +155,92 @@ async function cancel(id) {
   await readTimers();
 }
 
+// ===== the reminders =====
+
+let reminders = null;   // as they came, or null while they are unknown or closed
+
+// "2026-12-30 08:00" is the owner's clock, whatever zone this browser is in: it is read
+// and compared as if it were UTC.
+function moment(at) {
+  const when = new Date(at.replace(' ', 'T') + ':00Z');
+  const parts = knowsZone(config.clock.zone) && new Intl.DateTimeFormat('en-US', {
+    timeZone: config.clock.zone, year: 'numeric', month: 'numeric', day: 'numeric',
+  }).formatToParts(new Date());
+  const today = parts && Object.fromEntries(parts.map(({ type, value }) => [type, Number(value)]));
+  const days = today && (Date.parse(at.slice(0, 10) + 'T00:00Z') - Date.UTC(today.year, today.month - 1, today.day)) / 86400000;
+  const hour = when.getUTCHours();
+  const minute = String(when.getUTCMinutes()).padStart(2, '0');
+  const time = config.clock.format === '12'
+    ? `${hour % 12 || 12}:${minute} ${hour < 12 ? 'a. m.' : 'p. m.'}` : `${hour}:${minute}`;
+  const year = today && when.getUTCFullYear() !== today.year ? ' ' + when.getUTCFullYear() : '';
+  const day = days === 0 ? 'Hoy' : days === 1 ? 'Mañana'
+    : `${DAYS[when.getUTCDay()]} ${when.getUTCDate()} ${MONTHS[when.getUTCMonth()]}${year}`;
+  return `${day}, ${time}`;
+}
+
+function drawReminders() {
+  const list = $('reminders');
+  $('closed').hidden = true;
+  // Only when something is different: a new button would lose the focus.
+  const now = JSON.stringify(reminders.map((r) => [r.id, r.text, moment(r.at)]));
+  if (list.dataset.shown === now) return;
+  list.dataset.shown = now;
+  list.replaceChildren(...reminders.map((r) => el('li', {},
+    el('div', {}, el('b', {}, r.text), el('span', {}, moment(r.at))),
+    el('button', { type: 'button', onclick: () => cancelReminder(r.id), ariaLabel: 'Cancelar el recordatorio: ' + r.text }, 'Cancelar'))));
+  if (!reminders.length) list.append(el('li', {}, 'No hay recordatorios.'));
+}
+
+async function readReminders(how) {
+  const message = $('reminders-message');
+  try {
+    const res = await how('/reminders', { cache: 'no-store', timeout: 5000 });
+    if (res.status === 401) {
+      // Not the PIN at once: opening a page should not light up the buddy's screen.
+      reminders = null;
+      $('reminders').replaceChildren();
+      delete $('reminders').dataset.shown;
+      $('closed').hidden = false;
+      return;
+    }
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    reminders = JSON.parse(res.text);
+    drawReminders();
+  } catch (err) {
+    console.error(err);
+    if (!reminders) message.textContent = 'No se pudieron leer los recordatorios.';
+  }
+}
+
+async function cancelReminder(id) {
+  if (cancelling) return;
+  cancelling = true;
+  const message = $('reminders-message');
+  message.textContent = '';
+  try {
+    const res = await change('/reminders', JSON.stringify({ cancel: id }));
+    if (res.status === 401) message.textContent = 'No se canceló: el buddy no sabe si eres tú.';
+    else if (!res.ok && res.status !== 404) throw new Error('HTTP ' + res.status);
+  } catch (err) {
+    console.error(err);
+    message.textContent = 'No se pudo cancelar. Revisa la conexión y vuelve a intentarlo.';
+  }
+  cancelling = false;
+  await readReminders(request);
+}
+
+$('open').addEventListener('click', () => {
+  $('reminders-message').textContent = '';
+  readReminders(openUp);
+});
+
 async function load() {
   $('problem').hidden = true;
+  $('reminders-message').textContent = '';
   try {
     await loadConfig();
     await readTimers();
+    await readReminders(request);
   } catch (err) {
     console.error(err);
     $('problem').hidden = false;
@@ -181,6 +262,8 @@ setInterval(async () => {
   if (reading || !config || (++ticks % 5 && !over)) return;
   reading = true;
   await readTimers();
+  // Now and then, and only once they are open.
+  if (reminders && ticks % 30 === 0) await readReminders(request);
   reading = false;
 }, 1000);
 

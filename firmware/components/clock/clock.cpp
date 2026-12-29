@@ -40,6 +40,11 @@ ClockText clock_text(const struct tm& now, bool twelve_hours) {
   return {time, date, !twelve_hours ? "" : hour < 12 ? "a. m." : "p. m."};
 }
 
+std::string clock_words(const struct tm& when, bool today) {
+  const ClockText text = clock_text(when, config_get().clock_format == "12");
+  return (today ? "" : text.date + ", ") + text.time + (text.half.empty() ? "" : " " + text.half);
+}
+
 bool clock_face(ClockText* out) {
   const Config config = config_get();
   struct tm now = {};

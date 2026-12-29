@@ -13,6 +13,7 @@
 #include "notes.h"
 #include "nvs.h"
 #include "pack.h"
+#include "reminders.h"
 #include "timers.h"
 
 std::map<std::string, std::string> g_nvs;
@@ -26,7 +27,8 @@ static int s_new_talks = 0;
 namespace buddy {
 void brain_new_talk() { s_new_talks++; }
 std::string pack_phrase(Phrase) { return ""; }
-bool clock_local(struct tm*) { return false; }
+static WallMinutes s_wall = 0;
+bool clock_local(struct tm* out) { *out = wall_tm(s_wall); return s_wall != 0; }
 bool clock_face(ClockText*) { return true; }
 uint32_t timers_add(uint32_t) { return ++s_timers; }
 bool timers_cancel(uint32_t) { return true; }
@@ -119,6 +121,30 @@ int main() {
   notes_answered();
   check(!asks(), "and then not for hours");
 
+  g_nvs.clear();   // the fake flash has one namespace, and the notes were in it
+  reminders_load();
+  const std::string cannot = "Eso no lo puedo hacer.";
+  check(answer(act("reminder", "2026-12-30 08:00 Llamar")) == "No sé qué hora es. Mira la página Acciones.",
+        "not without knowing the hour");
+  wall_parse("2026-12-29 21:00", &s_wall);
+  const auto reminders = [] {
+    std::string out;
+    for (const Reminder& r : reminders_list()) out += std::to_string(r.id) + " " + wall_text(r.when) + r.text + "|";
+    return out;
+  };
+  const size_t about = notes_list().size();
+  check(answer(act("reminder", "2026-12-30 08:00 Llamar")) == "Hecho." && reminders() == "1 2026-12-30 08:00Llamar|" &&
+            notes_list().size() == about, "a reminder, and no note");
+  check(actions_prompt().find("1. 2026-12-30 08:00 Llamar") != std::string::npos, "which goes with the next question");
+  check(answer(act("reminder", "2026-12-29 20:00 Tarde")) == cannot, "not for an hour that is gone");
+  check(answer(act("unremind", "1") + "," + act("reminder", "2026-12-29 08:00 Llamar")) == cannot &&
+            reminders() == "1 2026-12-30 08:00Llamar|", "a bad change loses nothing");
+  check(answer(act("reminder", "2026-12-30 09:00 Llamar") + "," + act("unremind", "1")) == "Hecho." &&
+            reminders() == "2 2026-12-30 09:00Llamar|", "changed, in either order");
+  check(answer(act("unremind", "7") + "," + act("reminder", "2026-12-30 10:00 Otra")) == "Hecho.", "of one that was told");
+  check(answer(act("unremind", "7")) == cannot, "nothing to cancel");
+  for (int i = 0; i < 18; i++) answer(act("reminder", "2026-12-31 10:00 " + std::to_string(i)));
+  check(answer(act("reminder", "2026-12-31 10:00 mas")) == "No me caben más recordatorios.", "full");
   std::printf(failed ? "%d FAILED\n" : "owner actions: all tests passed\n", failed);
   return failed != 0;
 }

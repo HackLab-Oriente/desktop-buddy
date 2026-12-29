@@ -75,7 +75,7 @@ pack, y responden 401 como `/config`. Además:
 `zero` no se modifica: el primer cambio, también el de `POST /reflex`, lo copia a
 un pack nuevo (`mi-buddy`) y lo deja activo.
 
-### Hablarle y ver los temporizadores
+### Hablarle y ver los temporizadores y recordatorios
 
 El comando `/pregunta` de la terminal y la página `/actions` usan estas rutas.
 
@@ -85,10 +85,12 @@ El comando `/pregunta` de la terminal y la página `/actions` usan estas rutas.
 | `GET /ask?id=…` | 202 mientras piensa, 200 y lo que contestó, o 502 y la razón. 404 si ya no la recuerda: guarda las últimas diez |
 | `GET /timers` | las cuentas atrás, la que termina antes primero: `[{"id": 3, "total": 600, "left": 372}]`, en segundos |
 | `POST /timers` | `{"cancel": 3}` cancela la de ese `id`. 404 si ya no está |
+| `GET /reminders` | los recordatorios, el próximo primero: `[{"id": 2, "at": "2026-12-30 08:00", "text": "Llamar a mamá"}]`. `at` es la hora del reloj del dueño, sin zona. Pide haber entrado |
+| `POST /reminders` | `{"cancel": 2}` cancela el de ese `id`. 404 si ya no está, 500 `not saved` si falló la memoria y sigue puesto |
 
 **Solo estas preguntas, y las que se hacen de viva voz, pueden hacer algo.** Claude contesta con palabras y con una
 lista de acciones, y el firmware las revisa contra una lista cerrada: hoy, poner o
-cancelar un temporizador, mostrar o quitar el reloj, y apuntar u olvidar algo de su
+cancelar un temporizador o un recordatorio, mostrar o quitar el reloj, y apuntar u olvidar algo de su
 dueño. Lo que un pack pregunta con
 `buddy.ask()` va sin esa lista, porque puede llevar el texto de cualquier tarjeta.
 
@@ -101,9 +103,22 @@ dicen a Claude que solo haga lo que pide el dueño, y eso ayuda, no lo garantiza
 Por eso una acción con consecuencias de verdad, como abrir una puerta, necesita una
 confirmación que no pase por el modelo.
 
-Los dos `POST` piden `content-type: application/json` y, como `GET /ask`,
-responden 401 a quien no ha entrado. Los temporizadores no se guardan en flash: un
+Los tres `POST` piden `content-type: application/json` y, como `GET /ask` y
+`GET /reminders`, responden 401 a quien no ha entrado. Los temporizadores no se guardan en flash: un
 reinicio los borra. Caben ocho, de un día como máximo.
+
+Los recordatorios sí se guardan, en NVS, en el espacio `reminders`: siguen ahí al reiniciar
+o al cambiar de pack, y BOOT 10 s los borra. Caben veinte, de 120 bytes de texto cada uno, y
+no se repiten solos.
+
+- **Guardan la hora que marca el reloj, no un instante.** Si el dueño cambia de zona
+  horaria, «a las ocho» sigue siendo a las ocho donde esté.
+- **Si el buddy estaba apagado a esa hora, avisa al volver**, en cuanto sabe qué hora es, y
+  dice que llega tarde. Sin zona horaria no se puede poner ninguno.
+- **Se borran al avisar.** El texto se queda en la pantalla hasta que alguien toque el
+  buddy o le hable, pero un reinicio justo entonces ya no lo repite.
+- **Viajan a Claude con cada pregunta del dueño**, como las notas, y con ninguna otra. Un
+  reflejo solo oye que tocaba alguno.
 
 ### Lo que sabe de su dueño
 
@@ -479,13 +494,13 @@ firmware solo pone el valor de fábrica:
 
 | modo | qué pide para escribir | para quién |
 |---|---|---|
-| `none` | nada | red de casa, y el modo de trabajo mientras desarrollamos. Cualquiera en esa red puede poner su propia clave de voz, y entonces recibe en su cuenta lo que le dices al buddy. También puede preguntarle por `POST /ask` de qué hablaron, aunque fuera de viva voz, y leer y cambiar lo que sabe de ti |
+| `none` | nada | red de casa, y el modo de trabajo mientras desarrollamos. Cualquiera en esa red puede poner su propia clave de voz, y entonces recibe en su cuenta lo que le dices al buddy. También puede preguntarle por `POST /ask` de qué hablaron, aunque fuera de viva voz, y leer y cambiar lo que sabe de ti y tus recordatorios |
 | `pin` | un PIN de 6 dígitos que sale **en la pantalla** | un taller, un congreso: presencia física como factor |
 | `password` | una contraseña que el dueño fija en la configuración | quien administra su buddy sin estar delante |
 
 Las lecturas no piden nada en ningún modo; el selector cubre las escrituras. La
-excepción son `GET /ask` y `GET /notes`: lo que el buddy le contesta al dueño, y lo que
-sabe de él, no es para toda la red.
+excepción son `GET /ask`, `GET /notes` y `GET /reminders`: lo que el buddy le contesta al dueño, lo que
+sabe de él y lo que tiene que recordarle no es para toda la red.
 En el modo `none` sí lo puede leer cualquiera. `GET /timers` solo dice cuánto falta.
 `GET /config` no devuelve secretos, así que no hay nada que proteger ahí. `GET
 /pack`, `GET /packs/file` y `GET /reflex` sí llevan texto del dueño: la página avisa de no poner
@@ -503,7 +518,7 @@ manda sobre eso.
 ### Cómo se entra
 
 `POST /reflex`, `POST /config`, `POST /pack`, `POST /pack/try`, `POST /packs`,
-`POST /ask`, `GET /ask`, `POST /timers`, `GET /notes`, `POST /notes` y
+`POST /ask`, `GET /ask`, `POST /timers`, `GET /reminders`, `POST /reminders`, `GET /notes`, `POST /notes` y
 `POST /packs/file` contestan 401 con `pin` o `password` a un navegador que no ha entrado. Las páginas lo preguntan ahí mismo y repiten el
 envío. `/pin` y `/login` también piden `content-type: application/json`:
 

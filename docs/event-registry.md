@@ -93,6 +93,7 @@ web que los reciba en vivo, o si un evento necesita datos dentro de otros datos.
 | `nfc.gone` | — | rc522 | la tarjeta salió del campo |
 | `time.synced` | — | net | reloj puesto en hora por primera vez. Una vez por arranque, y puede llegar mucho después de `boot.ready` si el WiFi tarda |
 | `timer.done` | cuánto duraba, en segundos (`"600"`) | timers | terminó una cuenta atrás. Se piden hablándole al buddy, de viva voz o desde la terminal web. El firmware ya lo dice, también en voz alta si la tiene, con la frase del pack si trae una ([`phrases`](pack-format.md#las-frases-del-firmware)), y la deja en la pantalla hasta que alguien toque el buddy o le hable, un minuto como máximo. Un reflejo puede sumar algo, no hace falta que avise |
+| `timer.reminder` | — | reminders | llegó la hora de uno o varios recordatorios del dueño, o el buddy volvió después de esa hora. **No dice cuáles ni qué dicen.** El firmware ya los dice, con la frase del pack si trae una, y cada uno se queda en la pantalla hasta que alguien toque el buddy o le hable |
 | `timer.idle` | — | timers | cinco minutos sin nadie: ni un toque, ni una tarjeta, ni nadie que le hable, ni una pregunta del dueño |
 | `timer.active` | — | timers | volvió alguien. **Va en pareja con `timer.idle`** y sale una sola vez por cada uno |
 

@@ -115,6 +115,7 @@ Un nombre que no existe no rompe nada: la cara o el anillo se quedan como estaba
 | `pack.failed` | id del pack | se pidió otro pack y no se pudo, o reinició la placa y volvió este |
 | `boot.ready` | vacío | terminó de arrancar |
 | `timer.done` | cuánto duraba, en segundos | terminó un temporizador que pidió el dueño. El buddy ya lo dice solo |
+| `timer.reminder` | vacío | toca un recordatorio del dueño. El buddy ya lo dice solo, y no te dice cuál es |
 | `timer.idle` | vacío | cinco minutos sin nadie. Sale el reloj, si el dueño lo quiere; `buddy.emit("face.clock", "off")` aquí deja la cara, y quita también el que el dueño haya pedido. Con `"on"` el reloj sigue después de cada respuesta; con `"idle"` se va cuando alguien habla |
 | `timer.active` | vacío | volvió alguien, después de `timer.idle` |
 | `time.synced` | vacío | el reloj quedó en hora, una vez por arranque |
@@ -318,7 +319,7 @@ juntando pedazos de las suyas. Con pocas frases no inventa nada: hacen falta
 decenas que compartan palabras. Todos los ajustes están en el
 [formato de los packs](../docs/pack-format.md#markov-como-segunda-fuente-de-frases).
 
-### Qué cara pone mientras escucha y piensa, y cuando suena un temporizador
+### Qué cara pone mientras escucha y piensa, y cuando suena un temporizador o un recordatorio
 
 En `pack.json`. Los valores son nombres de caras del pack, y los tres son opcionales:
 
@@ -337,7 +338,7 @@ El firmware lo dice en español. `phrases`, en `pack.json`, lo cambia:
 "phrases": { "timer": "¡Tiempo! {time}", "cannot": "Eso no lo puedo hacer." }
 ```
 
-Están todas en el [formato de los packs](../docs/pack-format.md#las-frases-del-firmware).
+La de un recordatorio es `reminder`, y `{text}` es lo que hay que recordar. Están todas en el [formato de los packs](../docs/pack-format.md#las-frases-del-firmware).
 
 ### Si algo está mal escrito
 

@@ -203,7 +203,7 @@ expresiones del pack usar ([#74](https://github.com/HackLab-Oriente/desktop-budd
 "moments": { "listening": "surprised", "thinking": "curious", "timer": "happy" }
 ```
 
-- `timer`: cuando termina un temporizador (`timer.done`). Se queda puesta, como la
+- `timer`: cuando termina un temporizador (`timer.done`) o toca un recordatorio (`timer.reminder`). Se queda puesta, como la
   de una respuesta.
 - `listening`: mientras escucha (`voice.listening`), también si sigue escuchando después
   de responder. Si el buddy atiende a «Hey,
@@ -234,14 +234,22 @@ personaje, o por las de otro idioma:
   "cannot": "Eso no lo puedo hacer.",
   "timers_full": "No puedo contar más tiempos a la vez.",
   "no_clock": "No sé qué hora es.",
-  "not_noted": "Eso no lo pude apuntar."
+  "not_noted": "Eso no lo pude apuntar.",
+  "reminder": "Recuerda: {text}",
+  "reminder_late": "Aviso atrasado, {time}: {text}",
+  "reminders_full": "No me caben más recordatorios."
 }
 ```
 
 - `timer`: terminó un temporizador. `{time}` es lo que duraba, como `10:00`.
 - `cannot`: el dueño pidió algo que no se pudo hacer. `timers_full`: ya hay ocho
   temporizadores. `no_clock`: no sabe la hora, o el dueño eligió no mostrarla.
-  `not_noted`: no pudo guardar algo sobre su dueño.
+  `not_noted`: no pudo guardar algo sobre su dueño. `reminders_full`: ya hay veinte
+  recordatorios.
+- `reminder`: toca un recordatorio. `{text}` es lo que hay que recordar; si la frase no lo
+  lleva, va detrás. `reminder_late`: su hora pasó hace más de cinco minutos, porque el buddy
+  estaba apagado. `{time}` es esa hora, `8:00`, con la fecha si fue otro día. Las dos
+  aceptan los dos huecos. En la pantalla caben 127 bytes: una frase corta deja sitio al texto.
 - Todas son opcionales, de 120 bytes como máximo.
 
 Los días y los meses del reloj son texto del sistema y salen en español.

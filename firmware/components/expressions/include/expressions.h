@@ -32,9 +32,10 @@ namespace buddy {
 void face_start();
 
 // What must not go by unseen: on the screen until somebody touches the buddy or talks to it, for a
-// minute at most. By call, because a full bus drops events. From any task; it does
+// minute at most unless it is `until_seen`. With several the last one is first, and each
+// touch takes one. By call, because a full bus drops events. From any task; it does
 // not wait for a frame.
-void face_notice(const std::string& text);
+void face_notice(const std::string& text, bool until_seen = false);
 
 // How loud it is while the buddy listens, in dBFS, for the ring around
 // the eyes or the bars on the clock. By call: thirty a second would fill the bus. From

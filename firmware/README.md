@@ -178,6 +178,7 @@ components/markov/       el generador que las recombina (librería C)
 components/brain/        contrato de cerebro: adaptador cloud (Claude)
 components/actions/      lo que el buddy hace cuando se lo pide su dueño: una lista cerrada
 components/notes/        lo que sabe de su dueño: en NVS, suyo y no del pack
+components/reminders/    recordatorios con fecha y hora: en NVS, como las notas
 components/voice/        micrófono, parlante y los servicios que oyen y hablan (opcional)
 components/timers/       cuentas atrás, y si hay alguien cerca
 components/clock/        la hora local

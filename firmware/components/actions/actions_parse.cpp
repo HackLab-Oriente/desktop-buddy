@@ -1,8 +1,10 @@
 #include "actions.h"
 
 #include <cstring>
+#include <string_view>
 
 #include "timer_set.h"
+#include "wall_time.h"
 
 namespace buddy {
 namespace {
@@ -42,6 +44,19 @@ bool parse_one(const cJSON* item, Action* out) {
     out->what = Action::Do::kForget;
     return number(value->valuestring, &out->value);
   }
+  if (strcmp(what->valuestring, "reminder") == 0) {
+    out->what = Action::Do::kReminder;
+    const std::string_view all = value->valuestring;   // "2026-12-30 08:00 Llamar a mamá"
+    if (all.size() < kWallText + 2 || all[kWallText] != ' ' ||
+        !wall_parse(all.substr(0, kWallText), &out->value))
+      return false;
+    out->text = all.substr(kWallText + 1);   // reminders_add() says whether it is one
+    return true;
+  }
+  if (strcmp(what->valuestring, "unremind") == 0) {
+    out->what = Action::Do::kUnremind;
+    return number(value->valuestring, &out->value);
+  }
   if (strcmp(what->valuestring, "clock") == 0) {
     out->what = Action::Do::kClock;
     out->value = strcmp(value->valuestring, "on") == 0;
@@ -52,7 +67,9 @@ bool parse_one(const cJSON* item, Action* out) {
 
 }  // namespace
 
-std::vector<std::string> actions_names() { return {"timer", "cancel", "clock", "remember", "forget"}; }
+std::vector<std::string> actions_names() {
+  return {"timer", "cancel", "clock", "remember", "forget", "reminder", "unremind"};
+}
 
 bool actions_parse(const cJSON* list, std::vector<Action>* out) {
   out->clear();
