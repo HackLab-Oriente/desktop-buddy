@@ -36,6 +36,7 @@
 #include "config.h"
 #include "expressions.h"
 #include "face_model.h"
+#include "follow_up.h"
 #include "lines.h"
 #include "moments.h"
 #include "mood_model.h"
@@ -56,6 +57,7 @@
 #include "esp_log.h"
 #include "esp_mac.h"
 #include "esp_system.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "mbedtls/platform.h"
@@ -228,6 +230,7 @@ void load_config() {
       .elevenlabs_voice = "g7LVvkPWALzPxOQbF6OE",
       .openai_key = CONFIG_BUDDY_OPENAI_API_KEY,
       .openai_voice = "marin",
+      .follow_up = "question",
       .clock_zone = "",   // unknown: the page takes it from the browser
       .clock_tz = "",
       .clock_format = "24",
@@ -246,6 +249,19 @@ buddy::SpeechAccess speech_access(std::string buddy::Config::*provider) {
   return {openai ? buddy::SpeechProvider::kOpenAi : buddy::SpeechProvider::kElevenLabs,
           openai ? config.openai_key : config.elevenlabs_key, packs.empty() ? own : packs,
           buddy::pack_language(), packs.empty() ? std::string() : own};
+}
+
+// The last question by voice. Only voice's task touches it.
+uint32_t s_voice_asked = 0;
+int64_t s_voice_asked_us = 0;
+
+// The answer to that question, once and soon: a reflex can say the same words later.
+bool goes_on(const std::string& said) {
+  if (esp_timer_get_time() - s_voice_asked_us > 60 * 1000000LL ||
+      !buddy::brain_owner_said(s_voice_asked, said))
+    return false;
+  s_voice_asked = 0;
+  return buddy::follows_up(buddy::config_get().follow_up, said);
 }
 #endif
 
@@ -524,8 +540,11 @@ extern "C" void app_main() {
       .speaking = [] { return speech_access(&buddy::Config::tts); },
       .online = buddy::wifi_online,
       .ask = [](const std::string& text) {
-        buddy::brain_ask_owner(text);   // it publishes its own errors
+        s_voice_asked = 0;
+        s_voice_asked_us = esp_timer_get_time();
+        buddy::brain_ask_owner(text, &s_voice_asked);   // it publishes its own errors
       },
+      .goes_on = goes_on,
       .level = buddy::face_hearing,
   });
 #endif

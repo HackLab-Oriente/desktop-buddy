@@ -70,7 +70,7 @@ misma llamada.
 
 - **La grabación se envía mientras hablas.** El POST se abre al pulsar, con el
   cuerpo en trozos, así que la conexión y la subida ya están hechas cuando sueltas.
-  Soltar el botón es el fin de la frase. Con «Hey, Buddy» lo es un segundo de silencio,
+  Soltar el botón es el fin de la frase. Sin botón lo es un segundo de silencio,
   y ese segundo se suma a la espera.
 - **La conexión se queda abierta** entre un turno y el siguiente.
 - **Empieza a sonar con 0,2 s de audio**, mientras llega el resto.

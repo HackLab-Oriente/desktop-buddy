@@ -38,6 +38,7 @@ constexpr Stored kStored[] = {
     {"eleven.voice", "voice", &Config::elevenlabs_voice, &ConfigChange::elevenlabs_voice},
     {"openai.key", "voice", &Config::openai_key, &ConfigChange::openai_key},
     {"openai.voice", "voice", &Config::openai_voice, &ConfigChange::openai_voice},
+    {"voice.follow", "voice", &Config::follow_up, &ConfigChange::follow_up},
     {"clock.zone", "clock", &Config::clock_zone, &ConfigChange::clock_zone},
     {"clock.tz", "clock", &Config::clock_tz, &ConfigChange::clock_tz},
     {"clock.format", "clock", &Config::clock_format, &ConfigChange::clock_format},
@@ -69,6 +70,10 @@ bool model_ok(const std::string& s) {
 
 bool provider_ok(const std::string& s) {
   return s.empty() || s == "elevenlabs" || s == "openai";
+}
+
+bool follow_up_ok(const std::string& s) {
+  return s.empty() || s == "always" || s == "question" || s == "off";
 }
 
 // It goes into a URL, and back to anyone on the network: not a key pasted in the wrong field.
@@ -217,6 +222,8 @@ struct Reader {
         if (!text(item, "voice.stt", provider_ok, &change.stt)) return false;
       } else if (key == "tts") {
         if (!text(item, "voice.tts", provider_ok, &change.tts)) return false;
+      } else if (key == "follow_up") {
+        if (!text(item, "voice.follow_up", follow_up_ok, &change.follow_up)) return false;
       } else if (key == "elevenlabs") {
         if (!speech_provider(item, "voice.elevenlabs.api_key", "voice.elevenlabs.voice",
                              "voice.elevenlabs", &change.elevenlabs_key, &change.elevenlabs_voice))

@@ -344,4 +344,9 @@ OwnerAnswer brain_owner_answer(uint32_t id) {
   return id && slot.id == id ? slot.answer : OwnerAnswer{};
 }
 
+bool brain_owner_said(uint32_t id, const std::string& words) {
+  const OwnerAnswer answer = brain_owner_answer(id);
+  return answer.state == OwnerAnswer::State::kSaid && cut_text(words, kMaxAnswer) == answer.text;
+}
+
 }  // namespace buddy

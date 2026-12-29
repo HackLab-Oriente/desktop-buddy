@@ -23,7 +23,7 @@ void check(bool ok, const std::string& what) {
 }
 
 const Config kFactory = {"buddy-a3f2", "claude-haiku-5-5", "", "pin", "", "zero",
-                         "elevenlabs", "elevenlabs", "", "voz1", "", "marin",
+                         "elevenlabs", "elevenlabs", "", "voz1", "", "marin", "question",
                          "", "", "24", "idle", "line"};
 
 ConfigChange parsed(const std::string& json) {
@@ -126,6 +126,11 @@ int main() {
   check(config_get().stt == "openai" && config_get().openai_key == "oa-1", "and they survive a restart");
   refused(R"({"voice":{"stt":"opanai"}})", "voice.stt");
   refused(R"({"voice":{"tts":1}})", "voice.tts");
+  refused(R"({"voice":{"follow_up":"yes"}})", "voice.follow_up");
+  check(applied(R"({"voice":{"follow_up":"always"}})") == "voice" && config_get().follow_up == "always",
+        "listening again after an answer");
+  check(applied(R"({"voice":{"follow_up":""}})") == "voice" && config_get().follow_up != "always",
+        "and back to the factory value");
   refused(R"({"voice":{"api_key":")" + secret + "\"}}", "voice");
   refused(R"({"voice":{"openai":")" + secret + "\"}}", "voice.openai");
   refused(R"({"voice":{"openai":{"key":")" + secret + "\"}}}", "voice.openai");

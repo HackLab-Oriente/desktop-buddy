@@ -99,5 +99,7 @@ struct OwnerAnswer {
 };
 // Of the last few questions.
 OwnerAnswer brain_owner_answer(uint32_t id);
+// Whether these are the words that answered it, whole: a long answer is not kept whole.
+bool brain_owner_said(uint32_t id, const std::string& words);
 
 }  // namespace buddy

@@ -181,6 +181,7 @@ imposible de retrofitear después.
   "voice": {
     "stt": "elevenlabs",
     "tts": "elevenlabs",
+    "follow_up": "question",
     "elevenlabs": { "voice": "(voice ID)", "api_key": "(solo escritura)" },
     "openai":     { "voice": "marin",      "api_key": "(solo escritura)" }
   },
@@ -204,6 +205,10 @@ frase no se pudo pronunciar trae además `problem`, con las palabras de
 en uso trae su propia voz, sale en `voice.elevenlabs.pack_voice` o en
 `voice.openai.pack_voice`, solo de lectura: se cambia con `POST /pack`. `voice.pack_refused` dice que el
 proveedor no pudo usarla y que por diez minutos suena la de aquí.
+
+**`voice.follow_up` dice si sigue escuchando después de responder**, sin botón y sin
+«Hey, Buddy»: `question` (de fábrica, solo si la respuesta termina en pregunta), `always` u
+`off`. Solo cuenta la respuesta a algo dicho por voz, no lo que diga un reflejo.
 
 **Los proveedores se validan contra una lista, no son texto libre.** Una errata
 en `"opanai"` no debe descubrirse como un 401 raro tres capas más abajo; se
@@ -238,7 +243,7 @@ plano, con una tabla de traducción:
 | `auth.mode` | `auth.mode` | | `auth.password` | `auth.pass` |
 | `clock.zone` | `clock.zone` | | `clock.tz` | `clock.tz` |
 | `clock.format` | `clock.format` | | `clock.show` | `clock.show` |
-| `clock.style` | `clock.style` | | | |
+| `clock.style` | `clock.style` | | `voice.follow_up` | `voice.follow` |
 
 `wifi.unproven` ya existe y no es configuración: es estado interno, dice que la
 red nueva, puesta en los ajustes, todavía no conectó nunca. `GET /config` no lo devuelve.
