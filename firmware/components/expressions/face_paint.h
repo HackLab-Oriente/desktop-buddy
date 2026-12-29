@@ -23,6 +23,10 @@ constexpr int CX = 120, CY = 120;
 // angry eyes — the reason angry/sad/suspicious looked broken since the PoC.
 constexpr float kBrowDepth = 0.24f;
 
+// Not fminf() and fmaxf(): those are calls into the library, and per pixel that is a third
+// of an eye. Nor a division, which the S3 does in software.
+inline float lesser(float a, float b) { return a < b ? a : b; }
+inline float greater(float a, float b) { return a > b ? a : b; }
 inline float clampf(float v, float a, float b) { return v < a ? a : (v > b ? b : v); }
 
 constexpr uint16_t rgb(int r, int g, int b) {
@@ -42,7 +46,7 @@ inline uint16_t from_store(uint16_t stored) { return __builtin_bswap16(stored); 
 // truncation turns the bands into a stipple the eye reads as smooth.
 inline uint16_t rgb_dither(int x, int y, float rf, float gf, float bf) {
   static const uint8_t kBayer[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
-  const float t = (kBayer[((y & 3) << 2) | (x & 3)] - 7.5f) / 15.0f;
+  const float t = (kBayer[((y & 3) << 2) | (x & 3)] - 7.5f) * (1.f / 15.0f);
   const int r = static_cast<int>(clampf(rf + t * 12.0f, 0.f, 255.f));
   const int g = static_cast<int>(clampf(gf + t * 6.0f, 0.f, 255.f));
   const int b = static_cast<int>(clampf(bf + t * 12.0f, 0.f, 255.f));
@@ -91,20 +95,26 @@ inline float round_box(float x, float y, float hw, float hh, float r) {
   float outside;
   if (qx > 0.f) outside = (ay > 0.f) ? sqrtf(qx * qx + ay * ay) : qx;
   else outside = ay;
-  return outside + fminf(fmaxf(qx, qy), 0.f) - r;
+  return outside + lesser(greater(qx, qy), 0.f) - r;
 }
 
 // Straight pieces: a closed outline, or lines with a thickness.
 struct Lines {
   static constexpr int kMax = 16;
-  struct Piece { float x0, y0, x1, y1; } piece[kMax];
+  struct Piece {
+    float x0, y0, x1, y1;
+    float per_len2, slope;   // 1 / length squared, and x per y
+  } piece[kMax];
   int n = 0;
   float radius = 0.f;    // of the lines; 0 is a filled outline
   float px = 0.f, py = 0.f;
 
   void move(float x, float y) { px = x; py = y; }
   void line(float x, float y) {
-    if (n < kMax) piece[n++] = {px, py, x, y};
+    if (n < kMax) {
+      const float ex = x - px, ey = y - py, len2 = ex * ex + ey * ey;
+      piece[n++] = {px, py, x, y, len2 > 0.f ? 1.f / len2 : 0.f, ey != 0.f ? ex / ey : 0.f};
+    }
     move(x, y);
   }
   void quad(float cx, float cy, float x, float y, int steps) {
@@ -129,12 +139,11 @@ struct Lines {
     for (int i = 0; i < n; i++) {
       const Piece& p = piece[i];
       const float ex = p.x1 - p.x0, ey = p.y1 - p.y0, wx = x - p.x0, wy = y - p.y0;
-      const float len = ex * ex + ey * ey;
-      const float t = len > 0.f ? clampf((wx * ex + wy * ey) / len, 0.f, 1.f) : 0.f;
+      const float t = clampf((wx * ex + wy * ey) * p.per_len2, 0.f, 1.f);
       const float dx = wx - ex * t, dy = wy - ey * t;
-      best = fminf(best, dx * dx + dy * dy);
+      best = lesser(best, dx * dx + dy * dy);
       // Even-odd: how many edges are to one side.
-      if ((p.y0 > y) != (p.y1 > y) && wx < ex * wy / ey) inside = !inside;
+      if ((p.y0 > y) != (p.y1 > y) && wx < wy * p.slope) inside = !inside;
     }
     const float d = sqrtf(best);
     return radius > 0.f ? d - radius : inside ? -d : d;
@@ -170,7 +179,7 @@ inline Lines eye_outline(EyeShape shape, float w, float h) {
       break;
     case EyeShape::Round: break;
   }
-  if (!has_lids(shape)) l.radius = fmaxf(3.f, w * 0.085f);
+  if (!has_lids(shape)) l.radius = greater(3.f, w * 0.085f);
   return l;
 }
 
@@ -201,7 +210,7 @@ inline void paint_eye(uint16_t* fb, const Emotion& em, int side, int open_pct, i
   // down to meet it. Shrinking about the centre reads as a squash, not a blink.
   const float cx = box.cx, cy = (box.cy + box.full / 2) - open / 2;
   const float hw = eyeW / 2, hh = open / 2;
-  const float r = fminf(eyeW * (e.corner / 100.f), fminf(hh, hw));
+  const float r = lesser(eyeW * (e.corner / 100.f), lesser(hh, hw));
   const bool lids = has_lids(e.shape);
   const float browAmt = e.brow != 0 && lids ? open * kBrowDepth : 0.f;
   // The squint must shrink with the eye. As an absolute offset it sat above
@@ -226,6 +235,7 @@ inline void paint_eye(uint16_t* fb, const Emotion& em, int side, int open_pct, i
   const uint16_t glow_col = rgb(static_cast<int>(r1) / 4, static_cast<int>(g1) / 4, static_cast<int>(b1) / 4);
   const float span = open < 1.f ? 1.f : open;
 
+  const float per_span = 1.f / span, per_w = 1.f / eyeW;
   const float gm = 10;  // glow margin
   const float bw = hw * 1.12f + outline.radius, bh = hh * 1.12f + outline.radius;   // the star sticks out
   const float ex = fabsf(co) * bw + fabsf(si) * bh + gm, ey = fabsf(si) * bw + fabsf(co) * bh + gm;
@@ -251,7 +261,7 @@ inline void paint_eye(uint16_t* fb, const Emotion& em, int side, int open_pct, i
     // a dark block where the squint should have shown black.
     float cut = 1.f;
     if (browAmt > 0.f) {
-      const float t = clampf((lx + hw) / eyeW, 0.f, 1.f);
+      const float t = clampf((lx + hw) * per_w, 0.f, 1.f);
       const bool deep_right = (e.brow > 0) == (side == 0);
       const float frac = deep_right ? t : 1.f - t;
       cut *= clampf(ly + hh - browAmt * frac + 0.5f, 0.f, 1.f);
@@ -260,10 +270,10 @@ inline void paint_eye(uint16_t* fb, const Emotion& em, int side, int open_pct, i
     if (cut <= 0.f) return;
 
     const float ecov = clampf(0.5f - d, 0.f, 1.f) * cut;
-    const float gcov = clampf((7.f - d) / 7.f, 0.f, 1.f) * 0.5f * cut;
+    const float gcov = clampf((7.f - d) * (1.f / 7.f), 0.f, 1.f) * 0.5f * cut;
     uint16_t col = 0;
     if (ecov > 0.f) {
-      const float t = clampf((ly + hh) / span, 0.f, 1.f);
+      const float t = clampf((ly + hh) * per_span, 0.f, 1.f);
       col = white ? 0xFFFF
                   : rgb_dither(x, y, r1 + (r2 - r1) * t, g1 + (g2 - g1) * t, b1 + (b2 - b1) * t);
     }
@@ -281,7 +291,7 @@ inline float under_eyes(const EyeStyle& e) { return CY + e.y + e.height * S / 2 
 
 inline void paint_mouth(uint16_t* fb, const Emotion& em, int gx, int gy) {
   if (em.mouth == Mouth::None) return;
-  const float cx = CX + gx, cy = fminf(under_eyes(em.eye) + 6, H - 28) + gy;
+  const float cx = CX + gx, cy = lesser(under_eyes(em.eye) + 6, H - 28) + gy;
   const uint16_t col = em.fill == Fill::Rainbow ? 0xFFFF : rgb(em.r, em.g, em.b);
   Lines l;
   l.radius = 2.5f;
@@ -370,15 +380,15 @@ inline void paint_live(uint16_t* fb, const Emotion& em, int open_pct, int gx, in
   if (em.pupil == Pupil::None || !has_lids(em.eye.shape)) return;
   for (int side = 0; side < (em.eye.count == 1 ? 1 : 2); side++) {
     const EyeBox b = eye_box(em.eye, side, open_pct, gx, gy);
-    const float q = fminf(b.w, b.full) * em.pupil_size / 100.f;
-    const float rx = fmaxf(1.f, em.pupil == Pupil::Slit ? q * 0.2f : q / 2);
-    const float ry = fmaxf(1.f, em.pupil == Pupil::Slit ? b.full * 0.42f : q / 2);
+    const float q = lesser(b.w, b.full) * em.pupil_size / 100.f;
+    const float rx = greater(1.f, em.pupil == Pupil::Slit ? q * 0.2f : q / 2);
+    const float ry = greater(1.f, em.pupil == Pupil::Slit ? b.full * 0.42f : q / 2);
     // It goes further than the eye does, and never out of it.
-    const float mx = fmaxf(0.f, b.w / 2 - rx), my = fmaxf(0.f, b.full / 2 - ry);
+    const float mx = greater(0.f, b.w / 2 - rx), my = greater(0.f, b.full / 2 - ry);
     const float cx = b.cx + clampf(gx * 0.9f, -mx, mx), cy = b.cy + clampf(gy * 0.9f, -my, my);
     // A root for each pixel of a big pupil costs more than the push to the panel,
     // so only its edge has one.
-    const float edge = fminf(rx, ry), kx = 1.f / (rx * rx), ky = 1.f / (ry * ry);
+    const float edge = lesser(rx, ry), kx = 1.f / (rx * rx), ky = 1.f / (ry * ry);
     const float solid = edge > 0.5f ? (1.f - 0.5f / edge) * (1.f - 0.5f / edge) : 0.f;
     const float none = (1.f + 0.5f / edge) * (1.f + 0.5f / edge);
     const uint16_t dark = rgb(11, 13, 14);
