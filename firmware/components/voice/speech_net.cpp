@@ -30,10 +30,10 @@ constexpr int kEarlyTimeoutMs = 4000;
 // How long a realtime connection is kept for the next sentence: while there is a
 // conversation, which the brain also forgets after five minutes. OpenAI ends a
 // session after an hour.
-// How long it has to answer a ping. A lost packet is sent again after 1.5 s.
-constexpr int kPingMs = 2000;
 constexpr int64_t kIdleUs = 5 * 60 * 1000000LL;
 constexpr int64_t kSessionUs = 50 * 60 * 1000000LL;
+// How long it has to answer a ping. A lost packet is sent again after 1.5 s.
+constexpr int kPingMs = 2000;
 
 // What is kept of a transcript: 30 s of talking is 1 KB, and ElevenLabs sends
 // 20 KB more with the timing of each word. Those are read and thrown away, so
