@@ -38,8 +38,7 @@ En el S3 los ojos van **cacheados**: el SDF cuesta 40–100 ms por frame, pero
 la imagen solo cambia al parpadear o cambiar de emoción — una sacada es una
 *traslación* de una imagen que no cambió. Renderizar una vez por (emoción,
 apertura) en tres sprites PSRAM y blitear con offset de mirada lo lleva de 13
-a 33 fps medidos, píxel por píxel idéntico. Mientras el buddy
-escucha, los ojos siguen la voz a cualquier altura y no salen de ese caché. Todo se midió primero en
+a 33 fps medidos, píxel por píxel idéntico. Todo se midió primero en
 [../spikes/lovyangfx-gc9a01/](../spikes/lovyangfx-gc9a01/README.md), que
 registra las trampas — la principal: **LovyanGFX guarda los sprites de 16 bpp
 en big-endian**; escribir little-endian nativo en `getBuffer()` convierte los
