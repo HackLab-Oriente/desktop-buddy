@@ -93,7 +93,7 @@
 <div class="pillrow">
   <span class="pill ok">mic + parlante verificados en placa</span>
   <span class="pill pending">handshake TLS sin medir (#25)</span>
-  <span class="pill pending">voz de punta a punta escrita, sin probar en placa</span>
+  <span class="pill ok">voz de punta a punta probada en placa, con OpenAI</span>
 </div>
 
 <h2>Un solo bus I2S, half-duplex a propósito</h2>
@@ -224,7 +224,7 @@
 </table></div>
 
 <h2>Pipeline texto&ndash;voz&ndash;texto: qué está armado</h2>
-<p>La mitad <strong>local</strong> (capturar, mutear, reproducir) ya corre en hardware. La mitad <strong>de nube</strong> está en <code>firmware/components/voice/</code> y falta probarla en la placa.</p>
+<p>La mitad <strong>local</strong> (capturar, mutear, reproducir) ya corre en hardware. La mitad <strong>de nube</strong> está en <code>firmware/components/voice/</code>, probada en la placa con OpenAI; con ElevenLabs, solo desde una computadora.</p>
 <div class="tablewrap"><table>
   <thead><tr><th>Etapa</th><th>Proveedor</th><th>Estado</th></tr></thead>
   <tbody>
@@ -251,7 +251,7 @@ idf.py -p /dev/ttyACM0 flash monitor</div>
   <li><span class="box"></span><div>Medir el coste del handshake TLS en el S3 (issue #25)</div></li>
   <li><span class="box done"></span><div>Eventos <code>voice.*</code> en <a href="event-registry.html">event-registry</a> <em>(hecho)</em></div></li>
   <li><span class="box done"></span><div>Componente en <code>firmware/components/voice/</code> y pines en <code>Kconfig.projbuild</code> <em>(hecho)</em></div></li>
-  <li><span class="box"></span><div>Probar la voz de punta a punta en la placa</div></li>
+  <li><span class="box done"></span><div>Voz de punta a punta probada en la placa <em>(hecho)</em></div></li>
 </ul>
 
 <footer>
