@@ -233,7 +233,10 @@ void brain_task(void*) {
     const uint32_t restarts_now = s_restarts;   // before the character, or a change in between is missed
     const std::string character = s_cfg.character();
     const size_t who_now = std::hash<std::string>{}(character);
-    if (restarts_now != restarts || who_now != who) s_talk.forget();
+    if (restarts_now != restarts || who_now != who) {
+      ESP_LOGI(TAG, "a new conversation");
+      s_talk.forget();
+    }
     // In internal RAM, a full conversation would leave no room to ask anything.
     if (heap_caps_get_total_size(MALLOC_CAP_SPIRAM) == 0) s_talk.forget();
     restarts = restarts_now;
