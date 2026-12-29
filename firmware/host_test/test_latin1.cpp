@@ -42,6 +42,7 @@ int main() {
   check("em dash", "sí — claro", "sí - claro");
   check("en dash", "1–2", "1-2");
   check("ellipsis", "pensando…", "pensando...");
+  check("line break", "leche\nhuevos", "leche huevos");
   check("non-breaking space", "a b", "a b");
 
   printf("latin1: out of range is dropped, not boxed\n");

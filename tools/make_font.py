@@ -1,144 +1,99 @@
 #!/usr/bin/env python3
-"""Generate a LovyanGFX/Adafruit GFX font covering ASCII **and Latin-1**.
+"""Generate the letters of the face, for the firmware and for the web page.
 
-Why this exists: every font LovyanGFX ships stops at 0x7E or 0x7F. `Font2`
-literally computes `(uniCode - 0x20) < 0x60` — 96 glyphs. So `á` renders as a
-box, which for a project whose docs, packs and buddy all speak Spanish is not a
-cosmetic problem. The only Unicode fonts in the library are efont, and those
-are 17-32 MB of CJK.
+The source is Fredoka SemiBold (SIL Open Font License, see
+firmware/components/expressions/fredoka/OFL.txt), as npm serves it:
 
-Codepoints 0x20-0xFF, contiguous, because LovyanGFX's GFXfont::getGlyph indexes
-`glyph[c - first]` with uint16_t bounds. The unused 0x7F-0xBF block costs 7
-bytes of glyph table each and no bitmap, which is cheaper than the range-table
-machinery it would take to skip them.
+    npm pack @fontsource/fredoka@6.0.0      # files/fredoka-latin-600-normal.woff2
+    pip install pillow fonttools brotli
+    python3 tools/make_font.py fredoka-latin-600-normal.woff2
 
-Source font is DejaVu Sans (Bitstream Vera license — redistributable, unlike
-anything in /System/Library/Fonts), taken from the local matplotlib install so
-this script does not download anything.
+Every font LovyanGFX ships stops at 0x7E or 0x7F, so `á` came out as a box. These
+cover 0x20-0xFF, which is all Spanish needs, and with 4 bits of coverage per pixel:
+at this size a letter with hard edges is hard to read.
 
-    python3 tools/make_font.py
-
-Regenerate and commit the output when you change the size; the firmware build
-does not run this.
+Commit the output. The firmware build does not run this.
 """
+import io
 import os
 import sys
 
-FIRST, LAST = 0x20, 0xFF
-SIZE = 13                      # px; yields ~17 px line height, close to Font2's 16
-NAME = "FontLatin"
-OUT = os.path.join(os.path.dirname(__file__), "..", "firmware",
-                   "components", "expressions", "font_latin.h")
+from fontTools import subset
+from fontTools.ttLib import TTFont
+from PIL import Image, ImageDraw, ImageFont
+
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "firmware", "components")
+HEADER = os.path.join(ROOT, "expressions", "face_font.h")
+WEB = os.path.join(ROOT, "webui", "www", "clock.woff2")
+
+LATIN = [chr(c) for c in range(0x20, 0x100)]
+FACES = [("kSmall", 18, LATIN), ("kMedium", 23, LATIN), ("kLarge", 30, LATIN),
+         ("kTime", 80, [chr(c) for c in range(0x30, 0x3B)]),
+         ("kDigits", 110, [chr(c) for c in range(0x30, 0x3A)])]
 
 
-def find_dejavu():
-    try:
-        import matplotlib
-        p = os.path.join(matplotlib.get_data_path(), "fonts", "ttf", "DejaVuSans.ttf")
-        if os.path.exists(p):
-            return p
-    except ImportError:
-        pass
-    for p in ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-              "/usr/share/fonts/TTF/DejaVuSans.ttf"):
-        if os.path.exists(p):
-            return p
-    sys.exit("DejaVuSans.ttf not found (pip install matplotlib, or install fonts-dejavu)")
+def face(ttf, name, size, chars):
+    ttf.seek(0)
+    font = ImageFont.truetype(ttf, size, layout_engine=ImageFont.Layout.BASIC)
+    alpha, glyphs = bytearray(), []
+    pad = size
+    for ch in chars:
+        img = Image.new("L", (size * 4, size * 4), 0)
+        # "ls": the origin is the pen on the baseline, which dx and dy count from.
+        ImageDraw.Draw(img).text((pad, pad * 2), ch, font=font, fill=255, anchor="ls")
+        img = img.point(lambda v: (v + 8) // 17)
+        box = None if 0x7F <= ord(ch) <= 0xA0 else img.getbbox()
+        advance = 0 if 0x7F <= ord(ch) <= 0x9F else round(font.getlength(ch))
+        if box is None:
+            glyphs.append((len(alpha), 0, 0, advance, 0, 0, ch))
+            continue
+        x0, y0, x1, y1 = box
+        glyphs.append((len(alpha), x1 - x0, y1 - y0, advance, x0 - pad, y0 - pad * 2, ch))
+        levels = list(img.crop(box).tobytes())
+        levels += [0] * (len(levels) % 2)
+        alpha += bytes(a << 4 | b for a, b in zip(levels[::2], levels[1::2]))
+    top = font.getbbox("H" if "H" in chars else "0", anchor="ls")[1]
+    out = [f"inline constexpr uint8_t {name}Alpha[] = {{"]
+    out += ["  " + " ".join(f"0x{b:02X}," for b in alpha[i:i + 16]) for i in range(0, len(alpha), 16)]
+    out += ["};", f"inline constexpr Glyph {name}Glyphs[] = {{"]
+    for *numbers, ch in glyphs:
+        out.append("  {" + ", ".join(map(str, numbers)) + f"}},  // 0x{ord(ch):02X}")
+    out += ["};", f"inline constexpr Face {name} = {{{name}Alpha, {name}Glyphs, 0x{ord(chars[0]):02X}, "
+            f"0x{ord(chars[-1]):02X}, {-top}, {round(size * 1.18)}}};", ""]
+    print(f"{name}: {size} px, {len(alpha)} B + {len(glyphs) * 12} B")
+    return out
 
 
 def main():
-    from PIL import Image, ImageDraw, ImageFont
+    source = TTFont(sys.argv[1])
+    source.flavor = None
+    ttf = io.BytesIO()
+    source.save(ttf)
 
-    ttf = find_dejavu()
-    font = ImageFont.truetype(ttf, SIZE)
-    ascent, descent = font.getmetrics()
-    y_advance = ascent + descent
+    lines = ["// GENERATED by tools/make_font.py -- do not edit by hand.", "//",
+             "// Fredoka SemiBold. Copyright 2016 The Fredoka Project Authors",
+             "// (https://github.com/hafontia/Fredoka-One). SIL Open Font License 1.1, in",
+             "// fredoka/OFL.txt.", "#pragma once", '#include "face_text.h"', "",
+             "namespace buddy {", "namespace facetext {", ""]
+    for name, size, chars in FACES:
+        lines += face(ttf, name, size, chars)
+    lines += ["}  // namespace facetext", "}  // namespace buddy", ""]
+    with open(HEADER, "w") as f:
+        f.write("\n".join(lines))
 
-    pad = SIZE * 3
-    canvas = (SIZE * 6, SIZE * 6)
-
-    bitmap = bytearray()
-    glyphs = []
-    for cp in range(FIRST, LAST + 1):
-        ch = chr(cp)
-        img = Image.new("L", canvas, 0)
-        # anchor="ls": the origin is the pen position on the baseline, which is
-        # exactly the reference point Adafruit's xOffset/yOffset are measured
-        # from. Getting this wrong tilts every accent by a pixel.
-        ImageDraw.Draw(img).text((pad, pad), ch, font=font, fill=255, anchor="ls")
-        box = img.point(lambda v: 255 if v >= 128 else 0).getbbox()
-        advance = round(font.getlength(ch))
-
-        # 0x7F-0x9F are control codes. DejaVu draws .notdef boxes for them,
-        # which is the exact artefact this font exists to remove, so blank them.
-        if 0x7F <= cp <= 0x9F:
-            box, advance = None, 0
-
-        if box is None:                       # space, and anything unrenderable
-            glyphs.append((len(bitmap), 0, 0, advance, 0, 0))
-            continue
-
-        x0, y0, x1, y1 = box
-        w, h = x1 - x0, y1 - y0
-        px = img.load()
-        offset, acc, nbits = len(bitmap), 0, 0
-        for y in range(y0, y1):               # continuous MSB-first bitstream,
-            for x in range(x0, x1):           # no per-row padding
-                acc = (acc << 1) | (1 if px[x, y] >= 128 else 0)
-                nbits += 1
-                if nbits == 8:
-                    bitmap.append(acc)
-                    acc, nbits = 0, 0
-        if nbits:
-            bitmap.append(acc << (8 - nbits))
-        glyphs.append((offset, w, h, advance, x0 - pad, y0 - pad))
-
-    with open(os.path.abspath(OUT), "w") as f:
-        f.write(f"""// GENERATED by tools/make_font.py -- do not edit by hand.
-//
-// {NAME}: DejaVu Sans {SIZE}px, codepoints 0x{FIRST:02X}-0x{LAST:02X}.
-// Exists because every font LovyanGFX ships stops at 0x7E/0x7F, so accented
-// characters rendered as boxes. Latin-1 covers everything Spanish needs:
-// a-acute through u-diaeresis, n-tilde, and the inverted marks at 0xA1/0xBF.
-//
-// DejaVu Sans is under the Bitstream Vera Fonts Copyright (permissive, allows
-// redistribution). See https://dejavu-fonts.github.io/License.html
-#pragma once
-#include <cstdint>
-#include "lgfx/v1/lgfx_fonts.hpp"
-
-namespace buddy {{
-
-static constexpr uint8_t {NAME}Bitmaps[] = {{
-""")
-        for i in range(0, len(bitmap), 16):
-            f.write("  " + " ".join(f"0x{b:02X}," for b in bitmap[i:i + 16]) + "\n")
-        f.write("};\n\nstatic constexpr lgfx::GFXglyph " + NAME + "Glyphs[] = {\n")
-        for cp, g in zip(range(FIRST, LAST + 1), glyphs):
-            o, w, h, a, dx, dy = g
-            # Quote it: codepoint 0x5C is a backslash, and a comment ending in
-            # one splices the next line into it. The build is -Werror.
-            ch = f"'{chr(cp)}'" if 0x20 < cp < 0x7F else ""
-            note = f"  // 0x{cp:02X} {ch}".rstrip()
-            f.write(f"  {{{o:6}, {w:3}, {h:3}, {a:3}, {dx:4}, {dy:4}}},{note}\n")
-        f.write(f"""}};
-
-static constexpr lgfx::GFXfont {NAME} = {{
-  (uint8_t*)  {NAME}Bitmaps,
-  (lgfx::GFXglyph*) {NAME}Glyphs,
-  0x{FIRST:02X}, 0x{LAST:02X}, {y_advance}
-}};
-
-}}  // namespace buddy
-""")
-
-    drawn = sum(1 for g in glyphs if g[1])
-    # GFXglyph is uint32 + 3x uint8 + 2x int8 = 9 bytes, padded to 12 by the
-    # uint32's alignment. Verified against nm on the built ELF.
-    table = len(glyphs) * 12
-    print(f"{NAME}: {LAST - FIRST + 1} codepoints ({drawn} with ink), "
-          f"{len(bitmap)} B bitmap + {table} B table = {len(bitmap) + table} B, "
-          f"line height {y_advance}px -> {os.path.normpath(OUT)}")
+    # The preview of the clock: digits, and the letters of the days and the months.
+    options = subset.Options()
+    options.flavor = "woff2"
+    options.name_IDs = [0, 1, 2, 13, 14]
+    font = subset.load_font(sys.argv[1], options)
+    # The buddy serves this one by itself, so it says its licence. npm's does not.
+    font["name"].setName("Licensed under the SIL Open Font License, Version 1.1", 13, 3, 1, 0x409)
+    font["name"].setName("https://openfontlicense.org", 14, 3, 1, 0x409)
+    cut = subset.Subsetter(options)
+    cut.populate(text="0123456789: .abcdefghijlmnopqrstuváé")
+    cut.subset(font)
+    subset.save_font(font, WEB, options)
+    print(f"clock.woff2: {os.path.getsize(WEB)} B")
 
 
 if __name__ == "__main__":

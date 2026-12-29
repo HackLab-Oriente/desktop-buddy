@@ -89,6 +89,10 @@ buddy.on("nfc.text", def (ev)
   end
 end)
 
+buddy.on("brain.owner", def (ev)
+  petted = false   # una pregunta del dueño no es una caricia: si falla, no sonríe
+end)
+
 buddy.on("brain.thinking", def (ev)
   # El cerebro empezó a pensar. El firmware ya no fija el mood: lo decide este
   # archivo, así el pack elige con qué se ve "pensando".
@@ -125,10 +129,6 @@ end)
 
 # --- Voz -------------------------------------------------------------------
 # Lo que te dicen va solo al cerebro. Aquí se decide qué pasa alrededor.
-
-buddy.on("voice.listening", def (ev)
-  petted = false                  # lo próximo que conteste es para quien habla
-end)
 
 buddy.on("voice.error", def (ev)
   if ev['payload'] == "no_key"

@@ -6,7 +6,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 
 const firmware = new URL('../', import.meta.url);
 const www = new URL('components/webui/www/', firmware);
-const { bankFile, CALLS, checkPack, EVENTS, LIMITS, MARKOV, MOMENTS } = await import(new URL('packcheck.js', www));
+const { bankFile, CALLS, checkPack, EVENTS, LIMITS, MARKOV, MOMENTS, PHRASES } = await import(new URL('packcheck.js', www));
 const { RANGES, WORDS } = await import(new URL('face.js', www));
 const { fromZip, toZip } = await import(new URL('packfile.js', www));
 const source = (path) => readFileSync(new URL(path, firmware), 'utf8');
@@ -41,6 +41,7 @@ for (const [limit, path, name] of [
 ]) assert.equal(LIMITS[limit], number(path, name), limit);
 assert.equal(MARKOV.max_words[1], number(lines, 'kMaxWords'));
 assert.equal(MARKOV.no_repeat_last[1], number(lines, 'kMaxNoRepeat'));
+assert(parse.includes(`kPhrases[] = {${PHRASES.map((p) => `"${p}"`).join(', ')}}`), 'phrases');
 for (const moment of MOMENTS) assert(parse.includes(`get_string(moments, "${moment}"`), moment);
 
 const prelude = source('components/berry_host/berry_host.cpp');
@@ -117,6 +118,8 @@ assert(nobody.errors.length === 1 && nobody.errors[0].text.includes('neutral'));
 finds('warning', pack((p) => { p.mood = p.moods; }), 'pack.json', 'mood:');
 finds('warning', pack((p) => { p.voice = {}; }), 'pack.json', 'todavía');
 finds('warning', pack((p) => { p.id = 'Mi Gata'; }), 'pack.json', 'id:');
+finds('warning', pack((p) => { p.language = 'es-CO'; }), 'pack.json', 'language:');
+assert.deepEqual(check(pack((p) => { delete p.language; })), { errors: [], warnings: [] });   // it guesses
 finds('warning', pack((p) => { delete p.name; }), 'pack.json', 'name:');
 finds('warning', pack((p) => { delete p.brain; }), 'pack.json', 'carácter');
 finds('warning', pack((p) => { p.brain.system_prompt = 'ñ'.repeat(513); }), 'pack.json', '1026');

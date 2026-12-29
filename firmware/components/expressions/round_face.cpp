@@ -4,7 +4,8 @@
 //   * the EYES are ours (face_paint.h) — a signed-distance-field renderer,
 //     because the brow slant and the happy squint are carved out of the shape as
 //     coverage, not drawn as shapes, and no library primitive can express that;
-//   * everything ELSE is LovyanGFX — panel driver, sprites, fonts, blitting.
+//   * the LETTERS are ours too (face_text.h), because none of its fonts has an á;
+//   * everything ELSE is LovyanGFX — panel driver, sprites, blitting.
 //
 // The eyes are CACHED. The SDF costs 40-100 ms per frame, but the eye image
 // only changes on a blink or an emotion change; a saccade is a *translation*
@@ -18,8 +19,10 @@
 
 #include "access.h"
 #include "bus.h"
+#include "clock.h"
+#include "clock_show.h"
 #include "expressions.h"
-#include "font_latin.h"
+#include "face_font.h"
 #include "latin1.h"
 #include "face_model.h"
 #include "face_paint.h"
@@ -30,6 +33,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <vector>
 
 #include "esp_memory_utils.h"
 #include "esp_log.h"
@@ -85,6 +89,10 @@ void follow_face() {
   s_face = std::shared_ptr<const Emotion>(now, &(*now)[i < 0 ? 0 : i]);
   s_dirty = true;
 }
+
+// Not esp_log_timestamp(): that one starts again after 49 days, and a clock on the
+// screen would stay at that minute.
+int64_t now_ms() { return esp_timer_get_time() / 1000; }
 
 inline uint16_t* row_ptr(int y) { return &fb[y * W]; }
 
@@ -168,84 +176,62 @@ void draw_eyes(int open_pct, int gx, int gy) {
 #endif
 }
 
-// ===== speech =====
-// LovyanGFX fonts, replacing the hand-rolled 5x7 bitmap font. That font also
-// shipped a buffer overrun that rebooted the device on long replies; letting
-// the library measure and draw removes the whole class of bug.
-void draw_text(const char* text) {
-  // Wrapping is measured before any drawing — it only needs the font metrics,
-  // not the pixels.
-  spr.setFont(&FontLatin);
+// The expression's colour for the clock. A pack can make it black, and a face with a
+// rainbow in it would still look fine.
+uint16_t ink() {
   const Emotion& em = *s_face;
-  spr.setTextColor(spr.color565(em.r, em.g, em.b));
-  spr.setTextDatum(middle_center);
+  return em.r < 80 && em.g < 80 && em.b < 80 ? 0xFFFF : rgb(em.r, em.g, em.b);
+}
 
-  constexpr int kMaxW = 196;  // chord of the round panel, with a margin
-  constexpr int kMaxLines = 6;
-  constexpr int kMaxCol = 48;
-  char lines[kMaxLines][kMaxCol + 1] = {};
-  int nlines = 0, col = 0;
-
-  // Greedy wrap, measured with the real font. Widths are added rather than
-  // formatted into a scratch buffer, so there is no length to get wrong —
-  // the previous hand-rolled version of this shipped a buffer overrun that
-  // rebooted the device on long replies.
-  const int space_w = spr.textWidth(" ");
-  const char* p = text;
-  while (*p && nlines < kMaxLines) {
-    while (*p == ' ') p++;
-    const char* start = p;
-    while (*p && *p != ' ') p++;
-    int len = static_cast<int>(p - start);
-    if (len == 0) break;
-    if (len > kMaxCol) len = kMaxCol;
-    char word[kMaxCol + 1];
-    memcpy(word, start, len);
-    word[len] = '\0';
-
-    const int word_w = spr.textWidth(word);
-    if (col > 0 && spr.textWidth(lines[nlines]) + space_w + word_w > kMaxW) {
-      if (++nlines >= kMaxLines) break;
-      col = 0;
-    }
-    if (col > 0 && col + 1 + len <= kMaxCol) {
-      lines[nlines][col++] = ' ';
-      memcpy(lines[nlines] + col, word, len + 1);
-      col += len;
-    } else if (col == 0) {
-      memcpy(lines[nlines], word, len + 1);
-      col = len;
-    }
-  }
-  const int used = (col > 0) ? nlines + 1 : nlines;
-  const int pitch = spr.fontHeight() + 2;
-  const int y_top = CY - (used - 1) * pitch / 2;
+// ===== speech =====
+void draw_text(const char* text) {
+  std::vector<std::string> lines;
+  const facetext::Face* face =
+      facetext::fit(text, {&facetext::kLarge, &facetext::kMedium, &facetext::kSmall}, &lines);
   render_frame([&] {
-    spr.setFont(&FontLatin);
-    spr.setTextColor(spr.color565(em.r, em.g, em.b));
-    spr.setTextDatum(middle_center);
-    int y = y_top;
-    for (int i = 0; i < used; i++) {
-      spr.drawString(lines[i], CX, y);
-      y += pitch;
-    }
+    for (size_t i = 0; i < lines.size(); i++)
+      facetext::draw(fb, *face, lines[i], CX,
+                     static_cast<int>(CY + (i - (lines.size() - 1) / 2.f) * face->pitch), 0xFFFF);
   });
 }
 
 // Whoever changes the buddy from a browser types this there.
 void draw_pin(const std::string& pin) {
   render_frame([&] {
-    // Not the expression's colour: a pack can make that one black.
-    spr.setTextColor(TFT_WHITE);
-    spr.setFont(&FontLatin);
-    spr.setTextDatum(middle_center);
-    spr.drawString("PIN", CX, 66);
+    facetext::draw(fb, facetext::kSmall, "PIN", CX, 66, 0xFFFF);
     // Digits only, 32 px each: two groups of three fit the width of the panel.
+    spr.setTextColor(TFT_WHITE);
     spr.setFont(&fonts::Font7);
     spr.setTextDatum(middle_right);
     spr.drawString(pin.substr(0, 3).c_str(), CX - 8, H / 2);
     spr.setTextDatum(middle_left);
     spr.drawString(pin.substr(3).c_str(), CX + 8, H / 2);
+  });
+}
+
+// ===== clock =====
+// In the two styles of clock.style; www/actions.html draws the same. `dots`: which of
+// three is lit, in the place of the date, or -1 for none.
+void draw_clock(const ClockText& text, int dots) {
+  render_frame([&] {
+    int y = 168;
+    if (text.stacked) {
+      const size_t colon = text.time.find(':');
+      facetext::draw(fb, facetext::kDigits, text.time.substr(0, colon), CX, 58, 0xFFFF);
+      facetext::draw(fb, facetext::kDigits, text.time.substr(colon + 1), CX, 149, ink());
+      facetext::draw(fb, facetext::kSmall, text.half, 210, 104, 0xFFFF);
+      y = 211;
+    } else {
+      facetext::draw(fb, facetext::kTime, text.time, CX, 108, 0xFFFF);
+    }
+    if (dots >= 0) {
+      for (int i = 0; i < 3; i++)
+        spr.fillCircle(CX + (i - 1) * 24, y, i == dots ? 6 : 4, i == dots ? spr.color565(255, 255, 255) : spr.color565(80, 88, 92));
+    } else if (text.stacked) {
+      facetext::draw(fb, facetext::kSmall, text.date, CX, y, 0xFFFF);
+    } else {
+      facetext::draw(fb, facetext::kMedium, text.half.empty() ? text.date : text.date + ' ' + text.half, CX, y, ink());
+    }
   });
 }
 
@@ -362,10 +348,7 @@ void draw_splash(float amt, int roll, bool with_logo) {
     if (with_logo) draw_logo((W - kLogoW) / 2, (H - kLogoH) / 2 - 12);
     {
       std::lock_guard<std::mutex> lock(s_status_mu);
-      spr.setFont(&FontLatin);
-      spr.setTextDatum(top_center);
-      spr.setTextColor(spr.color565(120, 130, 145));
-      spr.drawString(s_status, CX, 200);
+      facetext::draw(fb, facetext::kSmall, s_status, CX, 206, rgb(163, 173, 176));
     }
     glitch_frame(amt, roll, seed);
   });
@@ -406,6 +389,31 @@ char s_say_text[128];
 volatile int64_t s_say_until = 0;
 volatile bool s_say_dirty = false;
 
+// What must not go by unseen: it stays until somebody touches the buddy, and comes
+// back after anything it says meanwhile.
+constexpr int64_t kNoticeMs = 60 * 1000;
+std::mutex s_notice_mu;                // short: face_notice() cannot wait for a frame
+char s_notice_text[128];
+int64_t s_notice_until = 0;            // 0: there is none
+
+// Whether there is one now. While something covers it, its time does not run.
+bool notice_now(int64_t now, bool covered) {
+  std::lock_guard<std::mutex> lock(s_notice_mu);
+  if (now >= s_notice_until) s_notice_until = 0;
+  else if (covered) s_notice_until = now + kNoticeMs;
+  return s_notice_until != 0;
+}
+
+bool drop_notice() {
+  std::lock_guard<std::mutex> lock(s_notice_mu);
+  const bool there = now_ms() < s_notice_until;
+  s_notice_until = 0;
+  return there;
+}
+
+std::mutex s_clock_mu;
+ClockShow s_clock;
+
 // ===== ap mode =====
 volatile bool s_ap_mode = false;
 char s_ap_qr[128] = {0};
@@ -423,11 +431,13 @@ void face_task(void*) {
   s_dirty = true;
 
   int gaze_x = 0, gaze_y = 0;
-  bool was_saying = false, drew_qr = false;
+  bool was_saying = false, drew_qr = false, drew_notice = false;
+  std::string drew_clock;   // "" while the eyes are there
+  int64_t next_clock = 0;
   std::string drew_pin;
   int64_t next_blink = 2000, next_saccade = 1500;
   for (;;) {
-    const int64_t now = esp_log_timestamp();
+    const int64_t now = now_ms();
     follow_face();
 
     // Before speech: somebody is waiting to type it, and a pack that talks all
@@ -444,21 +454,43 @@ void face_task(void*) {
       }
     }
     if (!pin.empty()) {
+      notice_now(now, true);
       vTaskDelay(pdMS_TO_TICKS(100));
       continue;
     }
 
     if (now < s_say_until) {
       if (s_say_dirty) {
-        std::lock_guard<std::mutex> lock(s_say_mu);
-        s_say_dirty = false;
-        draw_text(s_say_text);
+        char text[sizeof s_say_text];
+        {
+          std::lock_guard<std::mutex> lock(s_say_mu);
+          s_say_dirty = false;
+          memcpy(text, s_say_text, sizeof text);
+        }
+        draw_text(text);
       }
       was_saying = true;
       vTaskDelay(pdMS_TO_TICKS(40));
       continue;
     }
     if (was_saying) { was_saying = false; s_dirty = true; }
+
+    // Not over the QR: that is somebody in the middle of something.
+    const bool notice = notice_now(now, s_ap_mode) && !s_ap_mode;
+    if (notice != drew_notice) { drew_notice = notice; s_dirty = true; }
+    if (notice) {
+      if (s_dirty) {
+        s_dirty = false;
+        char text[sizeof s_notice_text];
+        {
+          std::lock_guard<std::mutex> lock(s_notice_mu);
+          memcpy(text, s_notice_text, sizeof text);
+        }
+        draw_text(text);
+      }
+      vTaskDelay(pdMS_TO_TICKS(40));
+      continue;
+    }
 
     // After speech, not before it: the portal can now open on a living buddy,
     // and the QR stands in for the eyes, not for the whole creature.
@@ -476,13 +508,39 @@ void face_task(void*) {
           // 148px QR code centered
           spr.qrcode(s_ap_qr, (W - 148)/2, (H - 148)/2, 148, 3, false);
 
-          spr.setFont(&FontLatin);
-          spr.setTextDatum(top_center);
-          spr.setTextColor(TFT_BLACK);
-          spr.drawString("Escanea el QR", CX, 20);
+          facetext::draw(fb, facetext::kSmall, "Escanea el QR", CX, 30, 0);
         });
       }
       vTaskDelay(pdMS_TO_TICKS(100));
+      continue;
+    }
+
+    // No eyes: only the hour, big enough to read from across the room. If it is
+    // not known, the face stays.
+    bool clock;
+    int dots;
+    {
+      std::lock_guard<std::mutex> lock(s_clock_mu);
+      clock = s_clock.visible();
+      dots = s_clock.busy(now) ? static_cast<int>(now / 400 % 3) : -1;
+    }
+    if (clock ? now >= next_clock || (s_dirty && !drew_clock.empty()) : !drew_clock.empty()) {
+      ClockText text;
+      if (!clock || !clock_face(&text)) {
+        if (!drew_clock.empty()) s_dirty = true;
+        drew_clock.clear();
+      } else {
+        const std::string all = text.time + text.date + text.half + (text.stacked ? '|' : ' ') + std::to_string(dots);
+        if (s_dirty || drew_clock != all) {
+          s_dirty = false;
+          drew_clock = all;
+          draw_clock(text, dots);
+        }
+      }
+      next_clock = now + (dots < 0 ? 500 : 200);
+    }
+    if (!drew_clock.empty()) {
+      vTaskDelay(pdMS_TO_TICKS(40));
       continue;
     }
 
@@ -524,6 +582,15 @@ void face_task(void*) {
 }
 
 }  // namespace
+
+void face_notice(const std::string& text) {
+  {
+    std::lock_guard<std::mutex> lock(s_notice_mu);
+    latin1::copy_display_text(s_notice_text, sizeof s_notice_text, text.c_str());
+    s_notice_until = now_ms() + kNoticeMs;
+  }
+  s_dirty = true;
+}
 
 void face_start() {
   lcd.claim_bus();  // before init(); see the comment on the method
@@ -581,9 +648,53 @@ void face_start() {
     std::lock_guard<std::mutex> lock(s_say_mu);
     latin1::copy_display_text(s_say_text, sizeof s_say_text, ev.payload.c_str());
     const int64_t hold = 1500 + 60 * static_cast<int64_t>(ev.payload.size());
-    s_say_until = esp_log_timestamp() + (hold > 8000 ? 8000 : hold);
+    s_say_until = now_ms() + (hold > 8000 ? 8000 : hold);
     s_say_dirty = true;
   });
+  bus().subscribe("face.clock", [](const Event& ev) {
+    std::lock_guard<std::mutex> lock(s_clock_mu);
+    if (!s_clock.event(ev.payload)) ESP_LOGW(TAG, "unknown face.clock '%s'", ev.payload.c_str());
+  });
+  // A finger is somebody who saw it, and who wants the face back.
+  bus().subscribe("touch.down", [](const Event&) {
+    if (drop_notice()) {
+      s_say_until = 0;
+      return;
+    }
+    std::lock_guard<std::mutex> lock(s_clock_mu);
+    s_clock.touched();
+  });
+  // So is whoever holds the button to talk. One that ends after this stays.
+  bus().subscribe("voice.listening", [](const Event&) {
+    drop_notice();
+    // The dots of a turn that this one replaces.
+    std::lock_guard<std::mutex> lock(s_clock_mu);
+    s_clock.answered();
+  });
+  for (const char* here : {"brain.owner", "nfc.tag", "voice.listening"})
+    bus().subscribe(here, [](const Event&) {
+      std::lock_guard<std::mutex> lock(s_clock_mu);
+      s_clock.somebody();
+    });
+  for (const char* wait : {"voice.thinking", "brain.thinking"})
+    bus().subscribe(wait, [](const Event&) {
+      std::lock_guard<std::mutex> lock(s_clock_mu);
+      s_clock.thinking(now_ms());
+    });
+  // Without a key or a network a question has an error and no brain.idle. "busy" is
+  // about one that was turned away while this one goes on.
+  bus().subscribe("brain.error", [](const Event& ev) {
+    if (ev.payload == "busy") return;
+    std::lock_guard<std::mutex> lock(s_clock_mu);
+    s_clock.answered();
+  });
+  // main's own brain.idle can land after the next queued question began, and then its
+  // dots are missing. The ring has the same gap.
+  for (const char* over : {"voice.idle", "brain.reply", "brain.idle"})
+    bus().subscribe(over, [](const Event&) {
+      std::lock_guard<std::mutex> lock(s_clock_mu);
+      s_clock.answered();
+    });
   // face.look "x,y" (each -100..100) points the eyes at a spot on the screen.
   bus().subscribe("face.look", [](const Event& ev) {
     int x = 0, y = 0;
@@ -592,7 +703,7 @@ void face_start() {
     if (y < -100) y = -100; else if (y > 100) y = 100;
     s_look_tx = x * 30 / 100;
     s_look_ty = y * 22 / 100;
-    s_look_until = esp_log_timestamp() + 1500;
+    s_look_until = now_ms() + 1500;
   });
   // The boot splash's status line is driven by whatever app_main is actually
   // doing — a real step, not a timer.

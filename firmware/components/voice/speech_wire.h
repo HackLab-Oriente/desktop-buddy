@@ -20,7 +20,9 @@ constexpr char kBoundary[] = "----buddy-7f3a9c51e2d84b60";
 struct Upload {
   std::string head, tail;
 };
-Upload transcript_upload(SpeechProvider provider);
+// `language`: without one, a word said softly comes back as nothing, or as a word of
+// another language. Two letters, or empty for the provider to guess.
+Upload transcript_upload(SpeechProvider provider, const std::string& language);
 
 // The words, without spaces around them. Nothing when it is not a transcript,
 // and empty when there were no words in it. The beginning of the answer is

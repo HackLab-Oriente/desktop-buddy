@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Desktop Buddy: acciones</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/actions.js" blocking="render"></script>
+</head>
+<body data-page="acciones">
+  <header>
+    <h1 id="title">Desktop Buddy</h1>
+    <nav aria-label="Páginas">
+      <a href="/settings">Ajustes</a>
+      <a href="/personality">Personalidad</a>
+      <a href="/">Reflejos</a>
+      <a href="/actions" aria-current="page">Acciones</a>
+    </nav>
+  </header>
+
+  <main class="actions">
+    <div id="problem" hidden>
+      <p class="message error">No se pudo leer el reloj del buddy. Revisa que esté encendido y en tu misma red.</p>
+      <button id="retry" type="button">Reintentar</button>
+    </div>
+    <section aria-labelledby="clock-title">
+      <h2 id="clock-title">Reloj</h2>
+      <div class="clock">
+        <div class="preview">
+          <svg viewBox="0 0 240 240" role="img" aria-labelledby="preview-title">
+            <title id="preview-title">La pantalla del buddy con la hora</title>
+            <circle cx="120" cy="120" r="118" fill="#101214"/>
+            <g id="line">
+              <text class="time" id="preview-time" x="120" y="136"></text>
+              <text id="preview-date" x="120" y="176"></text>
+            </g>
+            <g id="stack">
+              <text class="digits" id="preview-hour" x="120" y="96"></text>
+              <text class="digits minute" id="preview-minute" x="120" y="187"></text>
+              <text id="preview-half" x="210" y="110"></text>
+              <text id="preview-day" x="120" y="217"></text>
+            </g>
+          </svg>
+          <span class="hint" id="preview-hint"></span>
+        </div>
+        <form id="form" novalidate>
+          <label for="show">Mostrar el reloj
+            <select id="show" disabled>
+              <option value="idle">Tras 5 minutos sin usarlo</option>
+              <option value="asked">Solo cuando lo pido</option>
+              <option value="never">Nunca</option>
+            </select>
+            <span class="hint">Un toque devuelve la cara. Si pediste el reloj, sigue ahí después de cada respuesta.</span>
+          </label>
+          <label for="zone">Zona horaria
+            <select id="zone" disabled></select>
+            <span class="hint" id="zone-hint"></span>
+          </label>
+          <label for="style">Estilo
+            <select id="style" disabled>
+              <option value="line">En una línea</option>
+              <option value="stack">En dos líneas</option>
+            </select>
+          </label>
+          <label for="format">Formato
+            <select id="format" disabled>
+              <option value="24">24 horas</option>
+              <option value="12">12 horas</option>
+            </select>
+          </label>
+          <p class="message" id="message" role="status"></p>
+          <div class="buttons"><button id="save" type="submit" disabled>Guardar</button></div>
+        </form>
+      </div>
+    </section>
+    <section aria-labelledby="timers-title">
+      <h2 id="timers-title">En marcha</h2>
+      <ul class="running" id="timers"></ul>
+      <p class="message error" id="timers-message" role="status"></p>
+      <p class="hint">Para poner un temporizador, pídeselo de viva voz si tu buddy tiene micrófono, o abre la terminal y escribe: /pregunta avísame en diez minutos</p>
+    </section>
+  </main>
+
+  <footer>
+    <p id="link" role="status"></p>
+    <button class="open-terminal" type="button"><kbd>/</kbd> terminal</button>
+  </footer>
+</body>
+</html>

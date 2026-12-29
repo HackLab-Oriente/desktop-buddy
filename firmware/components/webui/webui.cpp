@@ -1,5 +1,6 @@
 #include "webui.h"
 #include "access.h"
+#include "brain.h"
 #include "berry_host.h"
 #include "bus.h"
 #include "config.h"
@@ -7,6 +8,7 @@
 #include "pack.h"
 #include "payload_parser.h"
 #include "setup_page.h"
+#include "timers.h"
 #include "urldecode.h"
 #include "net.h"
 #include "voice.h"
@@ -45,6 +47,9 @@ WWW(index_html_gz);
 WWW(app_js_gz);
 WWW(settings_html_gz);
 WWW(settings_js_gz);
+WWW(actions_html_gz);
+WWW(actions_js_gz);
+WWW(zone_js_gz);
 WWW(personality_html_gz);
 WWW(personality_js_gz);
 WWW(personality_css_gz);
@@ -62,6 +67,7 @@ WWW(blockdefs_js_gz);
 WWW(style_css_gz);
 WWW(blocks_css_gz);
 WWW(favicon_svg_gz);
+WWW(clock_woff2_gz);
 WWW(blockly_compressed_js_gz);
 WWW(blocks_compressed_js_gz);
 WWW(es_js_gz);
@@ -142,7 +148,7 @@ bool owner_only(httpd_req_t* req) {
 
 // For everything that changes something here: owner_only, and in the modes that
 // ask for a PIN or a password, a browser that already gave it. Reading asks for
-// nothing in any mode. The 401 says which mode, so that the page knows what to
+// nothing in any mode, except for the answers in GET /ask. The 401 says which mode, so that the page knows what to
 // ask for.
 bool may_change(httpd_req_t* req) {
   if (!owner_only(req)) return false;
@@ -189,6 +195,11 @@ esp_err_t get_personality(httpd_req_t* req) {
   return send_page(req, personality_html_gz_start, personality_html_gz_end);
 }
 
+esp_err_t get_actions(httpd_req_t* req) {
+  if (!owner_only(req)) return ESP_OK;
+  return send_page(req, actions_html_gz_start, actions_html_gz_end);
+}
+
 // What a page loads. Static and the same for everyone: no guard.
 struct Asset {
   const char* uri;
@@ -205,6 +216,8 @@ constexpr char kForever[] = "max-age=31536000, immutable";
 const Asset kAssets[] = {
     {"/app.js", kJs, app_js_gz_start, app_js_gz_end},
     {"/settings.js", kJs, settings_js_gz_start, settings_js_gz_end},
+    {"/actions.js", kJs, actions_js_gz_start, actions_js_gz_end},
+    {"/zone.js", kJs, zone_js_gz_start, zone_js_gz_end},
     {"/personality.js", kJs, personality_js_gz_start, personality_js_gz_end},
     {"/packfile.js", kJs, packfile_js_gz_start, packfile_js_gz_end},
     {"/packcheck.js", kJs, packcheck_js_gz_start, packcheck_js_gz_end},
@@ -221,6 +234,7 @@ const Asset kAssets[] = {
     {"/blockdefs.js", kJs, blockdefs_js_gz_start, blockdefs_js_gz_end},
     {"/blocks.css", "text/css; charset=utf-8", blocks_css_gz_start, blocks_css_gz_end},
     {"/favicon.svg", "image/svg+xml", favicon_svg_gz_start, favicon_svg_gz_end},
+    {"/clock.woff2", "font/woff2", clock_woff2_gz_start, clock_woff2_gz_end},
     {BLOCKLY "blockly.js", kJs, blockly_compressed_js_gz_start, blockly_compressed_js_gz_end, kForever},
     {BLOCKLY "blocks.js", kJs, blocks_compressed_js_gz_start, blocks_compressed_js_gz_end, kForever},
     {BLOCKLY "es.js", kJs, es_js_gz_start, es_js_gz_end, kForever},
@@ -554,6 +568,12 @@ esp_err_t get_config(httpd_req_t* req) {
   provider("openai", config.openai_key, config.openai_voice);
   if (const char* problem = voice_problem()) cJSON_AddStringToObject(voice, "problem", problem);
 #endif
+  cJSON* clock = cJSON_AddObjectToObject(root, "clock");
+  cJSON_AddStringToObject(clock, "zone", config.clock_zone.c_str());
+  cJSON_AddStringToObject(clock, "tz", config.clock_tz.c_str());
+  cJSON_AddStringToObject(clock, "format", config.clock_format.c_str());
+  cJSON_AddStringToObject(clock, "show", config.clock_show.c_str());
+  cJSON_AddStringToObject(clock, "style", config.clock_style.c_str());
   cJSON* pack = cJSON_AddObjectToObject(root, "pack");
   cJSON_AddStringToObject(pack, "active", pack_active().c_str());
   char* text = cJSON_PrintUnformatted(root);
@@ -747,6 +767,83 @@ esp_err_t post_try(httpd_req_t* req) {
   return wrong ? send_text(req, "422 Unprocessable Content", wrong) : send_text(req, "200 OK", "shown");
 }
 
+// A number and nothing else, or 0, which is no id.
+uint32_t id_of(const std::string& text) {
+  if (text.empty() || text.size() > 9) return 0;
+  uint32_t n = 0;
+  for (const char c : text) {
+    if (c < '0' || c > '9') return 0;
+    n = n * 10 + static_cast<uint32_t>(c - '0');
+  }
+  return n;
+}
+
+// The owner talks to the buddy: the body is the question as it was typed. The
+// answer takes seconds and this is httpd's one task, so what comes back is a number
+// to ask for it with.
+esp_err_t post_ask(httpd_req_t* req) {
+  if (!may_change(req)) return ESP_OK;
+  if (!content_type_ok(req))
+    return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "send content-type: application/json");
+  if (req->content_len == 0 || req->content_len > 500)
+    return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "body must be 1..500 bytes");
+  std::string text(req->content_len, '\0');
+  if (!read_body(req, text.data())) return ESP_FAIL;
+  uint32_t id = 0;
+  if (const char* reason = brain_ask_owner(text, &id)) return send_text(req, "503 Service Unavailable", reason);
+  return send_text(req, "202 Accepted", std::to_string(id).c_str());
+}
+
+// Reading, but not like the rest: what somebody asked is not for everyone on the
+// network, so it wants the same as asking.
+esp_err_t get_ask(httpd_req_t* req) {
+  if (!may_change(req)) return ESP_OK;
+  httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+  httpd_resp_set_hdr(req, "X-Content-Type-Options", "nosniff");
+  const OwnerAnswer answer = brain_owner_answer(id_of(query_value(req, "id")));
+  switch (answer.state) {
+    case OwnerAnswer::State::kWaiting: return send_text(req, "202 Accepted", "");
+    case OwnerAnswer::State::kSaid: return send_text(req, "200 OK", answer.text.c_str());
+    case OwnerAnswer::State::kFailed: return send_text(req, "502 Bad Gateway", answer.text.c_str());
+    case OwnerAnswer::State::kUnknown: break;
+  }
+  return send_text(req, "404 Not Found", "id");
+}
+
+// How long they are and nothing else, so open like every other reading.
+esp_err_t get_timers(httpd_req_t* req) {
+  if (!owner_only(req)) return ESP_OK;
+  std::string text = "[";
+  for (const TimerInfo& t : timers_list()) {
+    char one[64];
+    snprintf(one, sizeof one, "%s{\"id\":%u,\"total\":%u,\"left\":%u}", text.size() > 1 ? "," : "",
+             static_cast<unsigned>(t.id), static_cast<unsigned>(t.total_s), static_cast<unsigned>(t.left_s));
+    text += one;
+  }
+  text += "]";
+  httpd_resp_set_type(req, "application/json");
+  httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+  return httpd_resp_send(req, text.data(), text.size());
+}
+
+// {"cancel": id}. An object and not the bare id: one day there will be a way to add.
+esp_err_t post_timers(httpd_req_t* req) {
+  if (!may_change(req)) return ESP_OK;
+  if (!content_type_ok(req))
+    return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "send content-type: application/json");
+  if (req->content_len == 0 || req->content_len > 64)
+    return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "body must be 1..64 bytes");
+  std::string body(req->content_len, '\0');
+  if (!read_body(req, body.data())) return ESP_FAIL;
+  cJSON* order = cJSON_ParseWithLength(body.data(), body.size());
+  const cJSON* cancel = cJSON_GetObjectItemCaseSensitive(order, "cancel");
+  // cJSON cuts a number to an int by itself, so anything else is just no id.
+  const uint32_t id = cJSON_IsNumber(cancel) && cancel->valueint > 0 ? static_cast<uint32_t>(cancel->valueint) : 0;
+  cJSON_Delete(order);
+  if (!id) return send_text(req, "422 Unprocessable Content", "cancel");
+  return timers_cancel(id) ? send_text(req, "200 OK", "cancelled") : send_text(req, "404 Not Found", "id");
+}
+
 struct Route {
   const char* uri;
   httpd_method_t method;
@@ -757,6 +854,11 @@ constexpr Route kRoutes[] = {
     {"/", HTTP_GET, get_root},
     {"/settings", HTTP_GET, get_settings},
     {"/personality", HTTP_GET, get_personality},
+    {"/actions", HTTP_GET, get_actions},
+    {"/ask", HTTP_GET, get_ask},
+    {"/ask", HTTP_POST, post_ask},
+    {"/timers", HTTP_GET, get_timers},
+    {"/timers", HTTP_POST, post_timers},
     {"/pack", HTTP_GET, get_pack},
     {"/pack", HTTP_POST, post_pack},
     {"/pack/try", HTTP_POST, post_try},

@@ -30,7 +30,7 @@ static bool is(const cJSON* item, const char* value) {
 static std::string build(const char* model, const char* character,
                          const std::vector<std::string>& faces, const std::string& question) {
   buddy::Talk talk;
-  return buddy::build_request(model, character, faces, talk.ask(question, 0)).get();
+  return buddy::build_request(model, character, faces, talk.ask(question)).get();
 }
 
 int main() {
@@ -63,6 +63,22 @@ int main() {
   const cJSON* required = at(schema, {"required"});
   check(cJSON_GetArraySize(required) == 2 && is(cJSON_GetArrayItem(required, 0), "emotion") &&
             is(cJSON_GetArrayItem(required, 1), "utterance"), "both are required");
+
+  // A question that is not the owner's has no room for an action at all.
+  check(!at(schema, {"properties", "actions"}), "no actions");
+  cJSON_Delete(body);
+  const buddy::OwnerTurn owner = {{"timer", "clock"}, "\nIt is Monday."};
+  buddy::Talk talk;
+  body = cJSON_Parse(buddy::build_request("m", "Eres un gato.", {"neutral"}, talk.ask("hola"), &owner).get());
+  schema = at(body, {"output_config", "format", "schema"});
+  const cJSON* item = at(schema, {"properties", "actions", "items"});
+  check(cJSON_GetArraySize(at(item, {"properties", "do", "enum"})) == 2 &&
+            is(at(item, {"properties", "value", "type"}), "string") &&
+            cJSON_IsFalse(at(item, {"additionalProperties"})) &&
+            cJSON_GetArraySize(at(item, {"required"})) == 2, "the owner's actions, and no others");
+  check(cJSON_GetArraySize(at(schema, {"required"})) == 3, "and they are required");
+  system = at(body, {"system"});
+  check(cJSON_IsString(system) && strstr(system->valuestring, "It is Monday."), "with what it has to know");
   cJSON_Delete(body);
 
   // A legal pack: 64 names of 48 bytes, all quotes. Its body was 8 KB, on a

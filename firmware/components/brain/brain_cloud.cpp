@@ -7,6 +7,7 @@
 #include <atomic>
 #include <cstring>
 #include <functional>
+#include <mutex>
 #include <string>
 
 #include "cJSON.h"
@@ -14,7 +15,6 @@
 #include "esp_heap_caps.h"
 #include "esp_http_client.h"
 #include "esp_log.h"
-#include "esp_timer.h"
 #include "sdkconfig.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
@@ -26,10 +26,31 @@ namespace buddy {
 namespace {
 
 BrainConfig s_cfg;
+std::atomic<bool> s_started{false};   // the web server is up before the brain is
 BrainAccess s_access;  // brain_task only
 Talk s_talk;           // brain_task only
-std::atomic<uint32_t> s_packs{0};   // how many times the pack changed
-QueueHandle_t s_asks;  // queue of char* (heap-owned), so the bus task never blocks on TLS
+std::atomic<uint32_t> s_restarts{0};   // how many times the conversation had to start over
+
+struct Ask {
+  char* text;       // heap-owned
+  uint32_t owner;   // the number of an owner's question, or 0
+};
+constexpr int kQueued = 4;
+QueueHandle_t s_asks;  // of Ask, so the bus task never blocks on TLS
+
+// One more than can be waiting, for the one in flight, and as many already answered.
+constexpr uint32_t kRemembered = 2 * (kQueued + 1);
+constexpr size_t kMaxAnswer = 512;   // bytes of each: they stay in memory
+std::mutex s_answers_mu;
+uint32_t s_last_id = 0;
+struct { uint32_t id; OwnerAnswer answer; } s_answers[kRemembered];
+
+void answer_owner(uint32_t id, OwnerAnswer::State state, const std::string& text) {
+  if (!id) return;
+  std::lock_guard<std::mutex> lock(s_answers_mu);
+  auto& slot = s_answers[id % kRemembered];
+  if (slot.id == id) slot.answer = {state, text};
+}
 
 // Kept across requests because the TLS handshake is ~1.9 s on the S3 and 3-6 s
 // on the classic board -- it is CPU-bound in asymmetric crypto, which is why
@@ -75,12 +96,16 @@ void drop_client() {
 
 // Non-streaming for the PoC; v1 streams so the face reacts as tokens arrive.
 // Returns the response body, or empty with `reason` set.
-std::string call_claude(const std::string& character, const cJSON* messages,
+std::string call_claude(const Ask& ask, const std::string& character, const cJSON* messages,
                         const char** reason) {
   std::vector<std::string> faces = s_cfg.faces();
   if (const size_t dropped = fit_faces(faces))
     ESP_LOGW(TAG, "too many face names: Claude cannot pick the last %d", (int)dropped);
-  const JsonText body = build_request(s_access.model, character, faces, messages);
+  OwnerTurn owner;
+  const bool can_act = ask.owner && s_cfg.act;
+  if (can_act) owner = {s_cfg.action_names(), s_cfg.action_prompt()};
+  const JsonText body = build_request(s_access.model, character, faces, messages,
+                                      can_act ? &owner : nullptr);
   const int body_len = body ? strlen(body.get()) : 0;
   if (!body_len) { *reason = brain_error::kTimeout; return ""; }
 
@@ -152,16 +177,45 @@ std::string call_claude(const std::string& character, const cJSON* messages,
 // brain.reply instead, whose expression carries the resting mood, so the ring
 // shows the reply's own mood rather than a hard-coded calm. The mood NAMES are
 // the pack's now: the brain publishes intent (thinking / idle), not "calm".
-void finish(const char* reason) {
+void finish(const Ask& ask, const char* reason) {
   bus().publish("brain.idle");
-  if (reason) bus().publish("brain.error", reason);
+  bus().publish("brain.error", reason);
+  answer_owner(ask.owner, OwnerAnswer::State::kFailed, reason);
 }
 
-int64_t now_ms() { return esp_timer_get_time() / 1000; }
+// False if there was nothing to say.
+bool give(const Ask& ask, const char* text) {
+  if (!ask.owner) {
+    bus().publish("brain.reply", text);
+    return true;
+  }
+  // Done before anything is said, so that it never announces what did not happen.
+  OwnerReply reply;
+  const auto act = [](const cJSON* actions) {
+    return s_cfg.act ? s_cfg.act(actions) : std::string();
+  };
+  if (!take_actions(text, act, &reply)) return false;
+  s_talk.answered(reply.turn);
+  bus().publish("brain.reply", reply.event);
+  answer_owner(ask.owner, OwnerAnswer::State::kSaid, cut_text(reply.words, kMaxAnswer));
+  return true;
+}
+
+// Null if it is on its way.
+const char* enqueue(const std::string& text, uint32_t owner) {
+  // A workshop board with no key is the common case, and silence there is the most
+  // common way a buddy looks broken.
+  if (s_cfg.access().api_key.empty()) return brain_error::kNoKey;
+  if (!s_asks || (s_cfg.online && !s_cfg.online())) return brain_error::kOffline;
+  const Ask ask{strdup(text.c_str()), owner};
+  if (ask.text && xQueueSend(s_asks, &ask, 0) == pdTRUE) return nullptr;
+  free(ask.text);
+  return brain_error::kBusy;
+}
 
 void brain_task(void*) {
-  char* ask;
-  uint32_t packs = 0;
+  Ask ask;
+  uint32_t restarts = 0;
   size_t who = 0;
   for (;;) {
     if (xQueueReceive(s_asks, &ask, portMAX_DELAY) != pdTRUE) continue;
@@ -176,36 +230,37 @@ void brain_task(void*) {
     s_access = std::move(now);
     // Its old answers would teach a new character to go on as the one before.
     // Looked at here, so an answer that arrives after the change is forgotten too.
-    const uint32_t packs_now = s_packs;   // before the character, or a change in between is missed
+    const uint32_t restarts_now = s_restarts;   // before the character, or a change in between is missed
     const std::string character = s_cfg.character();
     const size_t who_now = std::hash<std::string>{}(character);
-    if (packs_now != packs || who_now != who) s_talk.forget();
+    if (restarts_now != restarts || who_now != who) s_talk.forget();
     // In internal RAM, a full conversation would leave no room to ask anything.
     if (heap_caps_get_total_size(MALLOC_CAP_SPIRAM) == 0) s_talk.forget();
-    packs = packs_now;
+    restarts = restarts_now;
     who = who_now;
     const char* reason = nullptr;
-    std::string raw = call_claude(character, s_talk.ask(ask, now_ms()), &reason);
-    free(ask);
-    if (raw.empty()) { finish(reason ? reason : brain_error::kTimeout); continue; }
+    // Only the owner's questions are remembered, and only they bring it back. A card's
+    // words must not be there when an action is possible, nor the owner's in an answer
+    // that a pack asked for and can read.
+    Talk alone;
+    Talk& talk = ask.owner ? s_talk : alone;
+    std::string raw = call_claude(ask, character, talk.ask(ask.text), &reason);
+    free(ask.text);
+    if (raw.empty()) { finish(ask, reason ? reason : brain_error::kTimeout); continue; }
 
     cJSON* resp = cJSON_Parse(raw.c_str());
     const BrainReply reply = read_reply(resp);
     // Before the reply or the error, so a pack knows it when either arrives.
     if (reply.reasoned) bus().publish("brain.reasoned");
-    if (reply.text) {
-      // The API refuses a message with no words in it.
-      if (reply.finished && *reply.text) s_talk.answered(reply.text, now_ms());
-      // No brain.idle here: brain.reply carries an expression, and its own mood
-      // ends the thinking spin. main.cpp signals rest only if the reply names no
-      // usable expression. Publishing idle here too would override the reply's
-      // mood with the resting one.
-      bus().publish("brain.reply", reply.text);
-    } else {
+    // No brain.idle after a reply: it carries an expression, and its own mood
+    // ends the thinking spin. main.cpp signals rest only if the reply names no
+    // usable expression. Publishing idle here too would override the reply's
+    // mood with the resting one.
+    if (!reply.text || !give(ask, reply.text)) {
       cJSON* stop = resp ? cJSON_GetObjectItem(resp, "stop_reason") : nullptr;
-      ESP_LOGE(TAG, "no text in the reply (stop_reason %s): %.200s",
+      ESP_LOGE(TAG, "nothing to say in the reply (stop_reason %s): %.200s",
                cJSON_IsString(stop) ? stop->valuestring : "?", raw.c_str());
-      finish(brain_error::kBadReply);
+      finish(ask, brain_error::kBadReply);
     }
     if (resp) cJSON_Delete(resp);
   }
@@ -216,35 +271,54 @@ void brain_task(void*) {
 bool brain_start(const BrainConfig& cfg) {
   s_cfg = cfg;
   if (s_cfg.access().api_key.empty()) ESP_LOGW(TAG, "no API key configured");
-  s_asks = xQueueCreate(4, sizeof(char*));
+  s_asks = xQueueCreate(kQueued, sizeof(Ask));
   if (!s_asks ||
       xTaskCreatePinnedToCore(brain_task, "brain", 10240, nullptr, 4, nullptr, 0) != pdPASS) {
     ESP_LOGE(TAG, "no memory for the brain");
+    if (s_asks) vQueueDelete(s_asks);
+    s_asks = nullptr;
     bus().subscribe("brain.ask", [](const Event&) {
       bus().publish("brain.error", brain_error::kOffline);
     });
+    s_started = true;   // to say so
     return false;
   }
-  bus().subscribe("pack.changed", [](const Event&) { s_packs++; });
-  // An ask that cannot be answered gets a reason instead of vanishing. A
-  // workshop board with no key is the common case, and silence there is the
-  // most common way a buddy looks broken.
+  for (const char* over : {"pack.changed", "timer.idle"})
+    bus().subscribe(over, [](const Event&) { s_restarts++; });
+  s_started = true;
+  // An ask that cannot be answered gets a reason instead of vanishing.
   bus().subscribe("brain.ask", [](const Event& ev) {
-    if (s_cfg.access().api_key.empty()) {
-      bus().publish("brain.error", brain_error::kNoKey);
-      return;
-    }
-    if (s_cfg.online && !s_cfg.online()) {
-      bus().publish("brain.error", brain_error::kOffline);
-      return;
-    }
-    char* copy = strdup(ev.payload.c_str());
-    if (!copy || xQueueSend(s_asks, &copy, 0) != pdTRUE) {
-      free(copy);
-      bus().publish("brain.error", brain_error::kBusy);
-    }
+    if (const char* reason = enqueue(ev.payload, 0)) bus().publish("brain.error", reason);
   });
   return true;
+}
+
+const char* brain_ask_owner(const std::string& text, uint32_t* id) {
+  if (!s_started) return brain_error::kOffline;
+  bus().publish("brain.owner");
+  const char* reason;
+  {
+    // Held until its place is taken: the answer could come first. One that is turned
+    // away takes none, or a few of them would push out answers still to come.
+    std::lock_guard<std::mutex> lock(s_answers_mu);
+    const uint32_t mine = s_last_id + 1 ? s_last_id + 1 : 1;
+    reason = enqueue(text, mine);
+    if (!reason) {
+      s_last_id = mine;
+      if (id) {
+        *id = mine;
+        s_answers[mine % kRemembered] = {mine, {OwnerAnswer::State::kWaiting, ""}};
+      }
+    }
+  }
+  if (reason) bus().publish("brain.error", reason);
+  return reason;
+}
+
+OwnerAnswer brain_owner_answer(uint32_t id) {
+  std::lock_guard<std::mutex> lock(s_answers_mu);
+  const auto& slot = s_answers[id % kRemembered];
+  return id && slot.id == id ? slot.answer : OwnerAnswer{};
 }
 
 }  // namespace buddy

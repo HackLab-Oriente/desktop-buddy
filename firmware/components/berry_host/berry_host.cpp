@@ -183,7 +183,7 @@ LastBoot read_last_boot() {
 // closes the provisioning portal, and a reflex emitting it at boot would shut
 // the only door to a buddy with no network, on every boot.
 bool firmware_only(const char* name) {
-  static const char* kReserved[] = {"system.", "config.", "boot.", "pack."};
+  static const char* kReserved[] = {"system.", "config.", "boot.", "pack.", "timer."};
   for (const char* p : kReserved)
     if (strncmp(name, p, strlen(p)) == 0) return true;
   return strcmp(name, "touch.hold") == 0;

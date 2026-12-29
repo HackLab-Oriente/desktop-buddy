@@ -84,15 +84,20 @@ std::string_view plain_string(std::string_view json, std::string_view key, int d
 
 }  // namespace
 
-Upload transcript_upload(SpeechProvider provider) {
+Upload transcript_upload(SpeechProvider provider, const std::string& language) {
   Upload out;
+  const auto spoken = [&](const char* name) {
+    return language.empty() ? std::string() : field(name, language.c_str());
+  };
   if (provider == SpeechProvider::kElevenLabs) {
     out.head = field("model_id", "scribe_v3") + field("file_format", "pcm_s16le_16") +
                // Or a cough comes back as "(coughs)", and the brain answers it.
                field("tag_audio_events", "false") + field("timestamps_granularity", "none") +
+               spoken("language_code") +
                file("voice.pcm", "application/octet-stream");
   } else {
     out.head = field("model", "gpt-transcribe") + field("response_format", "json") +
+               spoken("languages[]") +
                file("voice.wav", "audio/wav") + wav_header();
   }
   out.tail = std::string("\r\n--") + kBoundary + "--\r\n";

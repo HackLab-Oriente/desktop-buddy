@@ -2,11 +2,10 @@
 // What the buddy remembers of the conversation. Apart from the transport so that
 // host_test/test_brain_talk.cpp can hold one.
 //
-// It is only the last few turns, in RAM: a restart forgets them. An event a
-// reflex turned into a question ("they just petted you") is a turn like any other.
+// It is only the last few turns, in RAM: a restart forgets them. When else it starts
+// over is brain_cloud.cpp's to say.
 
 #include <cstddef>
-#include <cstdint>
 #include <string>
 
 #include "cJSON.h"
@@ -19,9 +18,6 @@ constexpr int kTalkTurns = 6;             // question and answer, besides the on
 // internal RAM: seven long questions left 21 KB of it free with no memory at all,
 // 20 with 2048 and 14-16 with 4096.
 constexpr size_t kTalkBytes = 2048;
-// Goes away when timer.idle exists (#76), which means the same with a limit set
-// by the pack.
-constexpr int64_t kTalkIdleMs = 5 * 60 * 1000;
 
 class Talk {
  public:
@@ -32,17 +28,16 @@ class Talk {
 
   // The `messages` of the request: what is remembered and, last, the question.
   // Good until the next call.
-  const cJSON* ask(const std::string& question, int64_t now_ms);
+  const cJSON* ask(const std::string& question);
 
   // A question that never gets here is forgotten by the next one: the API wants
   // the turns in pairs, and one it refused would be refused for ever.
-  void answered(const char* reply, int64_t now_ms);
+  void answered(const std::string& reply);
 
   void forget();
 
  private:
   cJSON* messages_ = nullptr;
-  int64_t last_ms_ = 0;
 };
 
 }  // namespace buddy

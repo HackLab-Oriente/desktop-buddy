@@ -41,54 +41,46 @@ static void* scarce_malloc(size_t n) {
 int main() {
   {
     Talk talk;
-    check(flat(talk.ask("1", 0)) == "u:1", "the first question goes alone");
-    talk.answered("A", 10);
-    check(flat(talk.ask("2", 20)) == "u:1 a:A u:2", "the second one brings the first");
+    check(flat(talk.ask("1")) == "u:1", "the first question goes alone");
+    talk.answered("A");
+    check(flat(talk.ask("2")) == "u:1 a:A u:2", "the second one brings the first");
     // No answer: no network, a full rate limit, a reply cut short.
-    check(flat(talk.ask("3", 30)) == "u:1 a:A u:3", "one without an answer is not sent again");
-    talk.answered("C", 40);
+    check(flat(talk.ask("3")) == "u:1 a:A u:3", "one without an answer is not sent again");
+    talk.answered("C");
     talk.forget();
-    check(flat(talk.ask("4", 50)) == "u:4", "forgotten");
+    check(flat(talk.ask("4")) == "u:4", "forgotten");
     talk.forget();
     talk.forget();
-  }
-  {
-    Talk talk;
-    talk.ask("1", 0);
-    talk.answered("A", 1000);
-    check(flat(talk.ask("2", 1000 + buddy::kTalkIdleMs - 1)) == "u:1 a:A u:2", "still the same talk");
-    // A failed question does not keep it alive.
-    check(flat(talk.ask("3", 1000 + buddy::kTalkIdleMs)) == "u:3", "too long without one");
   }
   {
     Talk talk;
     std::string last;
     for (int i = 0; i < 40; i++) {
-      last = flat(talk.ask(std::to_string(i), i));
-      talk.answered("r", i);
+      last = flat(talk.ask(std::to_string(i)));
+      talk.answered("r");
     }
     check(last == "u:33 a:r u:34 a:r u:35 a:r u:36 a:r u:37 a:r u:38 a:r u:39", "the last six turns");
   }
   {
     Talk talk;
     const std::string half(buddy::kTalkBytes / 2, 'x');
-    talk.ask(half, 0);
-    talk.answered("A", 0);
-    talk.ask("2", 0);
-    talk.answered("B", 0);
-    check(flat(talk.ask(half, 0)) == "u:2 a:B u:" + half, "the oldest makes room");
-    talk.answered("C", 0);
+    talk.ask(half);
+    talk.answered("A");
+    talk.ask("2");
+    talk.answered("B");
+    check(flat(talk.ask(half)) == "u:2 a:B u:" + half, "the oldest makes room");
+    talk.answered("C");
     const std::string huge(buddy::kTalkBytes * 2, 'y');
-    check(flat(talk.ask(huge, 0)) == "u:" + huge, "a huge question goes alone, and whole");
-    talk.answered("D", 0);
-    check(flat(talk.ask("3", 0)) == "u:3", "and is not remembered");
+    check(flat(talk.ask(huge)) == "u:" + huge, "a huge question goes alone, and whole");
+    talk.answered("D");
+    check(flat(talk.ask("3")) == "u:3", "and is not remembered");
   }
   {
     // The request borrows the conversation, and must not free it.
     Talk talk;
-    talk.ask("1", 0);
-    talk.answered("{\"emotion\":\"happy\"}", 0);
-    const cJSON* messages = talk.ask("2", 0);
+    talk.ask("1");
+    talk.answered("{\"emotion\":\"happy\"}");
+    const cJSON* messages = talk.ask("2");
     for (int i = 0; i < 2; i++) {
       cJSON* body = cJSON_Parse(buddy::build_request("m", "c", {"happy"}, messages).get());
       check(flat(cJSON_GetObjectItem(body, "messages")) == "u:1 a:{\"emotion\":\"happy\"} u:2",
@@ -103,11 +95,11 @@ int main() {
   for (int i = 0; i < 16; i++) {
     Talk talk;
     allocations_left = i < 8 ? i : -1;
-    talk.ask("1", 0);
+    talk.ask("1");
     allocations_left = i < 8 ? -1 : i - 8;
-    talk.answered("A", 0);
+    talk.answered("A");
     allocations_left = -1;
-    const std::string next = flat(talk.ask("2", 0));
+    const std::string next = flat(talk.ask("2"));
     check(next == "u:2" || next == "u:1 a:A u:2", "out of memory, a turn is whole or is not");
   }
   cJSON_InitHooks(nullptr);

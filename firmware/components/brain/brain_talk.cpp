@@ -26,8 +26,7 @@ size_t text_bytes(const cJSON* messages) {
 
 }  // namespace
 
-const cJSON* Talk::ask(const std::string& question, int64_t now_ms) {
-  if (now_ms - last_ms_ >= kTalkIdleMs) forget();
+const cJSON* Talk::ask(const std::string& question) {
   if (!messages_) messages_ = cJSON_CreateArray();
   int count = cJSON_GetArraySize(messages_);
   if (count % 2) cJSON_DeleteItemFromArray(messages_, --count);   // never answered
@@ -41,9 +40,8 @@ const cJSON* Talk::ask(const std::string& question, int64_t now_ms) {
   return messages_;
 }
 
-void Talk::answered(const char* reply, int64_t now_ms) {
-  add(messages_, "assistant", reply);
-  last_ms_ = now_ms;
+void Talk::answered(const std::string& reply) {
+  add(messages_, "assistant", reply.c_str());
 }
 
 void Talk::forget() {
