@@ -2,7 +2,7 @@
 // pack; this page changes a copy of it and sends only what is different.
 
 import { FACES, LIGHTS } from './blockdefs.js';
-import { change, config, el, loadConfig, request } from './buddy.js';
+import { change, config, el, loadConfig, request, SPEECH } from './buddy.js';
 import { animate, BUILT_IN, drawFace, readFace, readLights, writeFace } from './face.js';
 import { checkPack } from './packcheck.js';
 import { fromImage, fromZip, NotAPack, toImage, toZip, whatIsIn } from './packfile.js';
@@ -13,19 +13,21 @@ const MAX_LINE = 120;
 const MAX_FILE = 64 * 1024;
 const MAX_NAMES = 256;   // what Claude gets to choose from, brain_request.h
 const MAX_COLORS = 8;
+const VOICE_ID = /^[A-Za-z0-9_-]{0,64}$/;   // as in pack_parse.h
 
 const NEW = {};
 const PACKS = {};
+const VOICE = {};
 const $ = (id) => document.getElementById(id);
 const prompt = $('prompt');
 const lines = $('lines');
 const mix = $('mix');
 const message = $('message');
 
-let saved = null;      // { id, prompt, moods, faces: Map(name -> { look, lights, lines, mix }) }
+let saved = null;      // { id, prompt, voices: { provider: id }, moods, faces: Map(name -> { look, lights, lines, mix }) }
 let original = null;   // the same, of the one that came with the firmware
 let now = null;        // the same, as it is on the page
-let openName = null;   // the open face, null for the character, or PACKS or NEW
+let openName = null;   // the open face, null for the character, or VOICE, PACKS or NEW
 let packs = [];        // [{ id, name }], since the last time they were asked for
 let tab = 'lines';
 let busy = false;
@@ -65,20 +67,26 @@ function readPack(json) {
   }
   // The buddy passes over what is not text, and so does this.
   const { system_prompt: said } = manifest.brain || {};
-  return { id: sent.id, prompt: typeof said === 'string' ? said : '', moods, faces };
+  const voices = {};
+  for (const id of Object.keys(SPEECH)) {
+    const voice = (manifest.voice || {})[id];
+    voices[id] = typeof voice === 'string' && VOICE_ID.test(voice) ? voice : '';
+  }
+  return { id: sent.id, prompt: typeof said === 'string' ? said : '', voices, moods, faces };
 }
 
 const copyFace = (face) => structuredClone(face);
 const lightsOf = (face) => face.lights || readLights(now.moods[face.look.mood]);
 
 const promptChanged = () => now.prompt.trim() !== saved.prompt.trim();
+const voicesChanged = () => Object.keys(SPEECH).filter((id) => now.voices[id].trim() !== saved.voices[id]);
 const isNew = (name) => !saved.faces.has(name);
 const differs = (name, key) => isNew(name) ||
   JSON.stringify(now.faces.get(name)[key]) !== JSON.stringify(saved.faces.get(name)[key]);
 const linesChanged = (name) => isNew(name) || tidy(now.faces.get(name).lines) !== saved.faces.get(name).lines;
 const mixChanged = (name) => differs(name, 'mix');
 const faceChanged = (name) => linesChanged(name) || mixChanged(name) || differs(name, 'look') || differs(name, 'lights');
-const dirty = () => now !== null && (promptChanged() || [...now.faces.keys()].some(faceChanged));
+const dirty = () => now !== null && (promptChanged() || voicesChanged().length > 0 || [...now.faces.keys()].some(faceChanged));
 
 function show(text, state) {
   message.className = 'message ' + (state || '');
@@ -102,6 +110,7 @@ function buildList() {
   $('faces').replaceChildren(
     item(PACKS, 'Packs', lines3('M20 8L31 14V26L20 32L9 26V14ZM9 14L20 20L31 14M20 20V32')),
     item(null, 'Carácter', lines3('M9 13H31M9 20H31M9 27H22')),
+    item(VOICE, 'Voz', lines3('M9 16V24M16 10V30M23 14V26M30 17V23')),
     ...[...now.faces.keys()].map((name) => item(name, title(name), el('canvas', { width: 80, height: 80, ariaHidden: 'true' }))),
     item(NEW, 'Cara nueva', lines3('M20 10V30M10 20H30')));
 }
@@ -112,7 +121,8 @@ function render() {
     const name = button.name_;
     const face = now.faces.get(name);
     button.setAttribute('aria-pressed', String(name === openName));
-    button.classList.toggle('changed', name === null ? promptChanged() : !!face && faceChanged(name));
+    button.classList.toggle('changed', name === null ? promptChanged() : name === VOICE ? voicesChanged().length > 0 : !!face && faceChanged(name));
+    if (name === VOICE) button.querySelector('small').textContent = ownVoice() ? 'propia' : '';
     if (!face) continue;
     button.querySelector('small').textContent = sentences(face.lines).length;
     drawFace(button.querySelector('canvas'), face.look, null, { open: 1, x: 0, now: 0 });
@@ -120,6 +130,7 @@ function render() {
   $('save').disabled = $('revert').disabled = busy || !changed;
   for (const box of document.querySelectorAll('main textarea, main input, main select, #add-file, #remove, #try, #packs button')) box.disabled = busy;
 
+  renderVoice();
   const used = bytes(now.prompt.trim());
   const count = $('prompt-count');
   count.className = 'hint' + (used > MAX_PROMPT ? ' error' : '');
@@ -145,6 +156,39 @@ function render() {
     JSON.stringify([first.look, first.lights]) === JSON.stringify([face.look, face.lights]);
   $('remove').hidden = openName === 'neutral';
   renderFields();
+}
+
+// ===== the voice =====
+
+// Who speaks now. Without the settings, whoever the pack has a voice for.
+const speaker = () => (config && config.voice ? config.voice.tts : Object.keys(SPEECH).find((id) => now.voices[id].trim()));
+const ownVoice = () => { const id = speaker(); return id ? now.voices[id].trim() : ''; };
+
+const voiceInputs = {};
+function buildVoice() {
+  const hints = { elevenlabs: 'El «voice ID» de la voz, no su nombre.', openai: 'Por ejemplo marin o cedar.' };
+  $('voice-fields').replaceChildren(...Object.entries(SPEECH).map(([id, name]) => {
+    const input = voiceInputs[id] = el('input', { id: 'voice-' + id, type: 'text', maxLength: 64, autocomplete: 'off', spellcheck: false });
+    input.setAttribute('aria-describedby', 'voice-hint-' + id);
+    input.setAttribute('autocapitalize', 'off');
+    input.addEventListener('input', () => { now.voices[id] = input.value; edited(); });
+    return el('div', { className: 'voice' }, el('label', { htmlFor: input.id }, 'Voz de ' + name), input,
+      el('p', { className: 'hint', id: 'voice-hint-' + id }, hints[id] + ' Vacío usa la de Ajustes.'));
+  }));
+}
+
+function renderVoice() {
+  for (const [id, input] of Object.entries(voiceInputs)) if (input.value !== now.voices[id]) input.value = now.voices[id];
+  const id = speaker();
+  const own = ownVoice();
+  const set = config && config.voice;
+  const refused = set && set.pack_refused && own && own === saved.voices[id];
+  $('voice-now').className = refused ? 'error' : '';
+  $('voice-now').textContent = config && !config.voice ? 'Este buddy todavía no habla: aquí queda guardada para cuando lo haga.'
+    : refused ? SPEECH[id] + ' no pudo usar la voz de este pack, así que por ahora habla con la de Ajustes. Revisa que esté en tu cuenta y que tu plan la permita.'
+    : own ? `Este pack habla con su propia voz de ${SPEECH[id]}` + (set && set[id].voice === own ? ', la misma de Ajustes.' : ', distinta de la de Ajustes.')
+    : 'Este pack habla con la voz de Ajustes.' + (id ? ` Para darle una propia, escríbela en «Voz de ${SPEECH[id]}», que es el servicio que usas.` : '');
+  $('voice-none').hidden = busy || !Object.values(now.voices).some((v) => v.trim());
 }
 
 // ===== the controls of a face =====
@@ -287,6 +331,7 @@ function open(name) {
   openName = name;
   const face = now.faces.get(name);
   $('character').hidden = name !== null;
+  $('voice').hidden = name !== VOICE;
   $('new').hidden = name !== NEW;
   $('packs').hidden = name !== PACKS;
   $('face').hidden = !face;
@@ -308,7 +353,7 @@ function open(name) {
 }
 
 function copyOf(pack) {
-  return { ...pack, faces: new Map([...pack.faces].map(([name, f]) => [name, copyFace(f)])) };
+  return { ...pack, voices: { ...pack.voices }, faces: new Map([...pack.faces].map(([name, f]) => [name, copyFace(f)])) };
 }
 
 const PROBLEM = {
@@ -334,7 +379,7 @@ async function load() {
   prompt.value = now.prompt;
   buildList();
   show('');
-  open(openName === PACKS || saved.faces.has(openName) ? openName : null);
+  open(openName === PACKS || openName === VOICE || saved.faces.has(openName) ? openName : null);
   if (saved.id === 'zero') {
     original = saved;
   } else {
@@ -349,6 +394,7 @@ async function load() {
 
 const WRONG = {
   'system_prompt': 'El carácter no puede quedar vacío ni pasar de 1024 letras. Las tildes y la ñ cuentan doble.',
+  'voice': 'Esa voz no se puede usar: un «voice ID» solo tiene letras sin tildes, números y guiones, hasta 64.',
   'lines': 'Esas frases tienen un carácter que no es texto. Bórralo y vuelve a guardar.',
   'lines.long': 'Hay una frase demasiado larga para la pantalla. Las tildes y la ñ cuentan doble.',
   'lines.size': 'Son demasiadas frases para una sola cara.',
@@ -390,6 +436,14 @@ async function save() {
   if (promptChanged()) {
     const text = now.prompt.trim();
     todo.push([null, { system_prompt: text }, () => { saved.prompt = text; }]);
+  }
+  const voices = Object.fromEntries(voicesChanged().map((id) => [id, now.voices[id].trim()]));
+  if (Object.keys(voices).length) {
+    todo.push([VOICE, { voice: voices }, () => {
+      Object.assign(saved.voices, voices);
+      Object.assign(now.voices, voices);
+      loadConfig().catch(console.error);   // it says whether the voice was refused
+    }]);
   }
   for (const [name, face] of now.faces) {
     if (!faceChanged(name)) continue;
@@ -712,6 +766,11 @@ $('prompt-original').addEventListener('click', () => {
   render();
   show('Este es el carácter original.' + (promptChanged() ? ' Falta guardarlo.' : ''));
 });
+$('voice-none').addEventListener('click', () => {
+  for (const id of Object.keys(SPEECH)) now.voices[id] = '';
+  edited();
+  if (voicesChanged().length) show('Hablará con la voz de Ajustes. Falta guardarlo.');
+});
 $('lines-original').addEventListener('click', () => {
   const { lines: text, mix: mixed } = original.faces.get(openName);
   Object.assign(now.faces.get(openName), { lines: text, mix: mixed });
@@ -751,7 +810,7 @@ $('revert').addEventListener('click', () => {
   now = copyOf(saved);
   prompt.value = now.prompt;
   buildList();
-  open(openName === PACKS || now.faces.has(openName) ? openName : null);
+  open(openName === PACKS || openName === VOICE || now.faces.has(openName) ? openName : null);
   show('');
 });
 
@@ -786,6 +845,7 @@ window.addEventListener('beforeunload', (ev) => {
 });
 
 buildFields();
+buildVoice();
 animate($('screen'), () => {
   const face = now && now.faces.get(openName);
   return face ? { face: face.look, lights: lightsOf(face) } : null;

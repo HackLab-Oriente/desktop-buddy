@@ -572,9 +572,11 @@ PackChange pack_change(const char* sent, size_t size) {
       mood_index(mood.c_str()) >= 0 &&
       std::none_of(faces->begin(), faces->end(),
                    [&](const Emotion& e) { return e.name != name && e.mood == mood; });
-  const bool to_manifest = edit.system_prompt || edit.lights || drop_lights;
+  const bool to_voices = edit.elevenlabs_voice || edit.openai_voice;
+  const bool to_manifest = edit.system_prompt || to_voices || edit.lights || drop_lights;
   const auto edited = [&](const std::string& json) {
     if (edit.system_prompt) return packparse::with_system_prompt(json, *edit.system_prompt);
+    if (to_voices) return packparse::with_voices(json, edit);
     if (drop_lights) return packparse::without_mood(json, mood);
     return packparse::with_mood(json, mood, *edit.lights, builtin_moods());
   };
@@ -582,6 +584,7 @@ PackChange pack_change(const char* sent, size_t size) {
   if (to_manifest) {
     manifest = edited(manifest);
     if (edit.lights && manifest.empty()) return {Status::kWrong, "lights"};
+    if (to_voices && manifest.empty()) return {Status::kFailed};
   }
   if (edit.system_prompt) {
     const char* problem = nullptr;
@@ -657,6 +660,11 @@ PackChange pack_change(const char* sent, size_t size) {
   if (edit.system_prompt) {
     std::lock_guard<std::mutex> lock(s_mu);
     s_system_prompt = prompt;
+  }
+  if (to_voices) {
+    packparse::Voices voices = packparse::parse_voices(manifest);
+    std::lock_guard<std::mutex> lock(s_mu);
+    s_voices = std::move(voices);
   }
   if (!new_moods.empty()) set_moods(std::move(new_moods));
   if (to_map) set_emotions(std::move(new_faces));

@@ -54,7 +54,7 @@ porque son del pack, no de este buddy: ver el límite, abajo.
 | petición | qué hace |
 |---|---|
 | `GET /pack` | el pack activo: `id`, `manifest` (`pack.json`) y `expressions` (el mapa de expresiones), los dos como texto, y `lines`, con las frases de cada expresión. `?id=zero` da el que vino con el firmware |
-| `POST /pack` | un cambio: `{"system_prompt": "…"}`, o `{"expression": "happy", "lines": "Una.\nDos.", "use_markov": true}`, donde `lines` y `use_markov` pueden ir por separado. Las frases reemplazan a las que había. `face` y `lights` cambian la cara entera y le dan luces propias, con [los campos del pack](pack-format.md#los-campos-de-una-cara). Un nombre que no existe crea la cara. `{"expression": "x", "remove": true}` la borra |
+| `POST /pack` | un cambio: `{"system_prompt": "…"}`, `{"voice": {"elevenlabs": "…"}}` (lo que no se nombra queda igual, y un texto vacío vuelve a la voz de Ajustes), o `{"expression": "happy", "lines": "Una.\nDos.", "use_markov": true}`, donde `lines` y `use_markov` pueden ir por separado. Las frases reemplazan a las que había. `face` y `lights` cambian la cara entera y le dan luces propias, con [los campos del pack](pack-format.md#los-campos-de-una-cara). Un nombre que no existe crea la cara. `{"expression": "x", "remove": true}` la borra |
 | `GET /packs` | los packs guardados: `{"active": "zero", "failed": "", "packs": [{"id": "zero", "name": "Desktop Buddy"}]}`. `failed` es el que reinició la placa al elegirlo, si el buddy volvió por eso al anterior |
 | `POST /packs` | una orden: `{"use": id}` lo activa, `{"copy": id, "name": "Mi gato"}` crea otro igual sin activarlo, `{"rename": id, "name": "…"}` cambia solo el nombre visible y `{"remove": id}` lo borra |
 | `GET /packs/file?id=…` | el pack entero en un solo cuerpo: por cada archivo, su ruta, un salto de línea, su tamaño, otro salto y sus bytes. Es el formato de [pack_image.py](../firmware/components/pack/pack_image.py). El `.zip` lo hace y lo abre la página |
@@ -161,7 +161,7 @@ no sale en `GET /config` si el firmware se compiló sin voz. Cuando la última
 frase no se pudo pronunciar trae además `problem`, con las palabras de
 `voice.error`, o `no_audio` si no arrancó el micrófono o el parlante. Si el pack
 en uso trae su propia voz, sale en `voice.elevenlabs.pack_voice` o en
-`voice.openai.pack_voice`, solo de lectura. `voice.pack_refused` dice que el
+`voice.openai.pack_voice`, solo de lectura: se cambia con `POST /pack`. `voice.pack_refused` dice que el
 proveedor no pudo usarla y que por diez minutos suena la de aquí.
 
 **Los proveedores se validan contra una lista, no son texto libre.** Una errata

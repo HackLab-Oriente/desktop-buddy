@@ -256,6 +256,13 @@ struct Voices {
 // voice_ok() in config.cpp.
 constexpr size_t kMaxVoice = 64;
 
+inline bool voice_ok(const std::string& id) {
+  for (const char c : id)
+    if (!((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '-' || c == '_'))
+      return false;
+  return id.size() <= kMaxVoice;
+}
+
 inline Voices parse_voices(const std::string& manifest) {
   Voices out;
   cJSON* root = depth_ok(manifest.c_str()) ? cJSON_Parse(manifest.c_str()) : nullptr;
@@ -264,12 +271,8 @@ inline Voices parse_voices(const std::string& manifest) {
   get_string(voice, "elevenlabs", out.elevenlabs, kMaxVoice);
   get_string(voice, "openai", out.openai, kMaxVoice);
   cJSON_Delete(root);
-  for (std::string* v : {&out.elevenlabs, &out.openai}) {
-    bool ok = true;
-    for (const char c : *v)
-      ok &= (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '-' || c == '_';
-    if (!ok) v->clear();
-  }
+  for (std::string* v : {&out.elevenlabs, &out.openai})
+    if (!voice_ok(*v)) v->clear();
   out.ignored = brings && out.elevenlabs.empty() && out.openai.empty();
   return out;
 }

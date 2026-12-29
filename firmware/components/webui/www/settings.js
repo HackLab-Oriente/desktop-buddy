@@ -119,7 +119,7 @@ const PARTS = [
         { id: id + '_voice', label: 'Voz de ' + name, max: 64, trim: true, value: () => config.voice[id].voice,
           when: ({ tts }) => tts === id,
           hint: () => ({ elevenlabs: 'El «voice ID» de la voz, no su nombre.', openai: 'Por ejemplo marin o cedar.' })[id] +
-            ' Vacío vuelve a la de fábrica.' + (config.voice[id].pack_voice ? ' El pack en uso trae la suya, y usa esta solo si aquella falla.' : '') },
+            ' Vacío vuelve a la de fábrica.' + (config.voice[id].pack_voice ? ' El pack en uso trae la suya, y usa esta solo si aquella falla. Se cambia en Personalidad.' : '') },
       ]),
     ],
     action: 'Guardar',
