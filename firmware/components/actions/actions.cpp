@@ -28,8 +28,9 @@ std::string actions_prompt() {
       " your owner asks for in this message goes in \"actions\", at most 3, and [] when they"
       " ask for nothing you can do. Never say you did something that is not in it."
       "\n- timer: a countdown. \"value\" is its length in seconds, up to 86400, as in"
-      " \"600\". \"0\" cancels all of them. A new one never replaces another: to change"
-      " or cancel just one, \"0\" goes first, then each that goes on, with what it has left."
+      " \"600\". \"0\" cancels all of them."
+      "\n- cancel: \"value\" is the number of the one countdown to cancel. A new countdown"
+      " never replaces another: to change one, cancel it and then set the new one."
       "\n- clock: \"value\" is \"on\" to show the time on your screen, \"off\" to show your"
       " face again."
       "\nYou cannot do anything else: no reminders for another day, lights or music.";
@@ -48,8 +49,8 @@ std::string actions_prompt() {
   out += timers.empty() ? "\nNo countdown is running." : "\nCountdowns running:";
   for (const TimerInfo& t : timers) {
     char text[64];
-    snprintf(text, sizeof text, " one of %u s with %u s left;", static_cast<unsigned>(t.total_s),
-             static_cast<unsigned>(t.left_s));
+    snprintf(text, sizeof text, " number %u, of %u s with %u s left;", static_cast<unsigned>(t.id),
+             static_cast<unsigned>(t.total_s), static_cast<unsigned>(t.left_s));
     out += text;
   }
   return out;
@@ -69,6 +70,10 @@ std::string actions_run(const cJSON* list) {
           return timers_list().size() < TimerSet::kMax
                      ? cannot()
                      : say(Phrase::kTimersFull, "No puedo contar más tiempos a la vez.");
+        break;
+      case Action::Do::kCancel:
+        // Over already, or never there: Claude's words would say that it did it.
+        if (!timers_cancel(action.value)) return cannot();
         break;
       case Action::Do::kClock: {
         ClockText unused;

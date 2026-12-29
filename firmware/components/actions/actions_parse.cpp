@@ -7,8 +7,9 @@
 namespace buddy {
 namespace {
 
-// Digits and nothing else, up to a day. Not atoi: "10 minutos" is not ten seconds.
-bool seconds(const char* s, uint32_t* out) {
+// Digits and nothing else. Not atoi: "10 minutos" is not ten seconds. Five of them
+// are more than a day has, and more countdowns than anybody sets between restarts.
+bool number(const char* s, uint32_t* out) {
   const size_t len = strlen(s);
   if (len == 0 || len > 5) return false;
   uint32_t n = 0;
@@ -17,7 +18,7 @@ bool seconds(const char* s, uint32_t* out) {
     n = n * 10 + static_cast<uint32_t>(*s - '0');
   }
   *out = n;
-  return n <= TimerSet::kMaxSeconds;
+  return true;
 }
 
 bool parse_one(const cJSON* item, Action* out) {
@@ -26,7 +27,11 @@ bool parse_one(const cJSON* item, Action* out) {
   if (!cJSON_IsString(what) || !cJSON_IsString(value)) return false;
   if (strcmp(what->valuestring, "timer") == 0) {
     out->what = Action::Do::kTimer;
-    return seconds(value->valuestring, &out->value);
+    return number(value->valuestring, &out->value) && out->value <= TimerSet::kMaxSeconds;
+  }
+  if (strcmp(what->valuestring, "cancel") == 0) {
+    out->what = Action::Do::kCancel;
+    return number(value->valuestring, &out->value);
   }
   if (strcmp(what->valuestring, "clock") == 0) {
     out->what = Action::Do::kClock;
@@ -38,7 +43,7 @@ bool parse_one(const cJSON* item, Action* out) {
 
 }  // namespace
 
-std::vector<std::string> actions_names() { return {"timer", "clock"}; }
+std::vector<std::string> actions_names() { return {"timer", "cancel", "clock"}; }
 
 bool actions_parse(const cJSON* list, std::vector<Action>* out) {
   out->clear();

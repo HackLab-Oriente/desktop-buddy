@@ -17,8 +17,10 @@
 namespace buddy {
 
 struct Action {
-  enum class Do { kTimer, kClock } what;
-  uint32_t value;   // seconds, 0 to cancel them all; or whether to show the clock
+  enum class Do { kTimer, kCancel, kClock } what;
+  // Seconds, 0 to cancel them all; the id of the one to cancel; or whether to show
+  // the clock.
+  uint32_t value;
 };
 
 constexpr size_t kMaxActions = 3;

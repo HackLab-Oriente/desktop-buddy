@@ -21,6 +21,10 @@ int main() {
   const auto two = parsed(R"([{"do":"timer","value":"600"},{"do":"clock","value":"on"}])", true);
   if (two.size() != 2 || two[0].what != Do::kTimer || two[0].value != 600 ||
       two[1].what != Do::kClock || two[1].value != 1) { failed++; std::puts("FAIL two in order"); }
+  // "Better make it three" left the one of five running, on the bench.
+  const auto change = parsed(R"([{"do":"cancel","value":"7"},{"do":"timer","value":"180"}])", true);
+  if (change.size() != 2 || change[0].what != Do::kCancel || change[0].value != 7 ||
+      change[1].what != Do::kTimer || change[1].value != 180) { failed++; std::puts("FAIL a change"); }
   parsed("[]", true);
   parsed(R"([{"do":"timer","value":"0"}])", true);
   parsed(R"([{"do":"timer","value":"86400"}])", true);
@@ -31,6 +35,8 @@ int main() {
            R"([{"do":"timer","value":"4294967297"}])",   // 1, once it wraps
            R"([{"do":"timer","value":""}])", R"([{"do":"timer","value":"-5"}])",
            R"([{"do":"timer","value":"10 minutos"}])", R"([{"do":"timer","value":600}])",
+           R"([{"do":"cancel","value":""}])", R"([{"do":"cancel","value":"all"}])",
+           R"([{"do":"cancel","value":3}])",
            R"([{"do":"clock","value":"ON"}])", R"([{"do":"clock"}])",
            R"([{"do":"reboot","value":"1"}])", R"([{"value":"1"}])", R"([1])", R"([null])",
            R"({"do":"timer","value":"5"})", "null", "not json",
@@ -41,7 +47,7 @@ int main() {
 
   // Every name offered to Claude is one that is understood.
   for (const std::string& name : buddy::actions_names())
-    if (name != "timer" && name != "clock") { failed++; std::printf("FAIL untested %s\n", name.c_str()); }
+    if (name != "timer" && name != "cancel" && name != "clock") { failed++; std::printf("FAIL untested %s\n", name.c_str()); }
   std::printf(failed ? "%d FAILED\n" : "actions: all tests passed\n", failed);
   return failed != 0;
 }
