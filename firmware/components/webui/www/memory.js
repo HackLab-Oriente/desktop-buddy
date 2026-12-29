@@ -11,7 +11,7 @@ let asking = 0;     // the one that waits for a second tap to be deleted, or 'al
 let busy = false;
 
 const WRONG = {
-  text: 'No se guardó: usa una sola línea, de unas 150 letras como máximo. Las tildes cuentan doble.',
+  text: 'No se guardó: usa una sola línea, de unas 190 letras como máximo. Las tildes cuentan doble.',
   full: 'No se guardó: no cabe nada más. Borra algo primero.',
   id: 'Esa nota ya no estaba.',
   'not saved': 'El buddy no pudo guardarlo. Vuelve a intentarlo.',
@@ -50,7 +50,7 @@ function row(note) {
 }
 
 function editor(note) {
-  const input = el('input', { value: note.text, maxLength: 160, autocomplete: 'off', ariaLabel: 'La nota' });
+  const input = el('input', { value: note.text, maxLength: 200, autocomplete: 'off', ariaLabel: 'La nota' });
   const form = el('form', {
     noValidate: true,
     onsubmit: (ev) => {

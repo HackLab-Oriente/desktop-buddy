@@ -27,7 +27,8 @@ enum class NoteResult {
   kNotSaved,   // the flash said no, and nothing changed
 };
 
-// Reads what was saved. Without memory for it, or without NVS, nothing is ever saved.
+// Reads what was saved. Without PSRAM, or if NVS cannot be read, there are no
+// notes and none is ever taken.
 void notes_start();
 
 // From any task, all of them.
@@ -38,10 +39,11 @@ NoteResult notes_forget(uint32_t id);
 NoteResult notes_clear();
 
 // What Claude has to know: how to take a note, the ones there are, and now and then
-// that it is a good moment to ask the owner something.
-std::string notes_prompt();
+// that it is a good moment to ask the owner something. Added at the end of `out`.
+void notes_prompt(std::string* out);
 
-// Claude answered the question that notes_prompt() was for.
+// An owner's question got its answer, whatever it did. If notes_prompt() said that it
+// was a good moment, the next one is hours away.
 void notes_answered();
 
 }  // namespace buddy

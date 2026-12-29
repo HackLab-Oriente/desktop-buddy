@@ -199,6 +199,7 @@ bool give(const Ask& ask, const char* text) {
     return s_cfg.act ? s_cfg.act(actions) : std::string();
   };
   if (!take_actions(text, act, &reply)) return false;
+  if (s_cfg.answered) s_cfg.answered();
   s_talk.answered(reply.turn);
   bus().publish("brain.reply", reply.event);
   answer_owner(ask.owner, OwnerAnswer::State::kSaid, cut_text(reply.words, kMaxAnswer));

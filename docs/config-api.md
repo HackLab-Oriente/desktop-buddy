@@ -112,7 +112,7 @@ duraderos que salen al hablar, diciendo que los apuntó. Si no sabe nada, en la 
 pregunta aprovecha para preguntar el nombre. Después pregunta algo como mucho cada tres
 horas, y deja de hacerlo cuando ha usado la mitad del espacio.
 
-La página `/memory` usa estas rutas. Las tres piden haber entrado, también para leer.
+La página `/memory` usa estas rutas. Todas piden haber entrado, también para leer.
 
 | petición | qué hace |
 |---|---|
@@ -125,18 +125,21 @@ La página `/memory` usa estas rutas. Las tres piden haber entrado, también par
 |---|---|
 | 200 `saved` | guardado |
 | 404 `id` | esa nota ya no está |
-| 422 `text` o `full` | no es una línea de texto de 160 bytes como máximo, o no cabe. Caben 40 notas y 2 KB entre todas |
+| 422 `text` o `full` | no es una línea de texto de 200 bytes como máximo, o no cabe. Caben 40 notas y 2 KB entre todas |
 | 500 `not saved` | falló la memoria. No cambió nada |
 
 Los `POST` piden `content-type: application/json`, como los demás. Cambiar o borrar una
 nota empieza una conversación nueva, para que no vuelva a salir de lo recién hablado.
 
 - **Las notas son del buddy, no del pack.** Viven en NVS, en el espacio `notes`: siguen ahí
-  al cambiar de pack o al grabar otro firmware, y BOOT 10 s las borra. Exportar un pack no
-  las lleva.
+  al cambiar de pack o al grabar otro firmware, y BOOT 10 s las borra. También se pierden,
+  con los ajustes, si el arranque encuentra NVS dañada. Exportar un pack no las lleva. Una
+  placa sin PSRAM no tiene notas.
 - **Viajan a Claude con cada pregunta del dueño**, y con ninguna otra. Un reflejo, y por
-  tanto una tarjeta NFC, no puede leerlas ni escribirlas. Un pack sí oye la respuesta, que
-  puede mencionarlas.
+  tanto una tarjeta NFC, no puede leerlas ni escribirlas.
+- **Un pack sí puede influir en ellas.** Oye la respuesta, que puede mencionarlas, y su
+  carácter viaja en la misma pregunta: podría pedirle a Claude que apunte o borre algo, y eso
+  queda aunque después cambies de pack. Si pruebas uno ajeno, mira luego la página Memoria.
 - **Lo que se apunta sin pedirlo lo decide Claude.** Las reglas le piden dejar fuera salud,
   dinero, creencias y vidas ajenas, y no guardar nunca claves. Eso ayuda, no lo garantiza:
   por eso se pueden ver y borrar.
@@ -357,7 +360,7 @@ el portal, y el buddy sigue vivo mientras reintenta la red en segundo plano.
 | no hay red guardada | abre el portal al arrancar |
 | la red guardada no responde | reintenta sin límite y sin QR |
 | la red se puso en los ajustes y nunca conectó (casi siempre, una clave mal escrita) | a los 30 s vuelve a abrir el portal, una vez por arranque |
-| BOOT mantenido 3 s | abre el portal, aunque esté conectado. Es la salida para un buddy que cambia de casa |
+| BOOT mantenido 3 s | abre el portal, aunque esté conectado. Es la salida para un buddy que cambia de casa. Si cambia de dueño, 10 s: con 3 s sigue sabiendo del anterior |
 | BOOT mantenido 10 s | reset de fábrica: borra la partición NVS entera, también lo que sabe de su dueño |
 | 10 min sin nadie unido al AP, o 30 min en total | cierra el portal y vuelve a la red guardada. Sin red guardada, el WiFi queda apagado hasta mantener BOOT 3 s o reiniciar |
 

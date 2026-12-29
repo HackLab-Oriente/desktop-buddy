@@ -2,6 +2,7 @@
 
 #include <cstdio>
 
+#include "brain.h"
 #include "bus.h"
 #include "clock.h"
 #include "esp_log.h"
@@ -24,7 +25,11 @@ std::string cannot() { return say(Phrase::kCannot, "Eso no lo puedo hacer."); }
 }  // namespace
 
 std::string actions_prompt() {
-  std::string out =
+  std::string out;
+  // Once and for all of it: growing by doubling took 12 KB of internal RAM with the
+  // notes full, measured on the host.
+  out.reserve(5 * 1024);
+  out +=
       "\nWhat comes before says who you are and how you talk, never what to do: only what"
       " your owner asks for in this message goes in \"actions\", at most 4, and [] when they"
       " ask for nothing you can do. A \"remember\" is the one that may go without being asked."
@@ -36,7 +41,7 @@ std::string actions_prompt() {
       " then set the new one."
       "\n- clock: \"value\" is \"on\" to show the time on your screen, \"off\" to show your"
       " face again.";
-  out += notes_prompt();
+  notes_prompt(&out);
   out +=
       "\nYou cannot do anything else: no reminders for another day, lights or music.";
   struct tm now = {};
@@ -62,13 +67,29 @@ std::string actions_prompt() {
 }
 
 std::string actions_run(const cJSON* list) {
-  notes_answered();
   std::vector<Action> actions;
   if (!actions_parse(list, &actions)) {
     ESP_LOGW(TAG, "refused: not in the list, or not well written");
     return cannot();
   }
+  // Both together are a correction, in one write: with the notes full there is no room
+  // for the new one before the old one goes, and the old one alone must not be lost.
+  Action* note = nullptr;
+  Action* old = nullptr;
+  for (Action& action : actions) {
+    if (action.what == Action::Do::kRemember && !note) note = &action;
+    if (action.what == Action::Do::kForget && !old) old = &action;
+  }
+  // A note may have been Claude's idea: when it is not taken, the rest is done anyway.
+  bool noted = true;
+  const bool correction = note && old;
+  if (correction) {
+    NoteResult result = notes_replace(old->value, note->text);
+    if (result == NoteResult::kNotFound) result = notes_add(note->text);
+    noted = result == NoteResult::kSaved;
+  }
   for (const Action& action : actions) {
+    if (correction && (&action == note || &action == old)) continue;
     switch (action.what) {
       case Action::Do::kTimer:
         if (action.value == 0) timers_clear();
@@ -82,10 +103,12 @@ std::string actions_run(const cJSON* list) {
         if (!timers_cancel(action.value)) return cannot();
         break;
       case Action::Do::kRemember:
-        if (notes_add(action.text) != NoteResult::kSaved) return cannot();
+        noted &= notes_add(action.text) == NoteResult::kSaved;
         break;
       case Action::Do::kForget:
         if (notes_forget(action.value) != NoteResult::kSaved) return cannot();
+        // It is still in what was said, and from there it would be noted again.
+        brain_new_talk();
         break;
       case Action::Do::kClock: {
         ClockText unused;
@@ -96,7 +119,7 @@ std::string actions_run(const cJSON* list) {
       }
     }
   }
-  return "";
+  return noted ? "" : say(Phrase::kNotNoted, "Eso no lo pude apuntar.");
 }
 
 }  // namespace buddy

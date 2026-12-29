@@ -505,6 +505,7 @@ extern "C" void app_main() {
       .action_names = buddy::actions_names,
       .action_prompt = buddy::actions_prompt,
       .act = buddy::actions_run,
+      .answered = buddy::notes_answered,
   });
 
 #if CONFIG_BUDDY_VOICE_ENABLED

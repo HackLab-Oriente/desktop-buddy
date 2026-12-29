@@ -23,6 +23,8 @@ Si la cambiaste desde **Ajustes** y la contraseña estaba mal, el QR aparece a l
 
 Mantén presionado el botón **BOOT** de la placa durante **3 segundos** y suéltalo cuando aparezca el QR. Funciona aunque el buddy esté conectado.
 
+Si se lo vas a dar a otra persona, mantenlo **10 segundos**: así borra también [lo que sabe de ti](memoria.md).
+
 Si el buddy está en tu red, también puedes cambiarla desde un navegador, en la página **Ajustes** (`http://` + la IP del buddy + `/settings`).
 
 ## Cerrar el QR sin configurar nada

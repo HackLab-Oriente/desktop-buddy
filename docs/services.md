@@ -29,12 +29,14 @@ Haiku** (estimado). La salida incluye lo que el modelo razona, y Haiku 5.5 razon
 cuando le parece: en 12 consultas en la placa la más larga gastó 244 tokens. El techo de 1024 (`max_tokens`) cuenta las dos cosas.
 
 El buddy manda además lo último que se habló, hasta 2 KB de texto: unos 500 tokens
-más, otros $0.00005 por pregunta como mucho (estimado).
+más, otros $0.00005 por pregunta como mucho (estimado). Y con cada pregunta del dueño van las
+reglas de sus acciones y lo que sabe de él: entre 500 y 1.100 tokens, hasta $0.0001 más
+(estimado).
 
 **El prompt caching no recorta nada en una pregunta suelta.** El prefijo mínimo
 cacheable de Claude Haiku 5.5 son **512 tokens** y el system prompt de
-personalidad ronda los 200, así que un `cache_control` se ignoraría en silencio. Con
-una conversación larga sí se pasa de ese mínimo; nadie ha medido si compensa.
+personalidad ronda los 200, así que un `cache_control` se ignoraría en silencio. Las
+preguntas del dueño sí pasan de ese mínimo; nadie ha medido si compensa.
 
 ## Voz: ElevenLabs de fábrica, OpenAI como alternativa
 

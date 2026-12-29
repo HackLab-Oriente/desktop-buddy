@@ -12,7 +12,7 @@ export const LIMITS = {
 };
 export const MARKOV = { order: [1, 3], mix: [0, 1], max_words: [1, 40], no_repeat_last: [0, 32] };
 export const MOMENTS = ['thinking', 'listening', 'timer'];
-export const PHRASES = ['timer', 'cannot', 'timers_full', 'no_clock'];
+export const PHRASES = ['timer', 'cannot', 'timers_full', 'no_clock', 'not_noted'];
 export const CALLS = ['on', 'emit', 'log', 'say', 'line', 'hint', 'ask', 'pack_load', 'led.mood', 'face.emotion', 'face.look'];
 // Those of the firmware. A reflex can have others, with names of its own.
 export const EVENTS = ['touch.down', 'touch.poke', 'touch.pet', 'touch.hold', 'nfc.tag', 'nfc.text', 'nfc.gone', 'time.synced',

@@ -20,7 +20,7 @@ class NoteSet {
   // Starting points, for the group to try out. The bytes are what counts: all of them
   // go with every question of the owner's.
   static constexpr size_t kMax = 40;
-  static constexpr size_t kMaxText = 160;   // bytes of one; the prompt asks for 100 letters
+  static constexpr size_t kMaxText = 200;   // bytes of one; 100 letters in any alphabet of two each
   static constexpr size_t kMaxBytes = 2048;
 
   size_t size() const { return count_; }
@@ -164,10 +164,10 @@ class Curiosity {
   static constexpr size_t kEnough = NoteSet::kMaxBytes / 2;
 
   // To be told to Claude with this question? The clock starts at boot.
-  bool offer(int64_t now_ms, size_t note_bytes) {
-    const bool due = last_ms_ < 0 ? note_bytes == 0 || now_ms >= kEveryMs
+  bool offer(int64_t now_ms, const NoteSet& notes) {
+    const bool due = last_ms_ < 0 ? notes.size() == 0 || now_ms >= kEveryMs
                                   : now_ms - last_ms_ >= kEveryMs;
-    offered_ = due && note_bytes < kEnough;
+    offered_ = due && notes.bytes() < kEnough && !notes.full();
     return offered_;
   }
 

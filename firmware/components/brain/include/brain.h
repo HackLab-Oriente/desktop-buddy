@@ -2,7 +2,8 @@
 // The Brain contract, device side.
 //
 // Consumes: brain.ask   (payload: free text or event description)
-//           pack.changed · timer.idle (the conversation starts over)
+//           pack.changed · timer.idle (the conversation starts over,
+//                        as with brain_new_talk())
 // Emits:    brain.reply (payload: {"emotion": "...", "utterance": "..."})
 //           brain.error (payload: one of the reasons below; main.cpp also
 //                        sends it for a reply with nothing to express)
@@ -70,6 +71,8 @@ struct BrainConfig {
   std::vector<std::string> (*action_names)() = nullptr;
   std::string (*action_prompt)() = nullptr;
   std::string (*act)(const cJSON* actions) = nullptr;
+  // The owner's question got its answer, with actions or without.
+  void (*answered)() = nullptr;
 };
 
 // Named for the contract, not the backend — like face_start(), which hides

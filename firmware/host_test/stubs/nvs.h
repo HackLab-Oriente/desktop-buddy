@@ -33,3 +33,19 @@ inline esp_err_t nvs_erase_key(nvs_handle_t, const char* key) {
   if (g_nvs_writes_left-- <= 0) return ESP_FAIL;
   return g_nvs.erase(key) ? ESP_OK : ESP_ERR_NVS_NOT_FOUND;
 }
+// A blob: the same without the NUL.
+inline bool g_nvs_blobs_broken = false;   // there is one, and it cannot be read
+inline esp_err_t nvs_get_blob(nvs_handle_t, const char* key, void* out, size_t* len) {
+  if (g_nvs_blobs_broken) return ESP_FAIL;
+  const auto it = g_nvs.find(key);
+  if (it == g_nvs.end()) return ESP_ERR_NVS_NOT_FOUND;
+  if (out) memcpy(out, it->second.data(), it->second.size());
+  *len = it->second.size();
+  return ESP_OK;
+}
+inline esp_err_t nvs_set_blob(nvs_handle_t, const char* key, const void* value, size_t len) {
+  if (strlen(key) > 15) return ESP_ERR_NVS_KEY_TOO_LONG;
+  if (g_nvs_writes_left-- <= 0) return ESP_FAIL;
+  g_nvs[key] = std::string(static_cast<const char*>(value), len);
+  return ESP_OK;
+}

@@ -56,6 +56,8 @@ static void room() {
   check(notes.full() && notes.add("otra") == NoteResult::kFull && notes.size() == NoteSet::kMax, "and no more");
   check(notes.forget(1) == NoteResult::kSaved && notes.add("otra") == NoteResult::kSaved, "until one goes");
 
+  check(notes.replace(2, "corregida") == NoteResult::kSaved, "correcting one needs no room");
+
   NoteSet big;
   size_t n = 0;
   while (big.add(std::string(NoteSet::kMaxText - 2, 'a') + std::to_string(10 + n)) == NoteResult::kSaved) n++;
@@ -108,18 +110,24 @@ static void saving() {
 }
 
 static void curiosity() {
+  NoteSet none, one, enough, many;
+  one.add("Se llama Ana.");
+  while (enough.bytes() < Curiosity::kEnough) enough.add(std::string(100, 'a') + std::to_string(enough.size()));
+  for (size_t i = 0; i < NoteSet::kMax; i++) many.add("nota " + std::to_string(i));
   Curiosity fresh;
-  check(fresh.offer(1000, 0), "it asks the first time they talk");
-  check(fresh.offer(2000, 0), "and again if that one failed");
+  check(fresh.offer(1000, none), "it asks the first time they talk");
+  check(fresh.offer(2000, none), "and again if that one failed");
   fresh.answered(3000);
-  check(!fresh.offer(4000, 0), "but not twice in a row");
+  check(!fresh.offer(4000, none), "but not twice in a row");
   fresh.answered(5000);
-  check(!fresh.offer(Curiosity::kEveryMs, 20), "an answer without a question does not count");
-  check(fresh.offer(3000 + Curiosity::kEveryMs, 20), "again after a while");
+  check(!fresh.offer(Curiosity::kEveryMs, one), "an answer without a question does not count");
+  check(fresh.offer(3000 + Curiosity::kEveryMs, one), "again after a while");
   Curiosity known;
-  check(!known.offer(1000, 20), "not at every restart");
-  check(known.offer(Curiosity::kEveryMs, 20), "after a while");
-  check(!known.offer(Curiosity::kEveryMs, Curiosity::kEnough), "not when it knows enough");
+  check(!known.offer(1000, one), "not at every restart");
+  check(known.offer(Curiosity::kEveryMs, one), "after a while");
+  check(!known.offer(Curiosity::kEveryMs, enough), "not when it knows enough");
+  // 40 short ones: few bytes, and no room for the answer.
+  check(!known.offer(Curiosity::kEveryMs, many), "nor with no room for another");
 }
 
 int main() {

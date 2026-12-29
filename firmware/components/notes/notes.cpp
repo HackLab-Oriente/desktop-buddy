@@ -23,17 +23,20 @@ Curiosity s_curiosity;
 
 int64_t now_ms() { return esp_timer_get_time() / 1000; }
 
-// What is in flash, or nothing.
-void load() {
-  s_notes->load("");
+esp_err_t load() {
   nvs_handle_t h;
-  if (nvs_open(kNamespace, NVS_READONLY, &h) != ESP_OK) return;   // nothing saved yet
-  size_t len = 0;
-  if (nvs_get_blob(h, kKey, nullptr, &len) == ESP_OK && len > 0) {
-    std::string saved(len, '\0');
-    if (nvs_get_blob(h, kKey, saved.data(), &len) == ESP_OK) s_notes->load(saved);
+  esp_err_t err = nvs_open(kNamespace, NVS_READONLY, &h);
+  if (err == ESP_OK) {
+    size_t len = 0;
+    err = nvs_get_blob(h, kKey, nullptr, &len);
+    if (err == ESP_OK && len > 0) {
+      std::string saved(len, '\0');
+      err = nvs_get_blob(h, kKey, saved.data(), &len);
+      if (err == ESP_OK) s_notes->load(saved);
+    }
+    nvs_close(h);
   }
-  nvs_close(h);
+  return err == ESP_ERR_NVS_NOT_FOUND ? ESP_OK : err;   // nothing saved yet
 }
 
 esp_err_t store() {
@@ -52,12 +55,13 @@ template <typename Change>
 NoteResult change(Change&& apply) {
   std::lock_guard<std::mutex> lock(s_mu);
   if (!s_notes) return NoteResult::kNotSaved;
+  const std::string before = s_notes->save();
   const NoteResult result = apply(*s_notes);
   if (result != NoteResult::kSaved) return result;
   const esp_err_t err = store();
   if (err == ESP_OK) return result;
   ESP_LOGE(TAG, "not saved: %s", esp_err_to_name(err));
-  load();
+  s_notes->load(before);
   return NoteResult::kNotSaved;
 }
 
@@ -66,14 +70,21 @@ NoteResult change(Change&& apply) {
 void notes_start() {
   std::lock_guard<std::mutex> lock(s_mu);
   if (s_notes) return;
-  void* room = heap_caps_malloc_prefer(sizeof(NoteSet), 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT,
-                                       MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  // Without PSRAM a question with the notes in it would not fit, as with the conversation.
+  void* room = heap_caps_malloc(sizeof(NoteSet), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (!room) {
     ESP_LOGE(TAG, "no memory for the notes");
     return;
   }
   s_notes = new (room) NoteSet;
-  load();
+  const esp_err_t err = load();
+  if (err != ESP_OK) {
+    // Starting empty would write over the ones that could not be read.
+    ESP_LOGE(TAG, "no notes, they could not be read: %s", esp_err_to_name(err));
+    heap_caps_free(s_notes);
+    s_notes = nullptr;
+    return;
+  }
   ESP_LOGI(TAG, "%u notes about the owner", static_cast<unsigned>(s_notes->size()));
 }
 
@@ -105,11 +116,13 @@ NoteResult notes_clear() {
   });
 }
 
-std::string notes_prompt() {
+void notes_prompt(std::string* prompt) {
+  std::string& out = *prompt;
   std::lock_guard<std::mutex> lock(s_mu);
-  if (!s_notes) return "\nYou cannot take notes about your owner.";
-  std::string out;
-  out.reserve(1600 + s_notes->bytes() + 12 * s_notes->size());
+  if (!s_notes) {
+    out += "\nYou cannot take notes about your owner.";
+    return;
+  }
   out +=
       "\n- remember: a note about your owner that you keep for good. \"value\" is one short"
       " sentence about them, under 100 characters, in their language, as in \"Tiene dos"
@@ -118,9 +131,10 @@ std::string notes_prompt() {
       " in a month: their name, their family, a pet, their work, what they like. Then"
       " \"utterance\" has to say, in two or three words, that you noted it. Only if they ask"
       " you to: health, money, beliefs, or anything about somebody else's life. Never, even"
-      " if they ask: passwords, keys or card numbers. Nothing your notes say already."
+      " if they ask: passwords, keys or card numbers. Nothing your notes say already, or"
+      " that they asked you to forget."
       "\n- forget: \"value\" is the number of the one note to forget. To correct a note,"
-      " first remember it as it is now and then forget the old one. To forget everything at once, your"
+      " forget the old one and remember it as it is now, both in the same answer. To forget everything at once, your"
       " owner has the page called Memoria.";
   if (s_notes->size() == 0) {
     out += "\nYou have no notes yet: you have just met your owner.";
@@ -135,11 +149,10 @@ std::string notes_prompt() {
   if (s_notes->full())
     out += "\nThere is no room for another note: if they want one, they have to choose which"
            " one to forget.";
-  if (s_curiosity.offer(now_ms(), s_notes->bytes()))
+  if (s_curiosity.offer(now_ms(), *s_notes))
     out += "\nThis is a good moment to get to know them. Answer first, briefly, and end"
            " with one short question: what their name is if you do not know it, or else one"
            " simple thing that your notes do not say. Not if they are in a hurry or upset.";
-  return out;
 }
 
 void notes_answered() {
