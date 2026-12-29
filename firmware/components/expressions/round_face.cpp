@@ -9,7 +9,8 @@
 //
 // The eyes are CACHED. The SDF costs 40-100 ms per frame, but the eye image
 // only changes on a blink or an emotion change; a saccade is a *translation*
-// of an unchanged image. Rendering once per (emotion, openness) and blitting
+// of an unchanged image. While the buddy listens they follow the voice instead, at
+// any height, and each frame is drawn. Rendering once per (emotion, openness) and blitting
 // at a gaze offset took the spike from 13 fps to ~30, with identical pixels.
 // See spikes/lovyangfx-gc9a01/README.md for the measurements.
 #include "sdkconfig.h"
@@ -129,35 +130,29 @@ void build_cache() {
 // moving only the 7.3 ms CPU half to 240. Uncached it is far higher -- the
 // blit the cache exists to replace is the whole difference.
 #if CONFIG_BUDDY_DEBUG
-void report_frame(int64_t us) {
+void report_frame(int64_t us, bool from_cache) {
   static int64_t sum = 0;
   static int n = 0;
   sum += us;
   if (++n < 40) return;
   const float ms = sum / 1000.0f / n;
   ESP_LOGI(TAG, "render %.1f ms/frame (%.1f fps)%s", ms, 1000.0f / ms,
-           cached ? "" : " uncached");
+           from_cache ? "" : " uncached");
   sum = 0;
   n = 0;
 }
 #endif
 
-// At any height, which the cache does not have.
-void draw_eyes_at(int open_pct, int gx, int gy) {
-  render_frame([&] {
-    paint_still(fb, *s_face, open_pct, gx, gy);
-    paint_live(fb, *s_face, open_pct, gx, gy, rainbow_turn(esp_timer_get_time()));
-  });
-}
-
-void draw_eyes_inner(int open_pct, int gx, int gy) {
-  if (!cached) {
-    // Skips the level lookup, which today is the identity anyway: face_task
-    // only ever passes 100, kLevels[1] or kLevels[2]. It also clips at the
+void draw_eyes_inner(int open_pct, int gx, int gy, bool from_cache) {
+  if (!from_cache) {
+    // At the exact height, which the cache may not have. It also clips at the
     // final position rather than inside the cache, so an eye wide enough to
     // reach the edge stays whole under a gaze offset instead of losing the
     // column the cache had already cut.
-    draw_eyes_at(open_pct, gx, gy);
+    render_frame([&] {
+      paint_still(fb, *s_face, open_pct, gx, gy);
+      paint_live(fb, *s_face, open_pct, gx, gy, rainbow_turn(esp_timer_get_time()));
+    });
     return;
   }
   // build_cache uses spr as scratch, so it must run BEFORE the clear —
@@ -173,13 +168,13 @@ void draw_eyes_inner(int open_pct, int gx, int gy) {
   });
 }
 
-void draw_eyes(int open_pct, int gx, int gy) {
+void draw_eyes(int open_pct, int gx, int gy, bool from_cache = cached) {
 #if CONFIG_BUDDY_DEBUG
   const int64_t t0 = esp_timer_get_time();
-  draw_eyes_inner(open_pct, gx, gy);
-  report_frame(esp_timer_get_time() - t0);
+  draw_eyes_inner(open_pct, gx, gy, from_cache);
+  report_frame(esp_timer_get_time() - t0, from_cache);
 #else
-  draw_eyes_inner(open_pct, gx, gy);
+  draw_eyes_inner(open_pct, gx, gy, from_cache);
 #endif
 }
 
@@ -460,6 +455,7 @@ void face_task(void*) {
   HearingEyes eyes;
   bool was_hearing = false;
   int drew_open = 100;
+  int64_t stepped = 0;
   int bars_y = 0;
   std::string drew_pin;
   int64_t next_blink = 2000, next_saccade = 1500;
@@ -558,8 +554,9 @@ void face_task(void*) {
       was_hearing = hearing;
       bars.rest();
       eyes.rest();
+      stepped = now;
       s_dirty = true;
-      s_level = kNoSound;   // what a turn with the eyes on left there
+      s_level = kNoSound;   // what a turn with a sentence over it left there
       next_clock = 0;
     }
     if (clock ? now >= next_clock || (s_dirty && !drew_clock.empty()) : !drew_clock.empty()) {
@@ -589,17 +586,20 @@ void face_task(void*) {
     }
 
     const bool looking = now < s_look_until;
-    const int nx = looking ? gaze_x + (s_look_tx - gaze_x) / 2 : gaze_x;
-    const int ny = looking ? gaze_y + (s_look_ty - gaze_y) / 2 : gaze_y;
+    const int nx = gaze_x + ((looking ? static_cast<int>(s_look_tx) : 0) - gaze_x) / 2;
+    const int ny = gaze_y + ((looking ? static_cast<int>(s_look_ty) : 0) - gaze_y) / 2;
 
-    // No blinks and no glances: it is paying attention.
+    // No blinks and no glances: it looks at whoever talks, once a face.look is over.
     if (hearing) {
-      const int open = eyes.step(s_level.exchange(kNoSound));
+      const int open = eyes.step(s_level.exchange(kNoSound), static_cast<int>(now - stepped));
+      stepped = now;
       if (open != drew_open || nx != gaze_x || ny != gaze_y || s_dirty || moves(*s_face)) {
         gaze_x = nx; gaze_y = ny; drew_open = open; s_dirty = false;
-        draw_eyes_at(open, gaze_x, gaze_y);
+        draw_eyes(open, gaze_x, gaze_y, false);
       }
-      vTaskDelay(pdMS_TO_TICKS(40));
+      // A frame takes longer than one from the cache. What is left is for the ring.
+      const int left = 40 - static_cast<int>(now_ms() - now);
+      vTaskDelay(pdMS_TO_TICKS(moves(*s_face) ? 100 : left > 20 ? left : 20));
       continue;
     }
 

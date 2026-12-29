@@ -6,6 +6,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <memory>
 
 using namespace buddy;
@@ -14,22 +15,28 @@ using namespace buddy;
 int main() {
   // The eyes: as the expression is, then down to wait and up with a voice.
   HearingEyes eyes;
-  int open = eyes.step(-65), before = 100;
+  int open = eyes.step(-65, 40), before = 100;
   CHECK(open < 100 && open > 85);
   for (int i = 0; i < 40; i++, before = open) {
-    open = eyes.step(-65);
+    open = eyes.step(-65, 40);
     CHECK(open <= before);
   }
   CHECK(open == eyes.kWaiting);
-  eyes.step(-43);   // from across the room
-  CHECK(eyes.step(-43) >= eyes.kWaiting + 14);
+  eyes.step(-43, 40);   // from across the room
+  CHECK(eyes.step(-43, 40) >= eyes.kWaiting + 14);
   for (float level : {INFINITY, -INFINITY, 0.f, -100.f})
     for (int i = 0; i < 40; i++) {
-      open = eyes.step(level);
+      open = eyes.step(level, 40);
       CHECK(open >= eyes.kWaiting && open <= 100);
     }
   eyes.rest();
-  CHECK(eyes.step(-30) == 100);
+  CHECK(eyes.step(-30, 40) == 100);
+  // As fast with an expression that is slow to draw.
+  HearingEyes slow;
+  eyes.rest();
+  for (int i = 0; i < 10; i++) open = eyes.step(-65, 40);
+  CHECK(std::abs(slow.step(-65, 400) - open) <= 1);
+  CHECK(slow.step(-65, 60000) == eyes.kWaiting);   // a sentence was over it
 
   HearingBars bars;
   const float dot = bars.half_height(2);

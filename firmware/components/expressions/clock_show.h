@@ -1,5 +1,5 @@
 #pragma once
-// When the clock is there instead of the eyes. Free of ESP dependencies, so that
+// When the clock is there instead of the eyes, and whether the buddy listens or thinks. Free of ESP dependencies, so that
 // host_test/test_clock_show.cpp can go through a day of it.
 #include <cstdint>
 #include <string>
@@ -35,7 +35,7 @@ class ClockShow {
   void thinking(int64_t now) { busy_until_ = now + kThinkingMs; }
   void answered() { busy_until_ = 0; }
 
-  // Nor to see it listen. As long as the longest turn, in case the end of it is lost.
+  // Whether it listens, for the eyes too. As long as the longest turn, in case the end of it is lost.
   void listening(int64_t now) { hearing_until_ = now + kListeningMs; }
   void heard() { hearing_until_ = 0; }
 

@@ -190,7 +190,8 @@ expresiones del pack usar ([#74](https://github.com/HackLab-Oriente/desktop-budd
   de una respuesta.
 - `listening`: mientras escucha (`voice.listening`). Si el buddy atiende a «Hey,
   Buddy», es lo que dice que la oyó. Los ojos esperan un poco cerrados, con esta
-  expresión, y se abren con la voz; mientras tanto no parpadean. Con el reloj puesto
+  expresión, y se abren con la voz; mientras tanto no parpadean. Conviene una
+  expresión con los ojos bien abiertos: si ya están casi cerrados, no se nota. Con el reloj puesto
   no hay ojos, y lo dicen cinco barras con su color.
 - `thinking`: desde que terminas de hablar hasta que responde (`voice.thinking`).
 - Es opcional. Si falta uno, o nombra una expresión que no existe, se usa

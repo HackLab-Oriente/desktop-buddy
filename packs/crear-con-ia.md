@@ -325,7 +325,8 @@ En `pack.json`. Los valores son nombres de caras del pack, y los tres son opcion
 "moments": { "listening": "surprised", "thinking": "curious", "timer": "happy" }
 ```
 
-`listening` y `thinking` son para cuando le hablen. Solo se ven en un buddy con
+`listening` y `thinking` son para cuando le hablen. En `listening` los ojos se abren con
+la voz, y por eso conviene una cara con los ojos bien abiertos. Solo se ven en un buddy con
 micrófono.
 
 ### Lo que dice cuando suena un temporizador

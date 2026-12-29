@@ -16,10 +16,11 @@ class HearingEyes {
 
   void rest() { level_ = 1; }
 
-  // Once per frame, as HearingBars: how open they are, up fast and down slowly.
-  int step(float dbfs) {
+  // How open they are now, up fast and down slowly. `ms` since the last time: a big heart
+  // takes four times as long to draw as a round eye, and both have to follow the voice.
+  int step(float dbfs, int ms) {
     const float to = loudness(dbfs);
-    level_ += (to - level_) * (to > level_ ? 0.6f : 0.2f);
+    level_ += (to - level_) * (1 - expf(ms / (to > level_ ? -50.f : -200.f)));
     return kWaiting + static_cast<int>((100 - kWaiting) * level_ + 0.5f);
   }
 
@@ -34,7 +35,7 @@ class HearingBars {
 
   void rest() { now_ = before_ = older_ = 0; }
 
-  // Once per frame: the loudest sample since the last one, in dBFS. It goes from the
+  // Once per frame, which here is always 40 ms: the loudest sample since the last one, in dBFS. It goes from the
   // middle to the sides, up at once and down slowly.
   void step(float level) {
     older_ = before_;
