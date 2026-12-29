@@ -176,6 +176,18 @@ todo, color `#00beff`, un parpadeo cada 3800 ms, y sin boca, mejillas ni pupila.
 La pupila sigue la mirada. `cross` y `arc` son trazos: no llevan párpados ni
 pupila.
 
+### El borde de la pantalla
+
+Cada temporizador es un anillo en el borde que se va consumiendo, con el que
+termina antes por fuera. Se ven los tres que terminan antes, aunque haya más.
+Tapan la cara: la pantalla tiene 120 píxeles de radio y quedan libres 113 con un
+temporizador, 108 con dos y 103 con tres. Mientras el buddy escucha, su anillo
+deja 103, 98, 93 y 88, según haya ninguno, uno, dos o tres. Una cara más ancha,
+o que mira muy a un lado, pierde ahí el borde.
+
+Los colores de los temporizadores son del firmware y no del pack: solo sirven
+para distinguirlos.
+
 ### Los momentos: qué cara pone mientras escucha y piensa
 
 Entre que sueltas el dedo y el buddy contesta pasan de 1,5 a 3 segundos. Sin una
@@ -191,7 +203,8 @@ expresiones del pack usar ([#74](https://github.com/HackLab-Oriente/desktop-budd
 - `listening`: mientras escucha (`voice.listening`). Si el buddy atiende a «Hey,
   Buddy», es lo que dice que la oyó. Un anillo en el borde de la
   pantalla, con el color de esta expresión, crece con la voz y tapa lo que llegue
-  hasta ahí. Con el reloj puesto, en su lugar hay cinco barras.
+  hasta ahí. Si corre algún temporizador, queda por dentro [de los suyos](#el-borde-de-la-pantalla). Con el reloj
+  puesto, en su lugar hay cinco barras.
 - `thinking`: desde que terminas de hablar hasta que responde (`voice.thinking`).
 - Es opcional. Si falta uno, o nombra una expresión que no existe, se usa
   `neutral`, y lo segundo sale en el log.

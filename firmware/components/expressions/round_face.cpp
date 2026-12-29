@@ -27,6 +27,8 @@
 #include "face_model.h"
 #include "face_paint.h"
 #include "hearing_show.h"
+#include "timer_rings.h"
+#include "timers.h"
 
 #include <atomic>
 #include <cmath>
@@ -145,6 +147,7 @@ void report_frame(int64_t us) {
 // Around the eyes while the buddy listens. Only the render task uses them.
 VoiceRing s_ring;
 bool s_hearing = false;
+TimerRings s_timers;   // on the rim, over the face and the clock
 
 // The expression's colour, for what is not an eye. A pack can make it black, and a face
 // with a rainbow in it would still look fine.
@@ -153,11 +156,16 @@ uint16_t ink() {
   return em.r < 80 && em.g < 80 && em.b < 80 ? 0xFFFF : rgb(em.r, em.g, em.b);
 }
 
+void paint_rings() {
+  s_timers.paint(fb);
+  if (s_hearing) s_ring.paint(fb, ink());
+}
+
 // Only its boxes go to the panel, about 7 ms instead of 23: the eyes are there already.
 void draw_ring() {
   s_ring.paint(fb, ink());
   lcd.startWrite();
-  VoiceRing::each_box([](int x, int y, int w, int h) {
+  s_ring.each_box([](int x, int y, int w, int h) {
     lcd.setClipRect(x, y, w, h);
     spr.pushSprite(0, 0);
   });
@@ -175,7 +183,7 @@ void draw_eyes_inner(int open_pct, int gx, int gy) {
     render_frame([&] {
       paint_still(fb, *s_face, open_pct, gx, gy);
       paint_live(fb, *s_face, open_pct, gx, gy, rainbow_turn(esp_timer_get_time()));
-      if (s_hearing) s_ring.paint(fb, ink());
+      paint_rings();
     });
     return;
   }
@@ -189,7 +197,7 @@ void draw_eyes_inner(int open_pct, int gx, int gy) {
   render_frame([&] {
     cache[li].pushSprite(&spr, gx, gy, TFT_BLACK);  // black = transparent
     paint_live(fb, *s_face, kLevels[li], gx, gy, rainbow_turn(esp_timer_get_time()));
-    if (s_hearing) s_ring.paint(fb, ink());
+    paint_rings();
   });
 }
 
@@ -230,31 +238,37 @@ void draw_pin(const std::string& pin) {
 }
 
 // ===== clock =====
-// What is under the time. The bars are not drawn with it: see draw_bars().
+// What is under the time. The bars move without the rest: see draw_bars().
 enum class UnderTime { kDate, kDots, kBars };
 
-int date_y(const ClockText& text) { return text.stacked ? clock_y::kStackedDate : clock_y::kLineDate; }
+// The big digits only leave room for one.
+bool inside_rings() { return s_timers.count() > 1; }
+
+int date_y(const ClockText& text) {
+  return text.stacked ? clock_y::kStackedDate : inside_rings() ? clock_y::kInsideLineDate : clock_y::kLineDate;
+}
 
 // `lit`: which of the three dots.
-void draw_clock(const ClockText& text, UnderTime under, int lit) {
+void draw_clock(const ClockText& text, UnderTime under, int lit, const HearingBars& bars) {
   render_frame([&] {
     const int y = date_y(text);
+    s_timers.paint(fb);
     if (text.stacked) {
       const size_t colon = text.time.find(':');
       facetext::draw(fb, facetext::kDigits, text.time.substr(0, colon), CX, clock_y::kHour, 0xFFFF);
       facetext::draw(fb, facetext::kDigits, text.time.substr(colon + 1), CX, clock_y::kMinutes, ink());
       facetext::draw(fb, facetext::kSmall, text.half, 210, clock_y::kHalf, 0xFFFF);
     } else {
-      facetext::draw(fb, facetext::kTime, text.time, CX, clock_y::kLine, 0xFFFF);
+      facetext::draw(fb, facetext::kTime, text.time, CX, inside_rings() ? clock_y::kInsideLine : clock_y::kLine, 0xFFFF);
     }
-    if (under == UnderTime::kBars) return;
+    if (under == UnderTime::kBars) return bars.paint(fb, CX, y, ink());
     if (under == UnderTime::kDots) {
       for (int i = 0; i < 3; i++)
         spr.fillCircle(CX + (i - 1) * 24, y, i == lit ? 6 : 4, i == lit ? spr.color565(255, 255, 255) : spr.color565(80, 88, 92));
     } else if (text.stacked) {
       facetext::draw(fb, facetext::kSmall, text.date, CX, y, 0xFFFF);
     } else {
-      facetext::draw(fb, facetext::kMedium, text.half.empty() ? text.date : text.date + ' ' + text.half, CX, y, ink());
+      facetext::draw(fb, inside_rings() ? facetext::kSmall : facetext::kMedium, text.half.empty() ? text.date : text.date + ' ' + text.half, CX, y, ink());
     }
   });
 }
@@ -473,7 +487,7 @@ void face_task(void*) {
   int64_t stepped = 0;
   int bars_y = 0;
   std::string drew_pin;
-  int64_t next_blink = 2000, next_saccade = 1500;
+  int64_t next_blink = 2000, next_saccade = 1500, next_timers = 0;
   for (;;) {
     const int64_t now = now_ms();
     follow_face();
@@ -553,6 +567,15 @@ void face_task(void*) {
       continue;
     }
 
+    // Asked for and not announced, as the PIN. They count in seconds.
+    if (now >= next_timers) {
+      next_timers = now + 250;
+      if (s_timers.update(timers_list())) {
+        s_ring.make_room(s_timers.count());
+        s_dirty = true;
+      }
+    }
+
     // No eyes: only the hour, big enough to read from across the room. If it is
     // not known, the face stays.
     bool clock;
@@ -580,12 +603,13 @@ void face_task(void*) {
         if (!drew_clock.empty()) s_dirty = true;
         drew_clock.clear();
       } else {
+        if (inside_rings()) text.stacked = false;
         const std::string all = text.time + text.date + text.half + (text.stacked ? '|' : ' ') +
                                 std::to_string(static_cast<int>(under)) + (under == UnderTime::kDots ? std::to_string(lit) : "");
         if (s_dirty || drew_clock != all) {
           s_dirty = false;
           drew_clock = all;
-          draw_clock(text, under, lit);
+          draw_clock(text, under, lit, bars);
           bars_y = date_y(text);
         }
       }
@@ -616,6 +640,11 @@ void face_task(void*) {
       next_blink = now + period / 2 + esp_random() % period;
     };
     follow_voice();
+    const int sway = hearing ? s_ring.sway() : VoiceRing::kSway;
+    if (now >= s_look_until && abs(gaze_x) > sway) {
+      gaze_x = std::clamp(gaze_x, -sway, sway);
+      s_dirty = true;
+    }
     if (hearing && !s_dirty && !moves(*s_face)) draw_ring();   // else it goes with the eyes
 
     const bool looking = now < s_look_until;
@@ -634,7 +663,7 @@ void face_task(void*) {
     if (s_dirty || moves(*s_face)) { s_dirty = false; draw_eyes(100, gaze_x, gaze_y); }
     if (now >= next_blink) blink();
     if (now >= next_saccade) {
-      gaze_x = static_cast<int>(esp_random() % 21) - 10;
+      gaze_x = static_cast<int>(esp_random() % (2 * sway + 1)) - sway;
       gaze_y = 0;
       draw_eyes(100, gaze_x, gaze_y);
       next_saccade = now + 800 + esp_random() % 2500;

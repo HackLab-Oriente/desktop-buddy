@@ -48,14 +48,16 @@ class TimerSet {
     return 0;
   }
 
-  // The next one to end comes first.
+  // The next one to end comes first. By the exact time: in whole seconds, two that end
+  // almost together would trade places twice a second.
   std::vector<TimerInfo> list(int64_t now_ms) const {
     std::vector<TimerInfo> out;
-    for (const Timer& t : timers_) {
+    std::vector<Timer> timers = timers_;
+    std::stable_sort(timers.begin(), timers.end(), [](const Timer& a, const Timer& b) { return a.due_ms < b.due_ms; });
+    for (const Timer& t : timers) {
       const int64_t left = std::max<int64_t>(0, t.due_ms - now_ms);
       out.push_back({t.id, t.total_s, static_cast<uint32_t>((left + 999) / 1000)});
     }
-    std::sort(out.begin(), out.end(), [](const TimerInfo& a, const TimerInfo& b) { return a.left_s < b.left_s; });
     return out;
   }
 

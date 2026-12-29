@@ -173,7 +173,8 @@ Gaza, queda el horario del día en que se guardó. Sin zona, el buddy no
 muestra la hora. `format` es `24` o `12`, y `show` dice cuándo sale el reloj:
 `idle` (tras cinco minutos sin nadie, y cuando se le pide), `asked` (solo cuando
 se le pide) o `never`. `style` es `line` (la hora en una línea) o `stack` (la
-hora encima de los minutos).
+hora encima de los minutos). Con dos temporizadores o más se ve siempre en una
+línea, para dejar sitio a sus [anillos](pack-format.md#el-borde-de-la-pantalla).
 
 **El formato de la API y el de almacenamiento no son el mismo**, y la razón es
 concreta: **las claves de NVS no pueden pasar de 15 caracteres.**
