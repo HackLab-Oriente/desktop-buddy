@@ -54,7 +54,7 @@ constexpr size_t kReleaseChunks = 3;
 constexpr int kDrainMs = 100;
 
 // A usual answer whole. While it does not fit nobody reads the socket, and what
-// arrives waits in WiFi buffers, which are internal RAM.
+// arrives waits in WiFi buffers.
 constexpr size_t kStreamBytes = 512 * 1024;   // 11 s at the higher rate
 constexpr int kPrebufferMs = 200;
 

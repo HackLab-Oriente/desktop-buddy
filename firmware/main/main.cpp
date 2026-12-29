@@ -187,7 +187,7 @@ void say_line(const buddy::Event &ev) {
 }
 
 #if CONFIG_MBEDTLS_CUSTOM_MEM_ALLOC
-// TLS needs tens of KB, and WiFi and DMA cannot leave the internal RAM: with
+// TLS needs tens of KB, and what WiFi sends and DMA cannot leave the internal RAM: with
 // both in it, a question left 8-12 KB free. A board without PSRAM still works.
 void *tls_calloc(size_t n, size_t size) {
   return heap_caps_calloc_prefer(n, size, 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT,
