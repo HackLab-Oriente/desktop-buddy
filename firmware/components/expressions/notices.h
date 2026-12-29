@@ -55,6 +55,8 @@ class Notices {
 
   const std::string& text() const { return all_.back().notice.text; }   // only if there is one
 
+  bool any() const { return !all_.empty(); }
+
   // Somebody touched the buddy: the one they were looking at goes, to `out`. False if
   // there was none, or it had just come up and they cannot have read it.
   bool touched(int64_t now, Notice* out) { return take(looking_at(now), out); }

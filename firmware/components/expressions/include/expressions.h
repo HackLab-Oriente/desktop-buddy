@@ -21,7 +21,7 @@ namespace buddy {
 //           touch.down · nfc.tag · brain.owner · voice.listening  (somebody is here:
 //                         the idle clock goes, and touch.down takes either away, or
 //                         only the notice if there is one over it)
-//           voice.thinking  (they did talk: takes the notice that they talked over)
+//           brain.owner  (they did talk: takes the notice that they talked over)
 //           voice.thinking · voice.idle · brain.thinking · brain.reply · brain.idle ·
 //           brain.error  (the ring around the eyes, and the bars and the dots on
 //                         the clock)

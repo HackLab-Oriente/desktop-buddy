@@ -769,20 +769,24 @@ void face_start() {
   // A finger is somebody who saw it, and who wants the face back.
   bus().subscribe("touch.down", [](const Event&) {
     Notice notice;
-    bool saw;
+    bool saw, waiting;
     {
       std::lock_guard<std::mutex> lock(s_notice_mu);
+      waiting = s_notices.any();
       saw = s_notices.touched(now_ms(), &notice);
     }
-    if (saw) {
-      notice_seen(notice);
+    if (saw) notice_seen(notice);
+    // Under a sentence: this finger brings it up, and the next one takes it. A pack that
+    // never stops talking would keep it there for good.
+    if (waiting) {
+      s_say_until = 0;
       return;
     }
     std::lock_guard<std::mutex> lock(s_clock_mu);
     s_clock.touched();
   });
   // So is whoever talks to it, but "Hey, Buddy" can be a television, and after an answer
-  // the microphone opens by itself: only when they said something, in voice.thinking.
+  // the microphone opens by itself: only when there were words, in brain.owner.
   bus().subscribe("voice.listening", [](const Event&) {
     {
       std::lock_guard<std::mutex> lock(s_notice_mu);
@@ -795,13 +799,6 @@ void face_start() {
     s_clock.listening(now_ms());
   });
   bus().subscribe("voice.thinking", [](const Event&) {
-    Notice notice;
-    bool saw;
-    {
-      std::lock_guard<std::mutex> lock(s_notice_mu);
-      saw = s_notices.talked(&notice);
-    }
-    if (saw) notice_seen(notice);
     std::lock_guard<std::mutex> lock(s_clock_mu);
     s_clock.heard();
     s_clock.thinking(now_ms());
@@ -814,6 +811,16 @@ void face_start() {
     std::lock_guard<std::mutex> lock(s_clock_mu);
     s_clock.heard();
     s_clock.answered();
+  });
+  // What was heard had words in it. voice.thinking comes before that is known.
+  bus().subscribe("brain.owner", [](const Event&) {
+    Notice notice;
+    bool saw;
+    {
+      std::lock_guard<std::mutex> lock(s_notice_mu);
+      saw = s_notices.talked(&notice);
+    }
+    if (saw) notice_seen(notice);
   });
   for (const char* here : {"brain.owner", "nfc.tag"})
     bus().subscribe(here, [](const Event&) {

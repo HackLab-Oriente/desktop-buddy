@@ -105,9 +105,12 @@ static void saved() {
 static std::string s_told;
 static std::string s_gone;
 static uint32_t s_id = 0;
+static bool s_cancel_it = false;
 static void tell(const Reminder& r, bool late) {
   s_told += r.text + (late ? " late|" : "|");
   s_id = r.id;
+  if (s_cancel_it) reminders_change({r.id}, {});
+  s_cancel_it = false;
 }
 static void gone(uint32_t id) { s_gone += std::to_string(id) + "|"; }
 static R add(WallMinutes when, const std::string& text) { return reminders_change({}, {{when, text}}); }
@@ -172,6 +175,13 @@ static void through_a_day() {
   CHECK(s_told == "de antes|a la vez|" && s_events == 1);
   // Cancelled in the page while it is on the screen.
   CHECK(reminders_change({2}, {}) == R::kSaved && s_gone == "2|" && g_nvs["all"] == "2\n");
+
+  // The same, in the instant between the hour and the screen.
+  s_gone.clear();
+  s_cancel_it = true;
+  CHECK(add(s_now, "a la vez que suena") == R::kSaved);
+  second();
+  CHECK(!s_gone.empty() && reminders_list().empty());
 
   // "In a minute", and the minute turned while Claude thought.
   s_told.clear();

@@ -107,6 +107,11 @@ void tell_due() {
       s_set->tell(i);
     }
     s_tell(one, now > one.when + kLateMinutes);
+    // Cancelled while it was being told, when there was nothing on the screen to take off.
+    std::unique_lock<std::mutex> lock(s_mu);
+    const bool gone = s_set->find(one.id) == s_set->size();
+    lock.unlock();
+    if (gone && s_gone) s_gone(one.id);
   }
   s_wait = 0;   // the next one does not
 }
