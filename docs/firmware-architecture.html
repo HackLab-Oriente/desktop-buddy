@@ -256,6 +256,7 @@
               <tr><td class="name">actions</td><td>Brain</td><td class="m">face.clock</td><td class="m">—</td></tr>
               <tr><td class="name">notes</td><td>núcleo</td><td class="m">—</td><td class="m">—</td></tr>
               <tr><td class="name">timers</td><td>Sense</td><td class="m">timer.done · timer.idle · timer.active</td><td class="m">touch.down · nfc.tag · voice.listening · brain.owner</td></tr>
+              <tr><td class="name">reminders</td><td>Sense</td><td class="m">timer.reminder</td><td class="m">timer.reminder</td></tr>
               <tr><td class="name">clock</td><td>núcleo</td><td class="m">—</td><td class="m">—</td></tr>
               <tr><td class="name">berry_host</td><td>Reflexes</td><td class="m">system.reload · (lo que emitan los scripts)</td><td class="m">*</td></tr>
               <tr><td class="name">config</td><td>núcleo</td><td class="m">config.changed</td><td class="m">—</td></tr>
@@ -272,8 +273,8 @@
           reflejos y a <code>net</code> para la red, porque son órdenes que necesitan respuesta. Los ajustes también se piden por
           llamada, a <code>config</code>, porque los eventos nunca llevan sus valores. Y lo que pide el dueño
           llega al Brain con <code>brain_ask_owner()</code>, y del Brain a <code>actions</code>, sin pasar por el bus: ahí cualquier
-          reflejo podría pedir una acción. Tampoco pasa por ahí lo que el buddy sabe de su dueño, en <code>notes</code>:
-          lo oirían todos los packs. El contrato completo — con dueños por prefijo — está en
+          reflejo podría pedir una acción. Tampoco pasa por ahí lo que el buddy sabe de su dueño, en <code>notes</code>,
+          ni lo que le tiene que recordar, en <code>reminders</code>: lo oirían todos los packs. El contrato completo — con dueños por prefijo — está en
           <code>docs/event-registry.md</code>.</p>
       </div>
     </section>

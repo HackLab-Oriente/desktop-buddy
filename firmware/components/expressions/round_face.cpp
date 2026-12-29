@@ -28,6 +28,7 @@
 #include "face_paint.h"
 #include "hearing_show.h"
 #include "net.h"
+#include "notices.h"
 #include "timer_rings.h"
 #include "timers.h"
 
@@ -437,24 +438,26 @@ volatile bool s_say_dirty = false;
 
 // What must not go by unseen: it stays until somebody touches the buddy, and comes
 // back after anything it says meanwhile.
-constexpr int64_t kNoticeMs = 60 * 1000;
+constexpr int64_t kNoticeMs = 60 * 1000;   // when it does not wait for them
 std::mutex s_notice_mu;                // short: face_notice() cannot wait for a frame
-char s_notice_text[128];
-int64_t s_notice_until = 0;            // 0: there is none
+Notices s_notices;
 
-// Whether there is one now. While something covers it, its time does not run.
-bool notice_now(int64_t now, bool covered) {
-  std::lock_guard<std::mutex> lock(s_notice_mu);
-  if (now >= s_notice_until) s_notice_until = 0;
-  else if (covered) s_notice_until = now + kNoticeMs;
-  return s_notice_until != 0;
+// Of only an emoji nothing can be drawn, and it is there all the same.
+std::string notice_text(const std::string& text) {
+  char shown[128];
+  latin1::copy_display_text(shown, sizeof shown, text.c_str());
+  return *shown ? shown : "...";
 }
 
-bool drop_notice() {
+// The one there is now, or "".
+std::string notice_now(int64_t now, bool covered) {
   std::lock_guard<std::mutex> lock(s_notice_mu);
-  const bool there = now_ms() < s_notice_until;
-  s_notice_until = 0;
-  return there;
+  return s_notices.now(now, covered) ? s_notices.text() : std::string();
+}
+
+// Somebody saw it. Not with the lock: whoever hears of it may write to flash.
+void notice_seen(const Notice& notice) {
+  if (notice.seen) notice.seen(notice.id);
 }
 
 std::mutex s_clock_mu;
@@ -480,7 +483,8 @@ void face_task(void*) {
   s_dirty = true;
 
   int gaze_x = 0, gaze_y = 0;
-  bool was_saying = false, drew_qr = false, drew_notice = false;
+  bool was_saying = false, drew_qr = false;
+  std::string drew_notice;
   std::string drew_clock;   // "" while the eyes are there
   int64_t next_clock = 0;
   HearingBars bars;
@@ -512,6 +516,7 @@ void face_task(void*) {
     }
 
     if (now < s_say_until) {
+      notice_now(now, true);
       if (s_say_dirty) {
         char text[sizeof s_say_text];
         {
@@ -527,18 +532,20 @@ void face_task(void*) {
     }
     if (was_saying) { was_saying = false; s_dirty = true; }
 
-    // Not over the QR: that is somebody in the middle of something.
-    const bool notice = notice_now(now, s_ap_mode) && !s_ap_mode;
+    // Not over the QR, nor while somebody talks: there can be another one under the one
+    // that they saw.
+    bool covered = s_ap_mode;
+    {
+      std::lock_guard<std::mutex> lock(s_clock_mu);
+      covered |= s_clock.hearing(now);
+    }
+    std::string notice = notice_now(now, covered);
+    if (covered) notice.clear();
     if (notice != drew_notice) { drew_notice = notice; s_dirty = true; }
-    if (notice) {
+    if (!notice.empty()) {
       if (s_dirty) {
         s_dirty = false;
-        char text[sizeof s_notice_text];
-        {
-          std::lock_guard<std::mutex> lock(s_notice_mu);
-          memcpy(text, s_notice_text, sizeof text);
-        }
-        draw_text(text);
+        draw_text(notice.c_str());
       }
       vTaskDelay(pdMS_TO_TICKS(40));
       continue;
@@ -678,12 +685,18 @@ void face_task(void*) {
 }  // namespace
 
 void face_notice(const std::string& text) {
-  {
-    std::lock_guard<std::mutex> lock(s_notice_mu);
-    latin1::copy_display_text(s_notice_text, sizeof s_notice_text, text.c_str());
-    s_notice_until = now_ms() + kNoticeMs;
-  }
-  s_dirty = true;
+  std::lock_guard<std::mutex> lock(s_notice_mu);
+  s_notices.add({notice_text(text), kNoticeMs}, now_ms());
+}
+
+void face_notice_until_seen(const std::string& text, uint32_t id, void (*seen)(uint32_t id)) {
+  std::lock_guard<std::mutex> lock(s_notice_mu);
+  s_notices.add({notice_text(text), 0, id, seen}, now_ms());
+}
+
+void face_notice_drop(uint32_t id) {
+  std::lock_guard<std::mutex> lock(s_notice_mu);
+  s_notices.drop(id);
 }
 
 void face_hearing(float dbfs) {
@@ -755,16 +768,30 @@ void face_start() {
   });
   // A finger is somebody who saw it, and who wants the face back.
   bus().subscribe("touch.down", [](const Event&) {
-    if (drop_notice()) {
+    Notice notice;
+    bool saw, waiting;
+    {
+      std::lock_guard<std::mutex> lock(s_notice_mu);
+      waiting = s_notices.any();
+      saw = s_notices.touched(now_ms(), &notice);
+    }
+    if (saw) notice_seen(notice);
+    // Under a sentence: this finger brings it up, and the next one takes it. A pack that
+    // never stops talking would keep it there for good.
+    if (waiting) {
       s_say_until = 0;
       return;
     }
     std::lock_guard<std::mutex> lock(s_clock_mu);
     s_clock.touched();
   });
-  // So is whoever holds the button to talk. One that ends after this stays.
+  // So is whoever talks to it, but "Hey, Buddy" can be a television, and after an answer
+  // the microphone opens by itself: only when there were words, in brain.owner.
   bus().subscribe("voice.listening", [](const Event&) {
-    drop_notice();
+    {
+      std::lock_guard<std::mutex> lock(s_notice_mu);
+      s_notices.listening(now_ms());
+    }
     s_say_until = 0;   // the sentence that they cut would hide that it listens
     std::lock_guard<std::mutex> lock(s_clock_mu);
     s_clock.somebody();
@@ -777,9 +804,23 @@ void face_start() {
     s_clock.thinking(now_ms());
   });
   bus().subscribe("voice.idle", [](const Event&) {
+    {
+      std::lock_guard<std::mutex> lock(s_notice_mu);
+      s_notices.nobody();
+    }
     std::lock_guard<std::mutex> lock(s_clock_mu);
     s_clock.heard();
     s_clock.answered();
+  });
+  // What was heard had words in it. voice.thinking comes before that is known.
+  bus().subscribe("brain.owner", [](const Event&) {
+    Notice notice;
+    bool saw;
+    {
+      std::lock_guard<std::mutex> lock(s_notice_mu);
+      saw = s_notices.talked(&notice);
+    }
+    if (saw) notice_seen(notice);
   });
   for (const char* here : {"brain.owner", "nfc.tag"})
     bus().subscribe(here, [](const Event&) {

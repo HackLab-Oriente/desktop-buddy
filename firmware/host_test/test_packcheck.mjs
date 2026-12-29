@@ -173,6 +173,8 @@ finds('warning', { [main]: null }, main, 'no reaccionará');
 finds('warning', be("buddy.face.emotion('triste')"), main, 'triste');
 finds('warning', be('buddy.led.mood("fiesta")'), main, 'fiesta');
 finds('warning', be("buddy.emit('pack.changed', 'x')"), main, 'pack.changed');
+for (const name of ['touch.down', 'touch.hold', 'voice.idle', 'timer.reminder'])
+  finds('warning', be(`buddy.emit('${name}', '')`), main, name);
 finds('warning', be("buddy.on('touch.pett', def (ev) end)"), main, 'touch.pett');
 
 // What is right, or nobody can know from here.

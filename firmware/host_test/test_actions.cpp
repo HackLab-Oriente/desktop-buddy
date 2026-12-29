@@ -34,7 +34,15 @@ int main() {
   if (known.size() != 2 || known[0].what != Do::kRemember || known[0].text != "Tiene dos hijos." ||
       known[1].what != Do::kForget || known[1].value != 2) { failed++; std::puts("FAIL a note corrected"); }
 
+  const auto remind = parsed(R"([{"do":"unremind","value":"3"},{"do":"reminder","value":"2026-12-30 08:00 Llamar a mamá"}])", true);
+  if (remind.size() != 2 || remind[0].what != Do::kUnremind || remind[0].value != 3 || remind[1].what != Do::kReminder ||
+      remind[1].value != 1798617600 / 60 || remind[1].text != "Llamar a mamá") { failed++; std::puts("FAIL a reminder changed"); }
+
   for (const char* bad : {
+           R"([{"do":"reminder","value":"2026-12-30 08:00"}])", R"([{"do":"reminder","value":"2026-12-30 08:00 "}])",
+           R"([{"do":"reminder","value":"mañana a las ocho llamar"}])", R"([{"do":"reminder","value":"2026-12-30 08:00:00 x"}])",
+           R"([{"do":"reminder","value":"2026-02-30 08:00 x"}])", R"([{"do":"reminder","value":""}])", R"([{"do":"reminder"}])",
+           R"([{"do":"unremind","value":"all"}])",
            R"([{"do":"timer","value":"86401"}])", R"([{"do":"timer","value":"99999"}])",
            R"([{"do":"timer","value":"4294967297"}])",   // 1, once it wraps
            R"([{"do":"timer","value":""}])", R"([{"do":"timer","value":"-5"}])",
@@ -53,7 +61,8 @@ int main() {
 
   // Every name offered to Claude is one that is understood.
   for (const std::string& name : buddy::actions_names())
-    if (name != "timer" && name != "cancel" && name != "clock" && name != "remember" && name != "forget") { failed++; std::printf("FAIL untested %s\n", name.c_str()); }
+    if (name != "timer" && name != "cancel" && name != "clock" && name != "remember" && name != "forget" &&
+        name != "reminder" && name != "unremind") { failed++; std::printf("FAIL untested %s\n", name.c_str()); }
   std::printf(failed ? "%d FAILED\n" : "actions: all tests passed\n", failed);
   return failed != 0;
 }

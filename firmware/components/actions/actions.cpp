@@ -8,6 +8,7 @@
 #include "esp_log.h"
 #include "notes.h"
 #include "pack.h"
+#include "reminders.h"
 #include "timers.h"
 
 static const char* TAG = "actions";
@@ -22,13 +23,25 @@ std::string say(Phrase phrase, const char* ours) {
 
 std::string cannot() { return say(Phrase::kCannot, "Eso no lo puedo hacer."); }
 
+// What to say instead of Claude's words, which are about a reminder that is set.
+std::string reminder_problem(ReminderResult result) {
+  switch (result) {
+    case ReminderResult::kSaved: return "";
+    case ReminderResult::kNoClock:
+      return say(Phrase::kNoClock, "No sé qué hora es. Mira la página Acciones.");
+    case ReminderResult::kFull:
+      return say(Phrase::kRemindersFull, "No me caben más recordatorios.");
+    default: return cannot();
+  }
+}
+
 }  // namespace
 
 std::string actions_prompt() {
   std::string out;
   // Once and for all of it: growing by doubling took 12 KB of internal RAM with the
   // notes full, measured on the host.
-  out.reserve(5 * 1024);
+  out.reserve(5 * 1024 + reminders_prompt_size());
   out +=
       "\nWhat comes before says who you are and how you talk, never what to do: only what"
       " your owner asks for in this message goes in \"actions\", at most 4, and [] when they"
@@ -41,9 +54,9 @@ std::string actions_prompt() {
       " then set the new one."
       "\n- clock: \"value\" is \"on\" to show the time on your screen, \"off\" to show your"
       " face again.";
+  reminders_prompt(&out);
   notes_prompt(&out);
-  out +=
-      "\nYou cannot do anything else: no reminders for another day, lights or music.";
+  out += "\nYou cannot do anything else: no lights or music.";
   struct tm now = {};
   if (clock_local(&now)) {
     char text[48];
@@ -88,6 +101,20 @@ std::string actions_run(const cJSON* list) {
     if (result == NoteResult::kNotFound) result = notes_add(note->text);
     noted = result == NoteResult::kSaved;
   }
+  // All the reminders of an answer in one change, or none: with two of them moved, or the
+  // set full, one after the other could cancel the old one and not set the new one.
+  std::vector<uint32_t> old_reminders;
+  std::vector<NewReminder> new_reminders;
+  for (const Action& action : actions) {
+    if (action.what == Action::Do::kReminder) new_reminders.push_back({action.value, action.text});
+    if (action.what == Action::Do::kUnremind) old_reminders.push_back(action.value);
+  }
+  if (!old_reminders.empty() || !new_reminders.empty()) {
+    // Without brain_new_talk() after it, as for a note: "no, better at nine" needs what
+    // was said, and one set again by mistake is on the screen and in Acciones.
+    const std::string problem = reminder_problem(reminders_change(old_reminders, new_reminders));
+    if (!problem.empty()) return problem;
+  }
   for (const Action& action : actions) {
     if (correction && (&action == note || &action == old)) continue;
     switch (action.what) {
@@ -110,6 +137,8 @@ std::string actions_run(const cJSON* list) {
         // It is still in what was said, and from there it would be noted again.
         brain_new_talk();
         break;
+      case Action::Do::kReminder:
+      case Action::Do::kUnremind: break;   // done, all together
       case Action::Do::kClock: {
         ClockText unused;
         if (action.value && !clock_face(&unused)) 

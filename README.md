@@ -8,7 +8,7 @@ nuestro HackLab.
 Una criatura pequeña que vive en tu escritorio. Tiene cara, reacciona cuando
 la tocas, emite sonidos y gestos, y tiene personalidad — impulsada por un LLM.
 Es un **compañero primero**: la gracia, la expresividad y la personalidad son
-el producto. La utilidad (recordatorios, calendario, integraciones) llega
+el producto. La utilidad (calendario, integraciones) llega
 después, como *skills* opcionales que cualquiera de la comunidad puede
 construir.
 
@@ -40,7 +40,7 @@ extensión:
 | **Senses** | Entradas que emiten eventos | tacto, micro, sensores, timers |
 | **Expressions** | Salidas que consumen acciones | cara, sonidos, LEDs, motores |
 | **Reflexes** | Comportamiento local scriptado (evento → acción), sin latencia, offline | lo acaricias → ronronea; sala a oscuras → se duerme |
-| **Skills** | Capacidades mediadas por el LLM expuestas como herramientas | recordatorios, calendario (las construye la comunidad) |
+| **Skills** | Capacidades mediadas por el LLM expuestas como herramientas | calendario, integraciones (las construye la comunidad) |
 
 Un **pack de personalidad** agrupa: system prompt, expresiones con nombre
 (estado → cara/color/animación), reflejos y frases. El contrato completo está
