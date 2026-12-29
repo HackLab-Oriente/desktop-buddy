@@ -501,7 +501,10 @@ void voice_task(void*) {
       s_last.clear();
       if (s_wake) wake_reset();
     }
-    if (std::exchange(more, false)) listen_for_more();
+    if (std::exchange(more, false)) {
+      listen_for_more();
+      continue;   // a turn closes the microphone, and what follows reads it
+    }
     if (ptt_held()) {
       const int64_t pressed_us = esp_timer_get_time();
       vTaskDelay(pdMS_TO_TICKS(kPressMs));
