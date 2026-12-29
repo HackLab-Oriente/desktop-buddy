@@ -165,7 +165,7 @@ minutos»: solo reacciona a eventos. Tampoco puede:
 - `main.be` puede pesar hasta 32 KB, contando los bloques si se hizo con ellos,
   con menos de 10 bloques uno dentro de otro.
 - Un pack no puede publicar `system.*`, `config.*`, `boot.*`, `pack.*`,
-  `timer.*`, `voice.*` ni `touch.hold`.
+  `timer.*`, `voice.*`, `touch.hold` ni `touch.down`.
 - Si una función falla, las que escuchaban después ese mismo evento no corren.
 
 ## Berry en un minuto

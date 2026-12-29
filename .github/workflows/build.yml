@@ -312,7 +312,7 @@ jobs:
         run: |
           SAN="-std=c++17 -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all"
           C=../components
-          c++ $SAN -I$C/actions/include -I$C/timers/include -I$C/reminders/include -I/usr/include/cjson \
+          c++ $SAN -I$C/actions/include -I$C/timers/include -I$C/clock/include -I/usr/include/cjson \
             test_actions.cpp $C/actions/actions_parse.cpp -lcjson -o test_actions
           ./test_actions
           c++ $SAN -I$C/timers/include test_timers.cpp -o test_timers

@@ -20,8 +20,8 @@ namespace buddy {
 //           config.setup · config.closed  (the portal's QR, instead of the eyes)
 //           touch.down · nfc.tag · brain.owner · voice.listening  (somebody is here:
 //                         the idle clock goes, and touch.down takes either away, or
-//                         only the notice if there is one over it; voice.listening
-//                         takes the notice too)
+//                         only the notice if there is one over it)
+//           voice.thinking  (they did talk: takes the notice that they talked over)
 //           voice.thinking · voice.idle · brain.thinking · brain.reply · brain.idle ·
 //           brain.error  (the ring around the eyes, and the bars and the dots on
 //                         the clock)
@@ -31,11 +31,15 @@ namespace buddy {
 // Follows the expression table: when it changes, so does the face.
 void face_start();
 
-// What must not go by unseen: on the screen until somebody touches the buddy or talks to it, for a
-// minute at most unless it is `until_seen`. With several the last one is first, and each
-// touch takes one. By call, because a full bus drops events. From any task; it does
-// not wait for a frame.
-void face_notice(const std::string& text, bool until_seen = false);
+// What must not go by unseen: on the screen until somebody touches the buddy or talks to
+// it, for a minute at most. With several the last one is first, and each touch takes one.
+// By call, because a full bus drops events. From any task; it does not wait for a frame.
+void face_notice(const std::string& text);
+
+// The same for as long as it takes. Then `seen` gets its `id`, on the bus task: only when
+// it was really on the screen. `id` is never 0.
+void face_notice_until_seen(const std::string& text, uint32_t id, void (*seen)(uint32_t id));
+void face_notice_drop(uint32_t id);   // it is not needed any more; from any task
 
 // How loud it is while the buddy listens, in dBFS, for the ring around
 // the eyes or the bars on the clock. By call: thirty a second would fill the bus. From

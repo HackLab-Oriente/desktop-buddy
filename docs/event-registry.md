@@ -31,8 +31,8 @@ publican y escuchan cada evento: [event-registry.html](event-registry.html).
   comportamiento es datos». Y por eso las columnas de suscriptores de abajo
   están incompletas por diseño: cuentan el firmware, no los packs.
 - Lo que un reflejo **no** puede publicar: `system.*`, `config.*`, `boot.*`,
-  `pack.*`, `timer.*`, `voice.*` y `touch.hold`. Son de firmware, salvo `touch.hold`, que
-  cierra el portal. La regla la aplica el código.
+  `pack.*`, `timer.*`, `voice.*`, `touch.hold` y `touch.down`. Son de firmware, salvo `touch.hold`, que
+  cierra el portal, y `touch.down`, que da por visto el recordatorio de la pantalla. La regla la aplica el código.
 - `bus().subscribe(pattern, fn)` donde `pattern` es un nombre exacto, un
   comodín de prefijo (`touch.*`) o `*` para todo.
 - `Event` es `{ std::string name; std::string payload; }` —
@@ -93,7 +93,7 @@ web que los reciba en vivo, o si un evento necesita datos dentro de otros datos.
 | `nfc.gone` | — | rc522 | la tarjeta salió del campo |
 | `time.synced` | — | net | reloj puesto en hora por primera vez. Una vez por arranque, y puede llegar mucho después de `boot.ready` si el WiFi tarda |
 | `timer.done` | cuánto duraba, en segundos (`"600"`) | timers | terminó una cuenta atrás. Se piden hablándole al buddy, de viva voz o desde la terminal web. El firmware ya lo dice, también en voz alta si la tiene, con la frase del pack si trae una ([`phrases`](pack-format.md#las-frases-del-firmware)), y la deja en la pantalla hasta que alguien toque el buddy o le hable, un minuto como máximo. Un reflejo puede sumar algo, no hace falta que avise |
-| `timer.reminder` | — | reminders | llegó la hora de uno o varios recordatorios del dueño, o el buddy volvió después de esa hora. **No dice cuáles ni qué dicen.** El firmware ya los dice, con la frase del pack si trae una, y cada uno se queda en la pantalla hasta que alguien toque el buddy o le hable |
+| `timer.reminder` | — | reminders | llegó la hora de uno o varios recordatorios del dueño, o el buddy volvió después de esa hora. **No dice cuáles ni qué dicen.** El firmware ya los dice, con la frase del pack si trae una, y cada uno se queda en la pantalla, y guardado, hasta que alguien toque el buddy o le hable |
 | `timer.idle` | — | timers | cinco minutos sin nadie: ni un toque, ni una tarjeta, ni nadie que le hable, ni una pregunta del dueño |
 | `timer.active` | — | timers | volvió alguien. **Va en pareja con `timer.idle`** y sale una sola vez por cada uno |
 
@@ -155,7 +155,7 @@ Solo en un firmware compilado con `BUDDY_VOICE_ENABLED`.
 
 | evento | payload | lo emite | cuándo |
 |---|---|---|---|
-| `voice.listening` | — | voice | el micro está abierto para alguien: mantiene el botón, dijo «Hey, Buddy» (`BUDDY_WAKE_WORD`), o el buddy acaba de responderle (`voice.follow_up` en los [ajustes](config-api.md)). Sin botón tiene 5 s para empezar a hablar. «Hey, Buddy» puede ser una falsa alarma, por ejemplo de un televisor. Aun así, y también tras una respuesta, quita el aviso de un temporizador y cuenta como que hay alguien. Un toque de menos de 100 ms no publica nada |
+| `voice.listening` | — | voice | el micro está abierto para alguien: mantiene el botón, dijo «Hey, Buddy» (`BUDDY_WAKE_WORD`), o el buddy acaba de responderle (`voice.follow_up` en los [ajustes](config-api.md)). Sin botón tiene 5 s para empezar a hablar. «Hey, Buddy» puede ser una falsa alarma, por ejemplo de un televisor. Aun así, y también tras una respuesta, cuenta como que hay alguien. El aviso de un temporizador o de un recordatorio se aparta mientras escucha, y solo se va si después llega `voice.thinking`. Un toque de menos de 100 ms no publica nada |
 | `voice.thinking` | — | voice | soltaste el botón, o callaste un segundo si no lo usaste, y empieza la espera. A la vez suenan dos notas cortas. Si se entendió algo, sigue `brain.owner` y desde ahí mandan los `brain.*` |
 | `voice.idle` | — | voice | acabó **sin llegar a preguntar**. Detrás va `voice.error`, salvo si el micro se abrió sin botón y nadie habló, si lo que oyó tras una respuesta no tenía palabras, o si alguien pulsó el botón |
 | `voice.error` | `offline` \| `no_key` \| `auth` \| `rate_limit` \| `plan` \| `timeout` \| `bad_reply` \| `unheard` | voice | por qué. `unheard`: todo funcionó y no había palabras. `plan`: no queda crédito, o el plan no incluye lo pedido |

@@ -143,8 +143,19 @@ int main() {
             reminders() == "2 2026-12-30 09:00Llamar|", "changed, in either order");
   check(answer(act("unremind", "7") + "," + act("reminder", "2026-12-30 10:00 Otra")) == "Hecho.", "of one that was told");
   check(answer(act("unremind", "7")) == cannot, "nothing to cancel");
+
+  // Two of them moved in one answer. One after the other, the first two were a change and
+  // the rest went by itself: a bad hour in the last one had already lost its reminder.
+  const std::string both = "2 2026-12-30 09:00Llamar|3 2026-12-30 10:00Otra|";
+  check(reminders() == both && answer(act("unremind", "2") + "," + act("reminder", "2026-12-30 11:00 Llamar") + "," +
+            act("unremind", "3") + "," + act("reminder", "2026-12-29 11:00 Otra")) == cannot && reminders() == both,
+        "two changes, all or nothing");
+  check(answer(act("unremind", "2") + "," + act("unremind", "3") + "," + act("reminder", "2026-12-29 11:00 Las dos")) ==
+            cannot && reminders() == both, "two into one, the same");
   for (int i = 0; i < 18; i++) answer(act("reminder", "2026-12-31 10:00 " + std::to_string(i)));
   check(answer(act("reminder", "2026-12-31 10:00 mas")) == "No me caben más recordatorios.", "full");
+  check(answer(act("unremind", "2") + "," + act("unremind", "3") + "," + act("reminder", "2026-12-31 11:00 a") + "," +
+               act("reminder", "2026-12-31 11:00 b")) == "Hecho.", "with it full, two for two");
   std::printf(failed ? "%d FAILED\n" : "owner actions: all tests passed\n", failed);
   return failed != 0;
 }

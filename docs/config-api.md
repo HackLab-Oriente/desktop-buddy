@@ -85,7 +85,7 @@ El comando `/pregunta` de la terminal y la página `/actions` usan estas rutas.
 | `GET /ask?id=…` | 202 mientras piensa, 200 y lo que contestó, o 502 y la razón. 404 si ya no la recuerda: guarda las últimas diez |
 | `GET /timers` | las cuentas atrás, la que termina antes primero: `[{"id": 3, "total": 600, "left": 372}]`, en segundos |
 | `POST /timers` | `{"cancel": 3}` cancela la de ese `id`. 404 si ya no está |
-| `GET /reminders` | los recordatorios, el próximo primero: `[{"id": 2, "at": "2026-12-30 08:00", "text": "Llamar a mamá"}]`. `at` es la hora del reloj del dueño, sin zona. Pide haber entrado |
+| `GET /reminders` | los recordatorios, el próximo primero: `[{"id": 2, "at": "2026-12-30 08:00", "text": "Llamar a mamá", "told": false}]`. `at` es la hora del reloj del dueño, sin zona. `told`: ya avisó, y nadie lo ha visto. Pide haber entrado |
 | `POST /reminders` | `{"cancel": 2}` cancela el de ese `id`. 404 si ya no está, 500 `not saved` si falló la memoria y sigue puesto |
 
 **Solo estas preguntas, y las que se hacen de viva voz, pueden hacer algo.** Claude contesta con palabras y con una
@@ -115,10 +115,16 @@ no se repiten solos.
   horaria, «a las ocho» sigue siendo a las ocho donde esté.
 - **Si el buddy estaba apagado a esa hora, avisa al volver**, en cuanto sabe qué hora es, y
   dice que llega tarde. Sin zona horaria no se puede poner ninguno.
-- **Se borran al avisar.** El texto se queda en la pantalla hasta que alguien toque el
-  buddy o le hable, pero un reinicio justo entonces ya no lo repite.
+- **Se borran cuando alguien los ve**, no al avisar. El texto se queda en la pantalla hasta
+  que alguien toque el buddy o le hable, y si antes se reinicia, avisa otra vez.
+- **Suenan a cualquier hora.** El horario de silencio, cuando exista, será para los avisos
+  que lleguen de fuera, no para lo que el dueño pidió.
+- **Si tocan muchos a la vez**, la voz dice los primeros, unos 400 bytes, y la pantalla los
+  enseña todos, uno por toque.
 - **Viajan a Claude con cada pregunta del dueño**, como las notas, y con ninguna otra. Un
-  reflejo solo oye que tocaba alguno.
+  reflejo solo oye que tocaba alguno, pero sí oye lo que el buddy responde, y ahí Claude
+  puede nombrarlos. Y como el carácter de un pack puede influir en esa respuesta, conviene
+  mirar la página Acciones después de probar uno ajeno.
 
 ### Lo que sabe de su dueño
 

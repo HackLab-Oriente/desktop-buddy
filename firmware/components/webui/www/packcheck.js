@@ -24,7 +24,7 @@ export const EVENTS = ['touch.down', 'touch.poke', 'touch.pet', 'touch.hold', 'n
   'face.emotion', 'face.say', 'face.look', 'face.clock', 'led.mood', 'speech.say', 'speech.line', 'boot.status', 'boot.ready',
   'system.reload', 'config.changed', 'config.setup', 'config.closed', 'pack.changed', 'pack.failed'];
 const MODULES = ['string', 'math', 'json', 'time'];
-const RESERVED = /^(system\.|config\.|boot\.|pack\.|timer\.|touch\.hold$)/;
+const RESERVED = /^(system\.|config\.|boot\.|pack\.|timer\.|voice\.|touch\.(hold|down)$)/;
 
 const KNOWN = ['id', 'name', 'version', 'api_level', 'author', 'language', 'brain', 'markov', 'pools', 'expressions', 'moods', 'moments', 'phrases', 'voice'];
 // In docs/pack-format.md, but nothing reads them yet.

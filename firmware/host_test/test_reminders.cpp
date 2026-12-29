@@ -65,18 +65,19 @@ static void the_set() {
   CHECK(set.add(100, 300, " b\n") == R::kSaved && set.add(100, 200, "a") == R::kSaved);
   CHECK(set.size() == 2 && std::string(set.text(0)) == "a" && std::string(set.text(1)) == "b" && set.id(0) == 2);
   CHECK(set.add(100, 200, "a") == R::kSaved && set.size() == 2);   // not twice
-  CHECK(set.add(100, 100, "x") == R::kPast && set.add(100, 5, "x") == R::kPast);
+  CHECK(set.add(100, 98, "x") == R::kPast && set.add(100, 5, "x") == R::kPast);
   for (const std::string& bad : {std::string(), std::string(" "), std::string("a\nb"), std::string("\xC3"),
                                  std::string(ReminderSet::kMaxText + 1, 'a')})
     CHECK(set.add(100, 200, bad) == R::kBad);
-  CHECK(!set.due(199) && set.due(200));
-  // A change that cannot be leaves the old one.
-  CHECK(set.replace(2, 100, 50, "a") == R::kPast && set.replace(2, 100, 500, "") == R::kBad && set.size() == 2);
-  CHECK(set.replace(9, 100, 500, "x") == R::kNotFound);
-  CHECK(set.replace(2, 100, 500, "a") == R::kSaved && set.size() == 2 && set.when(1) == 500);
+  CHECK(set.due(199) == 2 && set.due(200) == 0);
+  set.tell(0);   // and it stays, without hiding the next one
+  CHECK(set.due(299) == 2 && set.due(300) == 1 && set.size() == 2 && set.told(0) && !set.told(1));
+  CHECK(set.add(100, 200, "a") == R::kSaved && set.size() == 3 && set.cancel(3) == R::kSaved);   // again, after it was told
+  CHECK(set.change({9}, 100, {}) == R::kNotFound && set.change({9}, 100, {{500, "c"}}) == R::kSaved);
+  CHECK(set.change({4}, 100, {{50, "c"}}) == R::kPast);
   while (set.size() < ReminderSet::kMax) CHECK(set.add(100, 1000 + set.size(), std::string(ReminderSet::kMaxText, 'z')) == R::kSaved);
   CHECK(set.add(100, 5000, "one more") == R::kFull);
-  CHECK(set.replace(1, 100, 5000, "changed with no room") == R::kSaved && set.size() == ReminderSet::kMax);
+  CHECK(set.change({1}, 100, {{5000, "changed with no room"}}) == R::kSaved && set.size() == ReminderSet::kMax);
   CHECK(set.cancel(77) == R::kNotFound && set.cancel(0) == R::kNotFound);
 }
 
@@ -102,7 +103,21 @@ static void saved() {
 }
 
 static std::string s_told;
-static void tell(const Reminder& r, bool late) { s_told += r.text + (late ? " late|" : "|"); }
+static std::string s_gone;
+static uint32_t s_id = 0;
+static void tell(const Reminder& r, bool late) {
+  s_told += r.text + (late ? " late|" : "|");
+  s_id = r.id;
+}
+static void gone(uint32_t id) { s_gone += std::to_string(id) + "|"; }
+static R add(WallMinutes when, const std::string& text) { return reminders_change({}, {{when, text}}); }
+static std::string prompt() {
+  std::string out;
+  reminders_prompt(&out);
+  CHECK(out.size() <= reminders_prompt_size());   // growing it takes twice as much
+  return out;
+}
+static bool has(const std::string& all, const char* part) { return all.find(part) != std::string::npos; }
 static int s_events = 0;
 static void second() {
   g_timer.callback(nullptr);
@@ -113,26 +128,26 @@ static void through_a_day() {
   bus().subscribe("timer.reminder", [](const Event& ev) { s_events += ev.payload.empty(); });
   stub_psram = 0;
   reminders_load();
-  CHECK(reminders_add(1, "a") == R::kNoClock);
+  CHECK(add(1, "a") == R::kNoClock);
   s_now = at("2026-12-29 12:00");
-  CHECK(reminders_add(s_now + 1, "a") == R::kNotSaved);
+  CHECK(add(s_now + 1, "a") == R::kNotSaved);
   stub_psram = 1;
   // Flash that cannot be read is never written over.
   g_nvs["all"] = "1\n1 2026-12-29 20:00 de antes\n";
   g_nvs_blobs_broken = true;
   reminders_load();
-  CHECK(reminders_add(s_now + 1, "a") == R::kNotSaved && g_nvs["all"].find("de antes") != std::string::npos);
+  CHECK(add(s_now + 1, "a") == R::kNotSaved && g_nvs["all"].find("de antes") != std::string::npos);
   g_nvs_blobs_broken = false;
   reminders_load();
   CHECK(reminders_list().size() == 1);
 
-  reminders_start(tell);
+  reminders_start(tell, gone);
   second();
   CHECK(s_told.empty() && s_events == 0);
-  CHECK(reminders_add(at("2026-12-29 20:00"), "a la vez") == R::kSaved);
+  CHECK(add(at("2026-12-29 20:00"), "a la vez") == R::kSaved);
   g_nvs_writes_left = 0;
-  CHECK(reminders_add(at("2026-12-29 21:00"), "sin flash") == R::kNotSaved && reminders_list().size() == 2);
-  CHECK(reminders_cancel(1) == R::kNotSaved && reminders_list().size() == 2);
+  CHECK(add(at("2026-12-29 21:00"), "sin flash") == R::kNotSaved && reminders_list().size() == 2);
+  CHECK(reminders_change({1}, {}) == R::kNotSaved && reminders_list().size() == 2);
   g_nvs_writes_left = 1000000;
 
   s_now = at("2026-12-29 19:59");
@@ -141,22 +156,46 @@ static void through_a_day() {
   s_now++;
   second();
   second();
-  CHECK(s_told == "de antes|a la vez|" && s_events == 1 && g_nvs["all"] == "2\n" && reminders_list().empty());
+  CHECK(s_told == "de antes|a la vez|" && s_events == 1);
+  // Told is not seen: erased at its hour, one that a restart took off the screen was lost.
+  CHECK(reminders_list().size() == 2 && reminders_list()[0].told && has(g_nvs["all"], "de antes"));
+  CHECK(has(prompt(), "de antes (told just now, and not seen yet)"));
+  reminders_seen(1);
+  reminders_seen(1);
+  CHECK(!has(g_nvs["all"], "de antes") && has(g_nvs["all"], "a la vez") && s_gone.empty());
+  CHECK(has(prompt(), "set a new one: de antes"));   // "again in ten minutes"
+  s_now += 16;
+  CHECK(!has(prompt(), "de antes"));
+  // A change that fails does not tell the others again.
+  CHECK(reminders_change({2}, {{5, "x"}}) == R::kPast);
+  second();
+  CHECK(s_told == "de antes|a la vez|" && s_events == 1);
+  // Cancelled in the page while it is on the screen.
+  CHECK(reminders_change({2}, {}) == R::kSaved && s_gone == "2|" && g_nvs["all"] == "2\n");
+
+  // "In a minute", and the minute turned while Claude thought.
+  s_told.clear();
+  CHECK(add(s_now - 1, "ya") == R::kSaved);
+  second();
+  CHECK(s_told == "ya|");
+  reminders_seen(s_id);
+  s_events = 0;
 
   // Off at its hour: late, and only once it knows what time it is.
   s_told.clear();
-  reminders_add(at("2026-12-30 08:00"), "tarde");
+  add(at("2026-12-30 08:00"), "tarde");
   s_now = 0;
   second();
   CHECK(s_told.empty());
   s_now = at("2026-12-31 09:00");
   second();
   CHECK(s_told == "tarde late|");
+  reminders_seen(s_id);
 
   // The event was lost: it asks again, and not every second.
   s_told.clear();
   s_events = 0;
-  reminders_add(at("2026-12-31 10:00"), "perdido");
+  add(at("2026-12-31 10:00"), "perdido");
   s_now = at("2026-12-31 10:00");
   for (size_t i = 0; i < Bus::kMaxQueued; i++) bus().publish("full");
   g_timer.callback(nullptr);
@@ -164,23 +203,26 @@ static void through_a_day() {
   CHECK(s_told.empty());
   for (int i = 0; i < 12; i++) second();
   CHECK(s_told == "perdido|" && s_events == 1);
+  reminders_seen(s_id);
 
-  // Flash that says no after telling it: not twice while it is on.
+  // Flash that says no when it is seen: not twice while it is on, and again after that.
   s_told.clear();
-  reminders_add(at("2026-12-31 11:00"), "una vez");
+  add(at("2026-12-31 11:00"), "una vez");
   s_now = at("2026-12-31 11:03");
   g_nvs_writes_left = 0;
   for (int i = 0; i < 30; i++) second();
+  reminders_seen(s_id);
+  for (int i = 0; i < 30; i++) second();
   g_nvs_writes_left = 1000000;
-  CHECK(s_told == "una vez|" && reminders_list().empty());
+  CHECK(s_told == "una vez|" && reminders_list().empty() && has(g_nvs["all"], "una vez"));
 
-  // The room set aside for the prompt is enough: growing it takes twice as much.
+  // The room set aside for the prompt is enough, full and with all of them told.
   for (size_t i = 0; i < ReminderSet::kMax; i++)
-    CHECK(reminders_add(s_now + 1 + i, std::string(ReminderSet::kMaxText, 'a')) == R::kSaved);
-  std::string prompt;
-  reminders_prompt(&prompt);
-  CHECK(prompt.size() <= reminders_prompt_size());
-  CHECK(prompt.find("2026-12-31 11:04 aaa") != std::string::npos);
+    CHECK(add(s_now + 1 + i, std::string(ReminderSet::kMaxText, 'a')) == R::kSaved);
+  CHECK(has(prompt(), "2026-12-31 11:04 aaa"));
+  s_now += 60;
+  second();
+  CHECK(has(prompt(), "aaa (told just now"));
 }
 
 int main() {

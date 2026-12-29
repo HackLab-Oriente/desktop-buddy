@@ -5,6 +5,7 @@
 #include <cstring>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "reminders.h"
 #include "utf8.h"
@@ -12,8 +13,8 @@
 
 namespace buddy {
 
-// Of one size and with no strings inside: it lives in PSRAM, whole. In the order they
-// will be told.
+// Of one size and with no strings inside: it lives in PSRAM, whole, and a copy of it is
+// how a change is undone. In the order they will be told.
 class ReminderSet {
  public:
   static constexpr size_t kMax = 20;
@@ -23,26 +24,32 @@ class ReminderSet {
   uint32_t id(size_t i) const { return all_[i].id; }
   WallMinutes when(size_t i) const { return all_[i].when; }
   const char* text(size_t i) const { return all_[i].text; }
+  bool told(size_t i) const { return all_[i].told; }   // and nobody has seen it
 
   ReminderResult add(WallMinutes now, WallMinutes when, std::string_view text) {
     text = trimmed(text);
     if (!plain_line(text, kMaxText)) return ReminderResult::kBad;
-    if (when <= now) return ReminderResult::kPast;
+    // "In a minute", asked at 7:59:58, comes for 8:00 when it is 8:01 already.
+    if (when + 1 < now) return ReminderResult::kPast;
     for (size_t i = 0; i < count_; i++)
-      if (all_[i].when == when && text == all_[i].text) return ReminderResult::kSaved;
+      if (!all_[i].told && all_[i].when == when && text == all_[i].text) return ReminderResult::kSaved;
     if (count_ >= kMax) return ReminderResult::kFull;
     put(++last_id_, when, text);
     return ReminderResult::kSaved;
   }
 
-  // The old one goes only if the new one can stay.
-  ReminderResult replace(uint32_t id, WallMinutes now, WallMinutes when, std::string_view text) {
-    text = trimmed(text);
-    if (find(id) == count_) return ReminderResult::kNotFound;
-    if (!plain_line(text, kMaxText)) return ReminderResult::kBad;
-    if (when <= now) return ReminderResult::kPast;
-    cancel(id);
-    return add(now, when, text);
+  // The old ones go first, to leave room. Unless it is kSaved, only a part was done and
+  // the caller goes back to its copy.
+  ReminderResult change(const std::vector<uint32_t>& old, WallMinutes now,
+                        const std::vector<NewReminder>& fresh) {
+    for (uint32_t id : old)
+      // Seen a moment ago: what they want is the new one.
+      if (cancel(id) != ReminderResult::kSaved && fresh.empty()) return ReminderResult::kNotFound;
+    for (const NewReminder& one : fresh) {
+      const ReminderResult result = add(now, one.when, one.text);
+      if (result != ReminderResult::kSaved) return result;
+    }
+    return ReminderResult::kSaved;
   }
 
   ReminderResult cancel(uint32_t id) {
@@ -53,7 +60,21 @@ class ReminderSet {
     return ReminderResult::kSaved;
   }
 
-  bool due(WallMinutes now) const { return count_ && all_[0].when <= now; }
+  // The first one to tell now, or size().
+  size_t due(WallMinutes now) const {
+    size_t i = 0;
+    while (i < count_ && all_[i].told) i++;
+    return i < count_ && all_[i].when <= now ? i : count_;
+  }
+
+  // It stays until somebody sees it. Not saved: after a restart it is told again.
+  void tell(size_t i) { all_[i].told = true; }
+
+  size_t find(uint32_t id) const {
+    size_t i = 0;
+    while (i < count_ && all_[i].id != id) i++;
+    return i;
+  }
 
   // As it is saved: the last number given, and a line for each, "3 2026-12-30 08:00 Llamar."
   std::string save() const {
@@ -94,14 +115,9 @@ class ReminderSet {
   struct Slot {
     uint32_t id;
     WallMinutes when;
+    bool told;
     char text[kMaxText + 1];
   };
-
-  size_t find(uint32_t id) const {
-    size_t i = 0;
-    while (i < count_ && all_[i].id != id) i++;
-    return i;
-  }
 
   // There is room, and the text fits.
   void put(uint32_t id, WallMinutes when, std::string_view text) {
@@ -109,6 +125,7 @@ class ReminderSet {
     for (; at > 0 && all_[at - 1].when > when; at--) all_[at] = all_[at - 1];
     all_[at].id = id;
     all_[at].when = when;
+    all_[at].told = false;
     memcpy(all_[at].text, text.data(), text.size());
     all_[at].text[text.size()] = '\0';
   }

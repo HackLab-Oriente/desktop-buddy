@@ -94,8 +94,8 @@ es [event-registry.md](event-registry.md).
 - Las **Skills** son herramientas expuestas al LLM por el Brain que esté
   activo. El cerebro dispositivo-cloud no trae ninguna (v1); el del hub aloja
   las de la comunidad. Lo que sí trae es una lista cerrada de **acciones** del
-  dueño (temporizadores, reloj y lo que sabe de él): van en la misma respuesta que la emoción y las
-  palabras, las revisa el firmware, y un pack no puede sumar otras.
+  dueño (temporizadores, recordatorios, reloj y lo que sabe de él): van en la misma
+  respuesta que la emoción y las palabras, las revisa el firmware, y un pack no puede sumar otras.
 
 ## 5. Packs de personalidad
 

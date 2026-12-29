@@ -101,24 +101,22 @@ std::string actions_run(const cJSON* list) {
     if (result == NoteResult::kNotFound) result = notes_add(note->text);
     noted = result == NoteResult::kSaved;
   }
-  // The same with a reminder: the old one stays if the new one cannot be.
-  Action* reminder = nullptr;
-  Action* before = nullptr;
-  for (Action& action : actions) {
-    if (action.what == Action::Do::kReminder && !reminder) reminder = &action;
-    if (action.what == Action::Do::kUnremind && !before) before = &action;
+  // All the reminders of an answer in one change, or none: with two of them moved, or the
+  // set full, one after the other could cancel the old one and not set the new one.
+  std::vector<uint32_t> old_reminders;
+  std::vector<NewReminder> new_reminders;
+  for (const Action& action : actions) {
+    if (action.what == Action::Do::kReminder) new_reminders.push_back({action.value, action.text});
+    if (action.what == Action::Do::kUnremind) old_reminders.push_back(action.value);
   }
-  const bool changed = reminder && before;
-  if (changed) {
-    ReminderResult result = reminders_replace(before->value, reminder->value, reminder->text);
-    // Told a moment ago: what they want is the new one.
-    if (result == ReminderResult::kNotFound) result = reminders_add(reminder->value, reminder->text);
-    const std::string problem = reminder_problem(result);
+  if (!old_reminders.empty() || !new_reminders.empty()) {
+    // Without brain_new_talk() after it, as for a note: "no, better at nine" needs what
+    // was said, and one set again by mistake is on the screen and in Acciones.
+    const std::string problem = reminder_problem(reminders_change(old_reminders, new_reminders));
     if (!problem.empty()) return problem;
   }
   for (const Action& action : actions) {
     if (correction && (&action == note || &action == old)) continue;
-    if (changed && (&action == reminder || &action == before)) continue;
     switch (action.what) {
       case Action::Do::kTimer:
         if (action.value == 0) timers_clear();
@@ -139,16 +137,8 @@ std::string actions_run(const cJSON* list) {
         // It is still in what was said, and from there it would be noted again.
         brain_new_talk();
         break;
-      case Action::Do::kReminder: {
-        const std::string problem = reminder_problem(reminders_add(action.value, action.text));
-        if (!problem.empty()) return problem;
-        break;
-      }
-      case Action::Do::kUnremind: {
-        const std::string problem = reminder_problem(reminders_cancel(action.value));
-        if (!problem.empty()) return problem;
-        break;
-      }
+      case Action::Do::kReminder:
+      case Action::Do::kUnremind: break;   // done, all together
       case Action::Do::kClock: {
         ClockText unused;
         if (action.value && !clock_face(&unused)) 

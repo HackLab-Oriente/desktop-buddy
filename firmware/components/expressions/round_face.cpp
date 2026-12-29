@@ -442,15 +442,22 @@ constexpr int64_t kNoticeMs = 60 * 1000;   // when it does not wait for them
 std::mutex s_notice_mu;                // short: face_notice() cannot wait for a frame
 Notices s_notices;
 
+// Of only an emoji nothing can be drawn, and it is there all the same.
+std::string notice_text(const std::string& text) {
+  char shown[128];
+  latin1::copy_display_text(shown, sizeof shown, text.c_str());
+  return *shown ? shown : "...";
+}
+
 // The one there is now, or "".
 std::string notice_now(int64_t now, bool covered) {
   std::lock_guard<std::mutex> lock(s_notice_mu);
   return s_notices.now(now, covered) ? s_notices.text() : std::string();
 }
 
-bool drop_notice() {
-  std::lock_guard<std::mutex> lock(s_notice_mu);
-  return s_notices.now(now_ms(), false) && s_notices.drop();
+// Somebody saw it. Not with the lock: whoever hears of it may write to flash.
+void notice_seen(const Notice& notice) {
+  if (notice.seen) notice.seen(notice.id);
 }
 
 std::mutex s_clock_mu;
@@ -509,6 +516,7 @@ void face_task(void*) {
     }
 
     if (now < s_say_until) {
+      notice_now(now, true);
       if (s_say_dirty) {
         char text[sizeof s_say_text];
         {
@@ -676,12 +684,19 @@ void face_task(void*) {
 
 }  // namespace
 
-void face_notice(const std::string& text, bool until_seen) {
-  char shown[128];
-  latin1::copy_display_text(shown, sizeof shown, text.c_str());
-  if (!*shown) return;
+void face_notice(const std::string& text) {
   std::lock_guard<std::mutex> lock(s_notice_mu);
-  s_notices.add(shown, now_ms(), until_seen ? 0 : kNoticeMs);
+  s_notices.add({notice_text(text), kNoticeMs}, now_ms());
+}
+
+void face_notice_until_seen(const std::string& text, uint32_t id, void (*seen)(uint32_t id)) {
+  std::lock_guard<std::mutex> lock(s_notice_mu);
+  s_notices.add({notice_text(text), 0, id, seen}, now_ms());
+}
+
+void face_notice_drop(uint32_t id) {
+  std::lock_guard<std::mutex> lock(s_notice_mu);
+  s_notices.drop(id);
 }
 
 void face_hearing(float dbfs) {
@@ -753,16 +768,26 @@ void face_start() {
   });
   // A finger is somebody who saw it, and who wants the face back.
   bus().subscribe("touch.down", [](const Event&) {
-    if (drop_notice()) {
-      s_say_until = 0;
+    Notice notice;
+    bool saw;
+    {
+      std::lock_guard<std::mutex> lock(s_notice_mu);
+      saw = s_notices.touched(now_ms(), &notice);
+    }
+    if (saw) {
+      notice_seen(notice);
       return;
     }
     std::lock_guard<std::mutex> lock(s_clock_mu);
     s_clock.touched();
   });
-  // So is whoever holds the button to talk. One that ends after this stays.
+  // So is whoever talks to it, but "Hey, Buddy" can be a television, and after an answer
+  // the microphone opens by itself: only when they said something, in voice.thinking.
   bus().subscribe("voice.listening", [](const Event&) {
-    drop_notice();
+    {
+      std::lock_guard<std::mutex> lock(s_notice_mu);
+      s_notices.listening(now_ms());
+    }
     s_say_until = 0;   // the sentence that they cut would hide that it listens
     std::lock_guard<std::mutex> lock(s_clock_mu);
     s_clock.somebody();
@@ -770,11 +795,22 @@ void face_start() {
     s_clock.listening(now_ms());
   });
   bus().subscribe("voice.thinking", [](const Event&) {
+    Notice notice;
+    bool saw;
+    {
+      std::lock_guard<std::mutex> lock(s_notice_mu);
+      saw = s_notices.talked(&notice);
+    }
+    if (saw) notice_seen(notice);
     std::lock_guard<std::mutex> lock(s_clock_mu);
     s_clock.heard();
     s_clock.thinking(now_ms());
   });
   bus().subscribe("voice.idle", [](const Event&) {
+    {
+      std::lock_guard<std::mutex> lock(s_notice_mu);
+      s_notices.nobody();
+    }
     std::lock_guard<std::mutex> lock(s_clock_mu);
     s_clock.heard();
     s_clock.answered();

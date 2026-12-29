@@ -7,8 +7,9 @@ HackLab as a group project (4 workshop sessions, then ongoing), designed to be
 user-friendly for owners and enjoyable for hackers.
 
 **Identity rule: companion first.** The expressive loop (react, emote, chirp,
-converse) is the product. Usefulness (reminders, calendar, integrations) is an
-extension surface for the community, never a foundation deliverable.
+converse) is the product. Usefulness (calendar, integrations) is an
+extension surface for the community, never a foundation deliverable. The owner's
+timers and reminders are the exception, and they are part of the firmware.
 
 ## Core Capabilities
 

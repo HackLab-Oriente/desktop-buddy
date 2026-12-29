@@ -80,7 +80,8 @@ bool voice_start(const VoiceConfig& cfg);
 
 // A sentence that must not be lost, like the end of a countdown: it waits for
 // whoever is talking, and goes before other sentences. face_notice() shows it.
-// From any task; nothing happens without audio.
+// Several together are cut at 400 bytes. The hours of silence, when there are any, are not
+// for these: the owner asked for them. From any task; nothing happens without audio.
 void voice_notice(const std::string& text);
 
 // Why the last sentence was not said, in the same words, or "no_audio" if

@@ -153,7 +153,7 @@ bool owner_only(httpd_req_t* req) {
 // For everything that changes something here: owner_only, and in the modes that
 // ask for a PIN or a password, a browser that already gave it. Reading asks for
 // nothing in any mode, except for the answers in GET /ask and
-// what is in GET /notes. The 401 says which mode, so that the page knows what to
+// what is in GET /notes and GET /reminders. The 401 says which mode, so that the page knows what to
 // ask for.
 bool may_change(httpd_req_t* req) {
   if (!owner_only(req)) return false;
@@ -872,8 +872,11 @@ esp_err_t post_reminders(httpd_req_t* req) {
   uint32_t id;
   const esp_err_t err = read_cancel(req, &id);
   if (!id) return err;
-  switch (reminders_cancel(id)) {
-    case ReminderResult::kSaved: return send_text(req, "200 OK", "cancelled");
+  switch (reminders_change({id}, {})) {
+    case ReminderResult::kSaved:
+      // It is still in what was said, and from there Claude could set it again.
+      brain_new_talk();
+      return send_text(req, "200 OK", "cancelled");
     case ReminderResult::kNotFound: return send_text(req, "404 Not Found", "id");
     default: return send_text(req, "500 Internal Server Error", "not saved");
   }
@@ -899,6 +902,7 @@ esp_err_t get_reminders(httpd_req_t* req) {
     cJSON_AddNumberToObject(one, "id", reminder.id);
     cJSON_AddStringToObject(one, "at", wall_text(reminder.when).c_str());
     cJSON_AddStringToObject(one, "text", reminder.text.c_str());
+    cJSON_AddBoolToObject(one, "told", reminder.told);
     cJSON_AddItemToArray(list, one);
   }
   return send_list(req, list);

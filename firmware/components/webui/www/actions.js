@@ -182,14 +182,16 @@ function drawReminders() {
   const list = $('reminders');
   $('closed').hidden = true;
   // Only when something is different: a new button would lose the focus.
-  const now = JSON.stringify(reminders.map((r) => [r.id, r.text, moment(r.at)]));
+  const now = JSON.stringify(reminders.map((r) => [r.id, r.text, moment(r.at), r.told]));
   if (list.dataset.shown === now) return;
   list.dataset.shown = now;
   list.replaceChildren(...reminders.map((r) => el('li', {},
-    el('div', {}, el('b', {}, r.text), el('span', {}, moment(r.at))),
+    el('div', {}, el('b', {}, r.text), el('span', {}, moment(r.at) + (r.told ? '. Ya te avisó y espera a que lo veas.' : ''))),
     el('button', { type: 'button', onclick: () => cancelReminder(r.id), ariaLabel: 'Cancelar el recordatorio: ' + r.text }, 'Cancelar'))));
   if (!reminders.length) list.append(el('li', {}, 'No hay recordatorios.'));
 }
+
+const UNREAD = 'No se pudieron leer los recordatorios.';
 
 async function readReminders(how) {
   const message = $('reminders-message');
@@ -206,9 +208,10 @@ async function readReminders(how) {
     if (!res.ok) throw new Error('HTTP ' + res.status);
     reminders = JSON.parse(res.text);
     drawReminders();
+    if (message.textContent === UNREAD) message.textContent = '';
   } catch (err) {
     console.error(err);
-    if (!reminders) message.textContent = 'No se pudieron leer los recordatorios.';
+    if (!reminders) message.textContent = UNREAD;
   }
 }
 
@@ -262,8 +265,8 @@ setInterval(async () => {
   if (reading || !config || (++ticks % 5 && !over)) return;
   reading = true;
   await readTimers();
-  // Now and then, and only once they are open.
-  if (reminders && ticks % 30 === 0) await readReminders(request);
+  // Now and then, also after a time that failed, but not while they are closed.
+  if ($('closed').hidden && ticks % 30 === 0) await readReminders(request);
   reading = false;
 }, 1000);
 

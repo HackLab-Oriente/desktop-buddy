@@ -186,7 +186,10 @@ void reminder_over(const buddy::Reminder &reminder, bool late) {
   const std::string text = buddy::reminder_text(
       reminder.text, buddy::clock_words(buddy::wall_tm(reminder.when), today), late,
       buddy::pack_phrase(late ? buddy::Phrase::kReminderLate : buddy::Phrase::kReminder));
-  buddy::face_notice(text, true);
+  // The screen holds 127 bytes. With a pack that says a lot, what they wrote goes alone;
+  // the voice says it all.
+  buddy::face_notice_until_seen(text.size() < 128 ? text : reminder.text, reminder.id,
+                                buddy::reminders_seen);
 #if CONFIG_BUDDY_VOICE_ENABLED
   buddy::voice_notice(text);
 #endif
@@ -576,7 +579,7 @@ extern "C" void app_main() {
   // Tells the face to glitch out of the splash and become a creature.
   buddy::bus().publish("boot.ready");
   // Last: the ones from while it was off need the face, and the voice.
-  buddy::reminders_start(reminder_over);
+  buddy::reminders_start(reminder_over, buddy::face_notice_drop);
   const std::string failed = buddy::pack_failed();
   if (!failed.empty()) buddy::bus().publish("pack.failed", failed);
   ESP_LOGI(TAG, "desktop buddy is alive");

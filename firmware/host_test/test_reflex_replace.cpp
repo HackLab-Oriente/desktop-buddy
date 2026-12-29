@@ -435,6 +435,12 @@ int main() {
   asks("", "buddy.on('touch.down', def (ev) buddy.emit('pack.changed', 'x') buddy.emit('pack.failed', 'x') end)\n"
            "buddy.on('pack.*', def (ev) buddy.pack_load('e') end)\n");
   check(loads.empty(), "and pack.* is not a script's to say");
+  // It would say that somebody saw the reminder on the screen, which is then erased.
+  asks("", "buddy.on('nfc.tag', def (ev) buddy.pack_load('f') end)\n"
+           "buddy.on('touch.down', def (ev) buddy.emit('touch.hold', '') buddy.emit('voice.thinking', '') end)\n"
+           "buddy.on('touch.hold', def (ev) buddy.pack_load('e') end)\n"
+           "buddy.on('voice.*', def (ev) buddy.pack_load('e') end)\n");
+  check(loads.empty(), "nor a finger or a voice");
 
   // A hang while a candidate runs is not main.be's fault; after that, it is.
   trial_begin_candidate();

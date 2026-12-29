@@ -249,7 +249,7 @@ personaje, o por las de otro idioma:
 - `reminder`: toca un recordatorio. `{text}` es lo que hay que recordar; si la frase no lo
   lleva, va detrás. `reminder_late`: su hora pasó hace más de cinco minutos, porque el buddy
   estaba apagado. `{time}` es esa hora, `8:00`, con la fecha si fue otro día. Las dos
-  aceptan los dos huecos. En la pantalla caben 127 bytes: una frase corta deja sitio al texto.
+  aceptan los dos huecos. En la pantalla caben 127 bytes: si no cabe todo, ahí va solo el texto, y la voz lo dice entero.
 - Todas son opcionales, de 120 bytes como máximo.
 
 Los días y los meses del reloj son texto del sistema y salen en español.
