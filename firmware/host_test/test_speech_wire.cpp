@@ -31,19 +31,24 @@ void event(const std::string& message, RealtimeEvent::Kind kind, const std::stri
 }  // namespace
 
 int main() {
-  const Upload eleven = transcript_upload(SpeechProvider::kElevenLabs);
+  const Upload eleven = transcript_upload(SpeechProvider::kElevenLabs, "es");
   check(has(eleven.head, "name=\"model_id\"\r\n\r\nscribe_v3\r\n") &&
             has(eleven.head, "name=\"file_format\"\r\n\r\npcm_s16le_16\r\n") &&
             eleven.head.substr(eleven.head.size() - 4) == "\r\n\r\n",
         "ElevenLabs: the samples start right after a blank line");
   check(eleven.tail == std::string("\r\n--") + kBoundary + "--\r\n", "and the form is closed");
 
-  const Upload openai = transcript_upload(SpeechProvider::kOpenAi);
+  const Upload openai = transcript_upload(SpeechProvider::kOpenAi, "es");
   const std::string wav = openai.head.substr(openai.head.size() - 44);
   check(has(openai.head, "\r\n\r\ngpt-transcribe\r\n") && wav.substr(0, 4) == "RIFF" &&
             wav.substr(8, 8) == "WAVEfmt " && wav.substr(36, 4) == "data" &&
             wav.substr(24, 4) == std::string("\x80\x3e\0\0", 4),
         "OpenAI: a WAV header of 44 bytes at 16 kHz");
+  check(has(eleven.head, "name=\"language_code\"\r\n\r\nes\r\n") &&
+            has(openai.head, "name=\"languages[]\"\r\n\r\nes\r\n"),
+        "both are told the language");
+  for (const auto provider : {SpeechProvider::kElevenLabs, SpeechProvider::kOpenAi})
+    check(!has(transcript_upload(provider, "").head, "language"), "and with none, not an empty one");
 
   transcript(R"({"language_code":"spa","text":" Hola, ¿qué tal? \n","words":[]})", "Hola, ¿qué tal?");
   transcript(R"({"text":""})", "");

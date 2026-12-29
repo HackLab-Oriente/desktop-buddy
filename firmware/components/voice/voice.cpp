@@ -147,14 +147,22 @@ bool open(i2s_chan_handle_t& channel, int rate, bool mic) {
   return err == ESP_OK;
 }
 
-// Raises `peak` to the loudest sample.
-size_t read_mic(int16_t* out, size_t room, int& peak) {
+struct Level {
+  int peak = 0;         // the loudest sample
+  int quiet = 32768;    // the same of the quietest piece: how loud the room is
+};
+
+size_t read_mic(int16_t* out, size_t room, Level& level) {
   size_t got = 0;
   // Never more than there is room for: what the driver gives is gone from it.
   const size_t want = std::min(kChunk, room);
   if (i2s_channel_read(s_rx, out, want * sizeof *out, &got, 200) != ESP_OK) return 0;
   const size_t n = got / sizeof *out;
+  int peak = 0;
   for (size_t i = 0; i < n; i++) peak = std::max(peak, std::abs(static_cast<int>(out[i])));
+  level.peak = std::max(level.peak, peak);
+  // Not a part of one, nor the silence of a microphone that is starting.
+  if (n == kChunk && peak > 0) level.quiet = std::min(level.quiet, peak);
   return n;
 }
 
@@ -188,13 +196,15 @@ void confirm(bool cuttable) {
   speaker_off(cuttable);
 }
 
-void log_level(size_t frames, int peak) {
-  if (peak == 0)
+float dbfs(int sample) { return 20.0f * std::log10(static_cast<float>(sample) / 32768.0f); }
+
+void log_level(size_t frames, const Level& level) {
+  if (level.peak == 0)
     ESP_LOGW(TAG, "%u ms of nothing: check the microphone's SD, and L/R to GND",
              static_cast<unsigned>(frames * 1000 / kMicRate));
   else
-    ESP_LOGI(TAG, "recorded %u ms, peak %.0f dBFS", static_cast<unsigned>(frames * 1000 / kMicRate),
-             20.0f * std::log10(static_cast<float>(peak) / 32768.0f));
+    ESP_LOGI(TAG, "recorded %u ms, peak %.0f dBFS, room %.0f",
+             static_cast<unsigned>(frames * 1000 / kMicRate), dbfs(level.peak), dbfs(level.quiet));
 }
 
 // From here on what is recorded is a turn, and whatever was going on is over.
@@ -215,24 +225,24 @@ void begin_turn(size_t frames) {
 }
 
 void record(int64_t pressed_us) {
-  int peak = 0;
+  Level level;
   size_t frames = 0, released = 0;
   // By the clock and not by what was recorded: the first reads give what was
   // queued, and return at once.
   while (ms_since(pressed_us) < kTapMs && frames < kStartFrames) {
-    frames += read_mic(s_start + frames, kStartFrames - frames, peak);
+    frames += read_mic(s_start + frames, kStartFrames - frames, level);
     released = ptt_held() ? 0 : released + 1;
   }
   if (released > 1) return;   // one can be a bounce
   begin_turn(frames);
   int misses = 0;   // a microphone that stopped must not hold the turn for ever
   while (released < kReleaseChunks && frames < kMaxFrames && misses < 10) {
-    const size_t n = read_mic(s_clip + frames, kMaxFrames - frames, peak);
+    const size_t n = read_mic(s_clip + frames, kMaxFrames - frames, level);
     misses = n ? 0 : misses + 1;
     s_frames = frames += n;
     released = ptt_held() ? 0 : released + 1;
   }
-  log_level(frames, peak);
+  log_level(frames, level);
   // In this order: what comes after the recording ends the thinking.
   bus().publish("voice.thinking");
   s_recorded = true;

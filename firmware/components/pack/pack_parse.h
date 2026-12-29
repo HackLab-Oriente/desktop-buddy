@@ -232,6 +232,18 @@ inline std::string parse_system_prompt(const std::string& manifest,
   return out;
 }
 
+// "language" in pack.json: two lowercase letters, as in ISO 639-1, or empty. Nothing
+// else gets by: it is written as it is into a request.
+inline std::string parse_language(const std::string& manifest) {
+  std::string out;
+  cJSON* root = depth_ok(manifest.c_str()) ? cJSON_Parse(manifest.c_str()) : nullptr;
+  get_string(root, "language", out);
+  cJSON_Delete(root);
+  const auto letter = [](char c) { return c >= 'a' && c <= 'z'; };
+  if (out.size() != 2 || !letter(out[0]) || !letter(out[1])) out.clear();
+  return out;
+}
+
 // The faces for what the buddy is doing, by their names. Empty: the pack does not say.
 struct Moments {
   std::string thinking;

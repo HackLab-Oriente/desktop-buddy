@@ -332,7 +332,7 @@ const char* speak_openai(const SpeechAccess& access, const std::string& text,
 
 std::optional<std::string> hear(const SpeechAccess& access, const Recording& recording,
                                 const char** reason) {
-  const Upload upload = transcript_upload(access.provider);
+  const Upload upload = transcript_upload(access.provider, access.language);
   const std::string url = backend(access.provider).transcribe_url;
   const std::string type = std::string("multipart/form-data; boundary=") + kBoundary;
   Connection& c = connection(access.provider);

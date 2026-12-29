@@ -331,6 +331,18 @@ static int test_phrases() {
   return 0;
 }
 
+static int test_language() {
+  CHECK(packparse::parse_language(R"({"language":"es"})") == "es");
+  // It goes into a request as it is: no line of its own, and nothing the API would refuse.
+  for (const std::string& none : {std::string(), std::string("{}"), std::string(R"({"language":7})"),
+                                  std::string(R"({"language":"ES"})"), std::string(R"({"language":"e"})"),
+                                  std::string(R"({"language":"es-CO"})"), std::string(R"({"language":"\r\n"})"),
+                                  std::string(R"({"language":"es\r\n--x"})"),
+                                  R"({"language":)" + std::string(5000, '[')})
+    CHECK(packparse::parse_language(none).empty());
+  return 0;
+}
+
 static int test_system_prompt() {
   const char* problem;
   auto parse = [&](const std::string& json) { return parse_system_prompt(json, &problem); };
@@ -387,6 +399,7 @@ int main() {
   if (test_moods()) return 1;
   if (test_moments()) return 1;
   if (test_phrases()) return 1;
+  if (test_language()) return 1;
   if (test_system_prompt()) return 1;
   std::printf("pack parser: %d checks passed\n", checks);
   return 0;

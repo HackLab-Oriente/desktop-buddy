@@ -45,6 +45,7 @@ struct SpeechAccess {
   SpeechProvider provider;
   std::string api_key;   // empty: never configured
   std::string voice;     // for speaking only
+  std::string language;  // for hearing only: two letters like "es", or empty to guess it
 };
 
 struct VoiceConfig {

@@ -239,8 +239,9 @@ void load_config() {
 buddy::SpeechAccess speech_access(std::string buddy::Config::*provider) {
   const buddy::Config config = buddy::config_get();
   if (config.*provider == "openai")
-    return {buddy::SpeechProvider::kOpenAi, config.openai_key, config.openai_voice};
-  return {buddy::SpeechProvider::kElevenLabs, config.elevenlabs_key, config.elevenlabs_voice};
+    return {buddy::SpeechProvider::kOpenAi, config.openai_key, config.openai_voice, buddy::pack_language()};
+  return {buddy::SpeechProvider::kElevenLabs, config.elevenlabs_key, config.elevenlabs_voice,
+          buddy::pack_language()};
 }
 #endif
 

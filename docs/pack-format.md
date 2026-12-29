@@ -88,8 +88,12 @@ la copia. Si el pack activo falta o no carga, el buddy arranca con `zero`.
 - `id`: kebab-case, igual al nombre del directorio.
 - `api_level`: la versión de la API de scripts del framework a la que apunta
 el pack, hoy `1`. El loader rechaza packs del futuro.
+- `language`: el idioma en que le hablan, con las dos letras de ISO 639-1 (`es`).
+Se le dice a quien transcribe la voz: sin él, una palabra corta dicha en voz baja
+puede volver vacía o en otro idioma. Quien le hable en otro idioma a ese pack
+puede salir mal transcrito; para que lo adivine, quita el campo.
 - `brain.system_prompt`: quién es el buddy y cómo habla, incluido el idioma en
-que responde (`language` todavía no lo decide). Va con cada pregunta, hasta 1024
+que responde (`language` no lo decide). Va con cada pregunta, hasta 1024
 bytes en UTF-8. El firmware le añade después cómo tiene que hablar. Si falta
 o no sirve, usa un carácter mínimo propio y lo dice en el log.
 - `brain.guardrails`: **todavía no se lee**, y el log lo avisa. Se concatenarán de forma no

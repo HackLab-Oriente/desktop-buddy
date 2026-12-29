@@ -52,6 +52,7 @@ Lee el código antes de subirlo, sobre todo si viene de alguien que no conoces.
 | Caras: ojos, boca, parpadeo y color | `faces/expressions.json` | desde la página «Personalidad», al instante |
 | Frases propias, una por línea | `lines/<cara>.txt` | desde la página «Personalidad», al instante |
 | Luces de cada cara | `moods` en `pack.json` | desde la página «Personalidad», al instante |
+| Idioma en que le hablan | `language` en `pack.json`, dos letras (`"es"`) | al volver a cargar el pack |
 | Carácter: quién es y cómo habla | `brain.system_prompt` en `pack.json` | desde la página «Personalidad», al instante |
 
 La página cambia una cara a la vez. Para escribir los archivos enteros, o unas

@@ -43,6 +43,10 @@ std::string pack_active();
 // From any task.
 std::string pack_system_prompt();
 
+// The language it is spoken to in, two letters like "es", or empty if the pack does
+// not say. From any task.
+std::string pack_language();
+
 // The face the pack wants for it, one that exists. From any task.
 std::string pack_moment(Moment moment);
 

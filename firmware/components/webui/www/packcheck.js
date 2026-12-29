@@ -203,6 +203,10 @@ export function checkPack(files) {
   }
   if (typeof manifest.api_level === 'number' && manifest.api_level > LIMITS.api) error('pack.json', `api_level: pide la versión ${manifest.api_level} y este buddy tiene la ${LIMITS.api}.`);
 
+  if (typeof manifest.language !== 'string' || !/^[a-z]{2}$/.test(manifest.language)) {
+    warn('pack.json', 'language: faltan las dos letras del idioma en que le hablan, como "es". Sin ellas, entiende peor las frases cortas.');
+  }
+
   const { brain } = manifest;
   if (brain !== undefined && !isObject(brain)) {
     warn('pack.json', 'brain: tiene que ser un objeto: { … }. Sin él, el buddy usa el carácter de fábrica.');
