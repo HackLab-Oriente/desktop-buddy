@@ -52,7 +52,20 @@ int main() {
   {
     TalkGate gate = in_a_room(-68);
     const int at = until(gate, State::kTalking, -30, kSecond);
-    check(at >= 0 && at < 16, "in one breath with the wake word: before the sound kept is lost");
+    check(at >= 0 && at < 28, "in one breath with the wake word: before the sound kept is lost");
+  }
+  {
+    // From across a table, in syllables.
+    TalkGate gate = in_a_room(-68);
+    int at = -1;
+    for (int i = 0; i < 62 && at < 0; i++)
+      if (gate.feed(i % 6 < 4 ? -48 : -60) == State::kTalking) at = i;
+    check(at >= 0 && at < 28, "a quiet voice");
+    for (int i = 0; i < 100; i++) gate.feed(i % 6 < 4 ? -48 : -60);
+    check(gate.feed(-48) == State::kTalking, "and it is not cut");
+    int silence = 0;
+    while (silence < 200 && gate.feed(silence % 7 ? -68 : -45) != State::kDone) silence++;
+    check(silence < 3 * kSecond, "somebody types when it is over");
   }
   {
     TalkGate gate = in_a_room(-68);

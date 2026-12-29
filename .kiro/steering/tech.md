@@ -93,7 +93,8 @@ packs, a 4 MB **raw** `model` partition, and ~5 MB reserved for a future OTA
 pair. The model partition is raw because only a raw partition can be
 memory-mapped — but note the Step 0 finding: **run inference from PSRAM, not
 from the mapping**. Every token reads the whole weight set, it does not fit in
-the MMU cache, and copying to PSRAM at boot is 2.5× faster.
+the MMU cache, and copying to PSRAM at boot is 2.5× faster. With the wake word on,
+`idf.py flash` writes WakeNet's model there, over whatever it had.
 
 ## Development Environment
 

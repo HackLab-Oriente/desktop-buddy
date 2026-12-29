@@ -37,7 +37,8 @@ class TalkGate {
       recent_ = ((recent_ << 1) | (level > floor_ + kStartDb ? 1u : 0u)) & ((1u << kLooked) - 1);
       if (__builtin_popcount(recent_) >= kLoud) state_ = State::kTalking;
     } else if (state_ == State::kTalking) {
-      // A knock in the silence takes some of it back, and not all.
+      // A knock in the silence takes some of it back, and not all, or somebody who types
+      // would never be done.
       silent_ = level > floor_ + kGoOnDb ? std::max(0, silent_ - kKnock) : silent_ + 1;
       if (silent_ >= kSilent) state_ = State::kDone;
     }
@@ -48,14 +49,14 @@ class TalkGate {
 
  private:
   // From the assembled buddy, by the button: a voice peaks at -23 to -32 dBFS, and the
-  // quietest piece of the room at -66 to -70.
-  static constexpr float kLowestFloor = -62;
+  // quietest piece of the room at -66 to -70. From across a table it is 10 to 15 less.
+  static constexpr float kLowestFloor = -66;
   static constexpr float kRiseDb = 0.032f;       // 1 dB a second
-  static constexpr float kStartDb = 14;
-  static constexpr float kGoOnDb = 8;            // the end of a sentence is quieter
+  static constexpr float kStartDb = 11;
+  static constexpr float kGoOnDb = 7;            // the end of a sentence is quieter
   static constexpr int kTail = 6;                // 192 ms
   static constexpr int kLooked = 6, kLoud = 4;   // 128 ms of 192: a clap is less
-  static constexpr int kKnock = 6;
+  static constexpr int kKnock = 3;
   static constexpr int kSilent = 31;             // 1 s: people stop to think
 
   State state_ = State::kQuiet;

@@ -46,9 +46,9 @@ constexpr size_t kChunk = 512;                 // 32 ms
 constexpr size_t kMaxFrames = kMicRate * 30;   // 960 KB of PSRAM
 constexpr int kTapMs = 100;                    // let go sooner and it is not a turn
 
-// The last half a second, while it listens for the wake word: somebody can go on in
-// one breath, and TalkGate takes a third of a second to be sure of it.
-using LastSound = Recent<kChunk, 16>;
+// The last second, while it listens for the wake word: somebody can go on in one
+// breath, and TalkGate takes a third of a second or more to be sure of it.
+using LastSound = Recent<kChunk, 32>;
 constexpr size_t kStartFrames = LastSound::kSize;
 // People start talking as they press. The driver has 90 ms queued from before, and
 // if the wake word already took them, these are the same.
@@ -57,6 +57,8 @@ constexpr size_t kBeforePress = 4;
 // After the wake word: how long somebody has to start, and how long a turn can be. A
 // television would never stop.
 constexpr int kWaitMs = 5000;
+// What a turn takes from before the word was recognised, if it takes that long to begin.
+constexpr size_t kBeforeCalled = 4;
 constexpr size_t kMaxCalledFrames = kMicRate * 15;
 // The INMP441 takes a quarter of a second to give sound after its clock starts.
 constexpr int kMicStartMs = 300;
@@ -108,6 +110,7 @@ int64_t s_mic_us = 0;   // when the microphone opened
 std::mutex s_mu;
 bool s_hear = false;
 bool s_called = false;   // the wake word was heard and they may be about to talk
+bool s_busy = false;     // speech_task has one of the others in its hands
 std::string s_say;
 std::string s_notice;   // see voice_notice(): a turn delays it, and they add up
 
@@ -318,14 +321,16 @@ bool hear_room(Level& piece) {
 void called() {
   {
     std::lock_guard<std::mutex> lock(s_mu);
+    // It can be a television, so it takes nothing from what is going on: neither a
+    // question that is being understood, whose end would take the listening face off,
+    // nor a sentence on its way. For those there is the button.
+    if (s_hear || s_busy || s_playback != Playback::kSilent) return;
     s_called = true;
-    s_say.clear();
-    s_playback = Playback::kSilent;   // a notice comes back, see speech_task()
   }
   bus().publish("voice.listening");
 
   Level level;
-  size_t pressed = 0;
+  size_t pressed = 0, pieces = 0;
   int misses = 0;
   bool talking = false;
   s_gate.expect();
@@ -338,22 +343,25 @@ void called() {
       continue;
     }
     misses = 0;
+    pieces++;
     level.add(piece);
     talking = s_gate.feed(dbfs(piece.peak)) == TalkGate::State::kTalking;
   }
   // To choose the numbers in talk_gate.h.
-  ESP_LOGI(TAG, "called, and %s: peak %.0f dBFS, the room %.0f", talking ? "they talk" : "nobody talks",
+  ESP_LOGI(TAG, "called, and %s after %u ms: peak %.0f dBFS, the room %.0f",
+           talking ? "they talk" : "nobody talks", static_cast<unsigned>(pieces * kChunk * 1000 / kMicRate),
            dbfs(level.peak), s_gate.floor());
   if (!talking) {
     {
       std::lock_guard<std::mutex> lock(s_mu);
       s_called = false;
     }
+    xTaskNotifyGive(s_speech);   // what waited to be said
     bus().publish("voice.idle");
     wake_reset();
     return;
   }
-  const size_t frames = s_last.copy(s_start, kStartFrames / kChunk);
+  const size_t frames = s_last.copy(s_start, pieces + kBeforeCalled);
   begin_turn(frames);
   record_rest(frames, level, false, 0);
 }
@@ -552,8 +560,10 @@ void speech_task(void*) {
         std::lock_guard<std::mutex> lock(s_mu);
         hear = std::exchange(s_hear, false);
         turn = s_turn;
-        notice = !hear && !s_notice.empty();
-        if (!hear) text = std::exchange(notice ? s_notice : s_say, {});
+        // After the wake word it waits: they may be about to talk.
+        notice = !hear && !s_called && !s_notice.empty();
+        if (!hear && !s_called) text = std::exchange(notice ? s_notice : s_say, {});
+        s_busy = hear || !text.empty();
       }
       if (hear) {
         hear_turn(turn);
@@ -627,9 +637,7 @@ bool voice_start(const VoiceConfig& cfg) {
   // of, so nothing on these tasks may write to flash. Nor read a partition, which is
   // why the wake word is loaded here.
   const bool audio = setup();
-#if CONFIG_BUDDY_WAKE_WORD
   if (audio) start_wake();
-#endif
   if (!audio ||
       xTaskCreatePinnedToCoreWithCaps(speech_task, "speech", 10240, nullptr, 4, &s_speech, 0,
                                       MALLOC_CAP_SPIRAM) != pdPASS ||
@@ -643,8 +651,7 @@ bool voice_start(const VoiceConfig& cfg) {
   bus().subscribe("speech.say", [](const Event& ev) {
     {
       std::lock_guard<std::mutex> lock(s_mu);
-      // It is on the screen; the owner is talking, or about to.
-      if (!s_recorded || s_called) return;
+      if (!s_recorded) return;   // it is on the screen; the owner is talking
       s_say = ev.payload;
     }
     xTaskNotifyGive(s_speech);

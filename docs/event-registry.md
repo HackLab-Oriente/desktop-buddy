@@ -154,7 +154,7 @@ Solo en un firmware compilado con `BUDDY_VOICE_ENABLED`.
 
 | evento | payload | lo emite | cuándo |
 |---|---|---|---|
-| `voice.listening` | — | voice | el micro está abierto para alguien: mantiene el botón, o dijo «Hey, Buddy» (`BUDDY_WAKE_WORD`) y tiene 5 s para empezar a hablar. Un toque de menos de 100 ms no publica nada |
+| `voice.listening` | — | voice | el micro está abierto para alguien: mantiene el botón, o dijo «Hey, Buddy» (`BUDDY_WAKE_WORD`) y tiene 5 s para empezar a hablar. Esa palabra puede ser una falsa alarma, por ejemplo de un televisor, y aun así quita el aviso de un temporizador y cuenta como que hay alguien. Un toque de menos de 100 ms no publica nada |
 | `voice.thinking` | — | voice | soltaste el botón, o callaste un segundo si no lo usaste, y empieza la espera. A la vez suenan dos notas cortas. Si se entendió algo, sigue `brain.owner` y desde ahí mandan los `brain.*` |
 | `voice.idle` | — | voice | acabó **sin llegar a preguntar**. Detrás va `voice.error`, salvo si después de «Hey, Buddy» nadie habló, o alguien pulsó el botón |
 | `voice.error` | `offline` \| `no_key` \| `auth` \| `rate_limit` \| `plan` \| `timeout` \| `bad_reply` \| `unheard` | voice | por qué. `unheard`: todo funcionó y no había palabras. `plan`: no queda crédito, o el plan no incluye lo pedido |
@@ -169,12 +169,14 @@ después.
 
 **Después de «Hey, Buddy» nada sale de la placa hasta que alguien habla**, y un turno así
 dura 15 s como mucho. El botón sigue mandando: si se pulsa en medio, es él quien lo termina.
-Mientras el buddy habla no oye la palabra, porque el micro y el parlante comparten el puerto.
+Mientras el buddy habla no oye la palabra, porque el micro y el parlante comparten el puerto,
+y mientras entiende lo anterior no le hace caso. Lo que iba a decir espera a que nadie siga.
 
 **Ni la grabación ni lo que se entendió salen por el bus**, que lo oyen todos los
 packs. La respuesta sí sale, y un pack puede
-pedir que repita lo que oyó. Quien habla es el dueño, así que puede pedir acciones,
-como un temporizador.
+pedir que repita lo que oyó. A quien habla se le trata como al dueño, así que puede pedir acciones,
+como un temporizador. Con el botón es quien lo tiene en la mano; con «Hey, Buddy» puede ser
+cualquiera que esté en el cuarto.
 
 **Una frase que no se pudo pronunciar no publica nada**, solo lo dicen el log y la página
 de ajustes. Ya está en la pantalla, y un pack contesta a `voice.error` con otra frase, que

@@ -172,7 +172,6 @@ config BUDDY_WAKE_WORD
       RAM. Use sdkconfig.defaults.wake, which also picks the word, and flash
       everything the first time: the model has its own partition.
 
-
 config BUDDY_DEBUG
     bool "Verbose debug logging (event bus trace, brain HTTP, touch values)"
     default n

@@ -36,13 +36,7 @@ bool partition_has_models() {
   return header[0] > 0 && header[0] <= 8 && name[0] == 'w' && name[1] == 'n';
 }
 
-}  // namespace
-
-bool wake_start(size_t samples) {
-  if (!partition_has_models()) {
-    ESP_LOGE(TAG, "no model in flash: run idf.py flash, not app-flash");
-    return false;
-  }
+bool load(size_t samples) {
   const int64_t t0 = esp_timer_get_time();
   const size_t before = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
   srmodel_list_t* models = esp_srmodel_init(kPartition);
@@ -67,6 +61,25 @@ bool wake_start(size_t samples) {
            static_cast<int>(before) -
                static_cast<int>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)));
   return true;
+}
+
+}  // namespace
+
+bool wake_start(size_t samples) {
+  if (!partition_has_models()) {
+    ESP_LOGE(TAG, "no model in flash: run idf.py flash, not app-flash");
+    return false;
+  }
+#if CONFIG_SPIRAM_USE_MALLOC
+  // A model is hundreds of small blocks, which would go to internal RAM. See
+  // SpareInternalRam in pack.cpp.
+  heap_caps_malloc_extmem_enable(0);
+  const bool loaded = load(samples);
+  heap_caps_malloc_extmem_enable(CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL);
+  return loaded;
+#else
+  return load(samples);
+#endif
 }
 
 bool wake_heard(const int16_t* pcm) {
