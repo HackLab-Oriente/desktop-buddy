@@ -56,7 +56,9 @@ constexpr int kDrainMs = 100;
 // A usual answer whole. While it does not fit nobody reads the socket, and what
 // arrives waits in WiFi buffers.
 constexpr size_t kStreamBytes = 512 * 1024;   // 11 s at the higher rate
-constexpr int kPrebufferMs = 200;
+// What has to be there before it starts to sound, and before it goes on if the
+// network fell behind: one pause, and not a word in pieces.
+constexpr int kPrebufferMs = 400;
 
 VoiceConfig s_cfg;
 i2s_chan_handle_t s_rx = nullptr;
@@ -240,6 +242,13 @@ void record(int64_t pressed_us) {
   while (!let_go && ptt_held()) vTaskDelay(pdMS_TO_TICKS(20));
 }
 
+bool ready_to_play() {
+  const Playback now = s_playback;
+  if (now == Playback::kSilent) return false;
+  return now == Playback::kFilled ||
+         xStreamBufferBytesAvailable(s_stream) >= static_cast<size_t>(s_rate * 2 / 1000 * kPrebufferMs);
+}
+
 // Until the sentence ends or the button goes down: you want to talk over it.
 void play() {
   const int rate = s_rate;
@@ -250,22 +259,20 @@ void play() {
       // Asked before reading, or the last piece could arrive in between.
       const bool filled = s_playback == Playback::kFilled;
       const size_t n = xStreamBufferReceive(s_stream, in, sizeof in, pdMS_TO_TICKS(20)) / sizeof(int16_t);
-      if (n == 0 && filled) break;
+      if (n == 0) {
+        if (filled || s_playback == Playback::kSilent) break;
+        ESP_LOGW(TAG, "the network fell behind");
+        while (!ptt_held() && s_playback == Playback::kFilling && !ready_to_play()) vTaskDelay(pdMS_TO_TICKS(10));
+        continue;
+      }
       for (size_t i = 0; i < n; i++) in[i] = static_cast<int16_t>(loudness(in[i]));
       size_t wrote = 0;
-      if (n) s_sounded = true;
-      if (n) i2s_channel_write(s_tx, in, n * sizeof *in, &wrote, 1000);
+      s_sounded = true;
+      i2s_channel_write(s_tx, in, n * sizeof *in, &wrote, 1000);
     }
     speaker_off(true);
   }
   s_playback = Playback::kSilent;
-}
-
-bool ready_to_play() {
-  const Playback now = s_playback;
-  if (now == Playback::kSilent) return false;
-  return now == Playback::kFilled ||
-         xStreamBufferBytesAvailable(s_stream) >= static_cast<size_t>(s_rate * 2 / 1000 * kPrebufferMs);
 }
 
 void voice_task(void*) {
