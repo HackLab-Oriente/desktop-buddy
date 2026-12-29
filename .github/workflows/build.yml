@@ -271,6 +271,11 @@ jobs:
             -fsanitize=address,undefined -fno-sanitize-recover=all \
             -I../components/voice test_loudness.cpp -o test_loudness
           ./test_loudness
+          # When a turn begins and ends without the button.
+          c++ -std=c++17 -Wall -Wextra \
+            -fsanitize=address,undefined -fno-sanitize-recover=all \
+            -I../components/voice test_talk_gate.cpp -o test_talk_gate
+          ./test_talk_gate
 
       - name: Actions, countdowns and clock (with sanitizers)
         # What a model may make the buddy do is a closed list, and it can be talked

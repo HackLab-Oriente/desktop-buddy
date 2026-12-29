@@ -68,7 +68,8 @@ misma llamada.
 
 - **La grabación se envía mientras hablas.** El POST se abre al pulsar, con el
   cuerpo en trozos, así que la conexión y la subida ya están hechas cuando sueltas.
-  Soltar el botón es el fin de la frase: no hace falta detectar silencios.
+  Soltar el botón es el fin de la frase. Solo cuando sigue escuchando sin botón
+  (`voice.follow_up`) la termina un segundo de silencio.
 - **La conexión se queda abierta** entre un turno y el siguiente.
 - **Empieza a sonar con 0,2 s de audio**, mientras llega el resto.
 

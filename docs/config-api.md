@@ -139,6 +139,7 @@ imposible de retrofitear después.
   "voice": {
     "stt": "elevenlabs",
     "tts": "elevenlabs",
+    "follow_up": "off",
     "elevenlabs": { "voice": "(voice ID)", "api_key": "(solo escritura)" },
     "openai":     { "voice": "marin",      "api_key": "(solo escritura)" }
   },
@@ -164,6 +165,12 @@ frase no se pudo pronunciar trae además `problem`, con las palabras de
 en `"opanai"` no debe descubrirse como un 401 raro tres capas más abajo; se
 rechaza al escribir, con el nombre del campo. Esto es lógica pura
 y se prueba en el host, igual que `ndef.h` y `latin1.h`.
+
+**`voice.follow_up` viene apagado.** Con `on`, después de contestar algo que le
+dijeron, el buddy escucha seis segundos más sin que nadie presione el botón. Nada
+sale de la placa hasta que alguien habla, pero ese alguien puede ser otra persona o
+un televisor, y lo que diga se le envía a quien transcribe. Por eso lo enciende el
+dueño.
 
 **La zona horaria va dos veces, y siempre juntas.** `zone` es el nombre, para
 mostrarlo en la página. `tz` es la regla POSIX, lo único que entiende la placa,
@@ -192,7 +199,7 @@ plano, con una tabla de traducción:
 | `auth.mode` | `auth.mode` | | `auth.password` | `auth.pass` |
 | `clock.zone` | `clock.zone` | | `clock.tz` | `clock.tz` |
 | `clock.format` | `clock.format` | | `clock.show` | `clock.show` |
-| `clock.style` | `clock.style` | | | |
+| `clock.style` | `clock.style` | | `voice.follow_up` | `voice.follow` |
 
 `wifi.unproven` ya existe y no es configuración: es estado interno, dice que la
 red nueva, puesta en los ajustes, todavía no conectó nunca. `GET /config` no lo devuelve.

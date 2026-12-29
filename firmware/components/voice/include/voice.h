@@ -1,13 +1,15 @@
 #pragma once
 // Voice: the ears and the mouth. Hold the button and talk; what was understood
 // goes to the brain as a question of the owner, and every speech.say comes out
-// of the speaker.
+// of the speaker. If the owner wants it, after each answer the microphone stays open
+// for some seconds, to go on without the button.
 //
 // Consumes: speech.say      (the words to say out loud)
-// Emits:    voice.listening (the microphone is recording)
-//           voice.thinking  (the button is up: the wait begins)
-//           voice.idle      (the turn ended with nothing to ask) and then
-//           voice.error     (payload: why, one of the reasons below)
+// Emits:    voice.listening (the microphone is open for the owner)
+//           voice.thinking  (they are done: the wait begins)
+//           voice.idle      (it ended with nothing to ask)
+//           voice.error     (after it, unless nobody talked without the button.
+//                            payload: why, one of the reasons below)
 //
 // A sentence that could not be SPOKEN is only logged. It is already on the
 // screen, and a pack answers voice.error with another sentence, which would
@@ -59,6 +61,11 @@ struct VoiceConfig {
   // return soon and not write to flash: the stack it runs on is in PSRAM. Whoever
   // takes it ends the wait, with a brain.* event: voice says no more of that turn.
   void (*ask)(const std::string& text);
+  // Whether these words answer the last of those. Only then is it listened for more:
+  // a reflex says things too.
+  bool (*is_answer)(const std::string& text);
+  // Whether the owner wants to go on without the button.
+  bool (*follow_up)();
 };
 
 // False when there is no audio: bad pins, no PSRAM, no memory. Optional

@@ -28,6 +28,8 @@
 //   3. Flash before reflexes: the reflex layer reads /flash.
 //   4. Reflexes before senses. Start touch first and the first pet does
 //      nothing — the failure a workshop attendee cannot diagnose.
+#include <atomic>
+
 #include "actions.h"
 #include "berry_host.h"
 #include "boot_button.h"
@@ -227,6 +229,7 @@ void load_config() {
       .elevenlabs_voice = "g7LVvkPWALzPxOQbF6OE",
       .openai_key = CONFIG_BUDDY_OPENAI_API_KEY,
       .openai_voice = "marin",
+      .follow_up = "off",   // it can record whoever else is in the room
       .clock_zone = "",   // unknown: the page takes it from the browser
       .clock_tz = "",
       .clock_format = "24",
@@ -243,6 +246,8 @@ buddy::SpeechAccess speech_access(std::string buddy::Config::*provider) {
   return {buddy::SpeechProvider::kElevenLabs, config.elevenlabs_key, config.elevenlabs_voice,
           buddy::pack_language()};
 }
+
+std::atomic<uint32_t> s_voice_asked{0};   // the last question by voice, for the brain
 #endif
 
 std::vector<std::string> face_names() {
@@ -518,8 +523,17 @@ extern "C" void app_main() {
       .speaking = [] { return speech_access(&buddy::Config::tts); },
       .online = buddy::wifi_online,
       .ask = [](const std::string& text) {
-        buddy::brain_ask_owner(text);   // it publishes its own errors
+        uint32_t id = 0;
+        buddy::brain_ask_owner(text, &id);   // it publishes its own errors
+        s_voice_asked = id;
       },
+      .is_answer = [](const std::string& text) {
+        // It keeps the beginning of a long one.
+        const buddy::OwnerAnswer answer = buddy::brain_owner_answer(s_voice_asked);
+        return answer.state == buddy::OwnerAnswer::State::kSaid && !answer.text.empty() &&
+               text.compare(0, answer.text.size(), answer.text) == 0;
+      },
+      .follow_up = [] { return buddy::config_get().follow_up == "on"; },
   });
 #endif
 

@@ -109,6 +109,10 @@ const PARTS = [
         hint: () => 'Tu grabación se le envía a ese servicio.' },
       { id: 'tts', label: 'Habla con', value: () => config.voice.tts, options: Object.entries(SPEECH),
         hint: () => '' },
+      { id: 'follow_up', label: 'Después de contestar', value: () => config.voice.follow_up,
+        options: [['off', 'Espera a que presiones el botón'], ['on', 'Sigue escuchando unos segundos']],
+        hint: ({ follow_up }) => (follow_up === 'on'
+          ? 'Si alguien habla en esos segundos, también otra persona, esa grabación se envía a ese servicio.' : '') },
       ...Object.entries(SPEECH).flatMap(([id, name]) => [
         { id: id + '_key', label: 'Clave de ' + name, max: 256, secret: true, trim: true,
           when: ({ stt, tts }) => stt === id || tts === id,
@@ -126,6 +130,7 @@ const PARTS = [
       const voice = {};
       if (typed.stt !== config.voice.stt) voice.stt = typed.stt;
       if (typed.tts !== config.voice.tts) voice.tts = typed.tts;
+      if (typed.follow_up !== config.voice.follow_up) voice.follow_up = typed.follow_up;
       for (const id of Object.keys(SPEECH)) {
         const provider = {};
         if (typed[id + '_key']) provider.api_key = typed[id + '_key'];

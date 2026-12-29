@@ -1,4 +1,4 @@
-// Push-to-talk on an INMP441 microphone and a MAX98357A amplifier. The audio
+// Push-to-talk, and what follows an answer, on an INMP441 microphone and a MAX98357A amplifier. The audio
 // numbers come from spike/i2s-mic, where they were measured and chosen by ear.
 //
 // Two tasks. voice_task owns the button and the I2S port; speech_task owns the
@@ -32,6 +32,7 @@
 #include "loudness.h"
 #include "speech_net.h"
 #include "speech_wire.h"
+#include "talk_gate.h"
 
 namespace buddy {
 namespace {
@@ -42,8 +43,17 @@ constexpr size_t kChunk = 512;                 // 32 ms
 constexpr size_t kMaxFrames = kMicRate * 30;   // 960 KB of PSRAM
 constexpr int kTapMs = 100;                    // let go sooner and it is not a turn
 // The driver has 90 ms queued from before the press, and those are kept: people
-// start talking as they press.
-constexpr size_t kStartFrames = kMicRate / 4;
+// start talking as they press. Without a button it is what came before the gate was
+// sure that somebody talks: half a second, in whole pieces.
+constexpr size_t kStartChunks = 16;
+constexpr size_t kStartFrames = kStartChunks * kChunk;
+
+// Listening again after an answer: how long somebody has to start, and how many
+// turns in a row may go without the button. A television would never stop.
+constexpr int kFollowUpMs = 6000;
+constexpr int kMaxFollowUps = 10;
+// The INMP441 takes a quarter of a second to give sound after its clock starts.
+constexpr int kMicStartMs = 300;
 
 // A button bounces, and so does a wire held against GND by hand.
 constexpr int kPressMs = 30;
@@ -79,11 +89,13 @@ int16_t* s_start = nullptr;   // what may still be a tap
 std::atomic<uint32_t> s_turn{0};
 std::atomic<size_t> s_frames{0};
 std::atomic<bool> s_recorded{true};
+int s_follow_ups = 0;   // since the button; for voice_task only
 
 // What speech_task has to do. The last sentence wins: nobody wants to hear an
 // old one after a new one.
 std::mutex s_mu;
 bool s_hear = false;
+bool s_by_button = true;   // the turn to hear
 std::string s_say;
 std::string s_notice;   // see voice_notice(): a turn delays it, and they add up
 
@@ -94,6 +106,7 @@ enum class Playback { kSilent, kFilling, kFilled };
 std::atomic<Playback> s_playback{Playback::kSilent};
 std::atomic<int> s_rate{0};
 std::atomic<bool> s_sounded{false};   // some of it was heard
+std::atomic<bool> s_answer{false};    // it answers what voice asked, and is whole
 StreamBufferHandle_t s_stream = nullptr;
 
 int ms_since(int64_t start_us) {
@@ -213,20 +226,35 @@ void log_level(size_t frames, const Level& level) {
 }
 
 // From here on what is recorded is a turn, and whatever was going on is over.
-void begin_turn(size_t frames) {
+void begin_turn(size_t frames, bool by_button) {
   {
     std::lock_guard<std::mutex> lock(s_mu);
     s_turn++;   // before the recording it had is overwritten
     s_frames = 0;
     s_recorded = false;
     s_hear = true;
+    s_by_button = by_button;
     s_say.clear();
     s_playback = Playback::kSilent;   // one may have started since the press
   }
   memcpy(s_clip, s_start, frames * sizeof(int16_t));
   s_frames = frames;
   xTaskNotifyGive(s_speech);
-  bus().publish("voice.listening");
+}
+
+// Nothing of it is asked, not even what is already on its way.
+void drop_turn() {
+  std::lock_guard<std::mutex> lock(s_mu);
+  s_turn++;
+  s_hear = false;
+  s_recorded = true;
+}
+
+void end_turn(size_t frames, const Level& level) {
+  log_level(frames, level);
+  // In this order: what comes after the recording ends the thinking.
+  bus().publish("voice.thinking");
+  s_recorded = true;
 }
 
 void record(int64_t pressed_us) {
@@ -239,7 +267,9 @@ void record(int64_t pressed_us) {
     released = ptt_held() ? 0 : released + 1;
   }
   if (released > 1) return;   // one can be a bounce
-  begin_turn(frames);
+  s_follow_ups = 0;
+  begin_turn(frames, true);
+  bus().publish("voice.listening");
   int misses = 0;   // a microphone that stopped must not hold the turn for ever
   while (released < kReleaseChunks && frames < kMaxFrames && misses < 10) {
     const size_t n = read_mic(s_clip + frames, kMaxFrames - frames, level);
@@ -247,10 +277,7 @@ void record(int64_t pressed_us) {
     s_frames = frames += n;
     released = ptt_held() ? 0 : released + 1;
   }
-  log_level(frames, level);
-  // In this order: what comes after the recording ends the thinking.
-  bus().publish("voice.thinking");
-  s_recorded = true;
+  end_turn(frames, level);
   const bool let_go = released >= kReleaseChunks;
   confirm(let_go);
   // It hit the 30 s limit. After letting go, a button that is down is a new turn.
@@ -264,8 +291,70 @@ bool ready_to_play(int prebuffer_ms = kPrebufferMs) {
          xStreamBufferBytesAvailable(s_stream) >= static_cast<size_t>(s_rate * 2 / 1000 * prebuffer_ms);
 }
 
-// Until the sentence ends or the button goes down: you want to talk over it.
-void play() {
+// The microphone for a while after an answer, so that the owner can go on without the
+// button. Nothing leaves the board until somebody talks. The button is always first:
+// it ends this, and what it means is for voice_task to find out.
+void listen_again() {
+  Level level;
+  size_t next = 0, kept = 0;   // s_start as a ring
+  for (const int64_t start_us = esp_timer_get_time(); ms_since(start_us) < kMicStartMs;) {
+    if (ptt_held()) return;
+    read_mic(s_start, kChunk, level);
+  }
+  if (s_playback != Playback::kSilent) return;   // there is more to say
+  bus().publish("voice.listening");
+
+  level = {};
+  TalkGate gate;
+  bool talking = false;
+  int misses = 0;
+  for (const int64_t start_us = esp_timer_get_time();
+       !talking && ms_since(start_us) < kFollowUpMs && misses < 10 && !ptt_held() && !ready_to_play();) {
+    Level piece;
+    if (read_mic(s_start + next * kChunk, kChunk, piece) != kChunk) {
+      misses++;
+      continue;
+    }
+    level.peak = std::max(level.peak, piece.peak);
+    next = (next + 1) % kStartChunks;
+    kept = std::min(kept + 1, kStartChunks);
+    talking = gate.feed(dbfs(piece.peak)) == TalkGate::State::kTalking;
+  }
+  // To choose the numbers in talk_gate.h.
+  ESP_LOGI(TAG, "%s without the button: peak %.0f dBFS, the room %.0f", talking ? "a turn" : "nobody",
+           dbfs(level.peak), gate.floor());
+  if (!talking) {
+    bus().publish("voice.idle");
+    return;
+  }
+
+  if (kept == kStartChunks) std::rotate(s_start, s_start + next * kChunk, s_start + kStartFrames);
+  size_t frames = kept * kChunk;
+  s_follow_ups++;
+  begin_turn(frames, false);
+  misses = 0;
+  for (bool done = false; !done && frames < kMaxFrames && misses < 10;) {
+    if (ptt_held()) {
+      drop_turn();
+      bus().publish("voice.idle");
+      return;
+    }
+    Level piece;
+    const size_t n = read_mic(s_clip + frames, kMaxFrames - frames, piece);
+    misses = n ? 0 : misses + 1;
+    s_frames = frames += n;
+    level.peak = std::max(level.peak, piece.peak);
+    level.quiet = std::min(level.quiet, piece.quiet);
+    done = n == kChunk && gate.feed(dbfs(piece.peak)) == TalkGate::State::kDone;
+  }
+  end_turn(frames, level);
+  confirm(true);
+}
+
+// Until the sentence ends or the button goes down: you want to talk over it. True if
+// the owner heard a whole answer, and may want to go on.
+bool play() {
+  bool whole = false;
   const int rate = s_rate;
   if (speaker_on(rate)) {
     Loudness loudness(rate);
@@ -277,6 +366,7 @@ void play() {
       const bool filled = s_playback == Playback::kFilled;
       const size_t n = xStreamBufferReceive(s_stream, in, sizeof in, pdMS_TO_TICKS(20)) / sizeof(int16_t);
       if (n == 0) {
+        whole = filled;
         if (filled || s_playback == Playback::kSilent) break;
         if ((dry_ms += 20) < kDryMs) continue;
         ESP_LOGW(TAG, "the network fell behind");
@@ -293,17 +383,20 @@ void play() {
     }
     speaker_off(true);
   }
+  whole = whole && s_answer;   // before the next sentence can begin
   s_playback = Playback::kSilent;
+  return whole;
 }
 
 void voice_task(void*) {
+  bool again = false;
   for (;;) {
-    // Open all the time and not only on a press: the INMP441 takes a quarter of
-    // a second to give sound after its clock starts.
+    // Open all the time and not only on a press: see kMicStartMs.
     if (!s_rx && !open(s_rx, kMicRate, true)) {
       vTaskDelay(pdMS_TO_TICKS(1000));
       continue;
     }
+    if (std::exchange(again, false)) listen_again();
     if (ptt_held()) {
       const int64_t pressed_us = esp_timer_get_time();
       vTaskDelay(pdMS_TO_TICKS(kPressMs));
@@ -311,7 +404,7 @@ void voice_task(void*) {
       s_playback = Playback::kSilent;
       record(pressed_us);
     } else if (ready_to_play()) {
-      play();
+      again = play() && s_follow_ups < kMaxFollowUps && s_cfg.follow_up();
     } else {
       vTaskDelay(pdMS_TO_TICKS(10));
     }
@@ -326,7 +419,7 @@ void give_up(const char* reason) {
   bus().publish("voice.error", reason);
 }
 
-void hear_turn(uint32_t turn) {
+void hear_turn(uint32_t turn, bool by_button) {
   const auto stale = [turn] { return s_turn != turn; };
   const SpeechAccess access = s_cfg.hearing();
   const char* reason = nullptr;
@@ -340,7 +433,11 @@ void hear_turn(uint32_t turn) {
   // It can fail while the owner still talks. The turn ends when they are done.
   while (!s_recorded && !stale()) vTaskDelay(pdMS_TO_TICKS(20));
   if (stale()) return;
-  if (text && text->empty()) reason = voice_error::kUnheard;
+  if (text && text->empty()) {
+    // Without the button it was a noise, and nobody is waiting.
+    if (!by_button) return bus().publish("voice.idle");
+    reason = voice_error::kUnheard;
+  }
   if (reason || !text) return give_up(reason ? reason : voice_error::kTimeout);
   ESP_LOGI(TAG, "heard: %.200s", text->c_str());
   s_cfg.ask(*text);
@@ -366,6 +463,7 @@ bool say(const std::string& text) {
     xStreamBufferReset(s_stream);
     s_rate = speech_rate(access.provider);
     s_sounded = false;
+    s_answer = false;
     s_playback = Playback::kFilling;
   }
 
@@ -410,6 +508,7 @@ bool say(const std::string& text) {
   if (first_us)
     ESP_LOGI(TAG, "%d ms of sound came in %d ms, the longest wait %d ms",
              static_cast<int>(bytes * 1000LL / (s_rate * 2)), ms_since(first_us), longest_ms);
+  s_answer = !reason && s_cfg.is_answer(text);
   // Only if nobody cut in.
   Playback filling = Playback::kFilling;
   const bool whole = s_playback.compare_exchange_strong(filling, Playback::kFilled);
@@ -425,17 +524,19 @@ void speech_task(void*) {
     for (;;) {
       bool hear = false;
       uint32_t turn = 0;
+      bool by_button = true;
       bool notice = false;
       std::string text;
       {
         std::lock_guard<std::mutex> lock(s_mu);
         hear = std::exchange(s_hear, false);
         turn = s_turn;
+        by_button = s_by_button;
         notice = !hear && !s_notice.empty();
         if (!hear) text = std::exchange(notice ? s_notice : s_say, {});
       }
       if (hear) {
-        hear_turn(turn);
+        hear_turn(turn, by_button);
       } else if (text.empty()) {
         break;
       } else if (!say(text) && notice) {
