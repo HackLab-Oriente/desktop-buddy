@@ -24,14 +24,17 @@ Si además se compila como valor de fábrica, **el binario la contiene**.
 | OpenAI clase gpt-4o-mini | ~$0.60 / $2.40 | Ya no es más barato; su atractivo real es la comodidad de una sola cuenta (ver stacks abajo). |
 | Anthropic Claude Sonnet 5.6 | $2 / $10 | 20 veces más caro que Haiku y razona siempre antes de contestar. Sobredimensionado para charla ligera; interesante después para Skills/herramientas en el hub. |
 
-Una interacción son unos 300 tokens de entrada y 150 de salida → **~$0.0001 con
+Una pregunta suelta son unos 300 tokens de entrada y 150 de salida → **~$0.0001 con
 Haiku** (estimado). La salida incluye lo que el modelo razona, y Haiku 5.5 razona
 cuando le parece: en 12 consultas en la placa la más larga gastó 244 tokens. El techo de 1024 (`max_tokens`) cuenta las dos cosas.
 
-**El prompt caching no recorta nada con este prompt.** El prefijo mínimo
+El buddy manda además lo último que se habló, hasta 2 KB de texto: unos 500 tokens
+más, otros $0.00005 por pregunta como mucho (estimado).
+
+**El prompt caching no recorta nada en una pregunta suelta.** El prefijo mínimo
 cacheable de Claude Haiku 5.5 son **512 tokens** y el system prompt de
-personalidad ronda los 200, así que un `cache_control` se ignoraría en silencio. El
-ahorro llega el día que un pack lo empuje más allá de ese mínimo, no antes.
+personalidad ronda los 200, así que un `cache_control` se ignoraría en silencio. Con
+una conversación larga sí se pasa de ese mínimo; nadie ha medido si compensa.
 
 ## Voz: ElevenLabs de fábrica, OpenAI como alternativa
 
@@ -95,7 +98,7 @@ que es lo que el firmware le pide al cerebro:
 | Pieza | Con ElevenLabs | Con OpenAI |
 |---|---|---|
 | Voz a texto | ~$0,0004 | ~$0,0006 |
-| LLM (Haiku 5.5) | ~$0,0001 | ~$0,0001 |
+| LLM (Haiku 5.5) | ~$0,00015 | ~$0,00015 |
 | Texto a voz | ~$0,0036 | ~$0,0027 |
 | **Total** | **~$0,004** | **~$0,003** |
 
@@ -116,8 +119,7 @@ algo que solo deba verse está `buddy.hint()`.
   llega el texto, y el TTS pueda empezar con la primera frase — ahí se gana
   la latencia percibida.
 - **Prompt caching:** mantén el system prompt de personalidad estable byte a
-  byte. Hoy no ahorra nada, porque el prompt es demasiado corto (ver «LLM — el
-  Brain»); servirá cuando un pack pase del mínimo cacheable.
+  byte. Hoy no se usa (ver «LLM — el Brain»).
 - Todos los proveedores de aquí son TLS + token bearer sobre HTTPS/WebSocket
   — todo amigable para el ESP32; no hace falta baile OAuth en v1 (las
   integraciones OAuth-osas son exactamente para lo que existe el hub de v2).

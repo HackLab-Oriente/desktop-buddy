@@ -2,6 +2,7 @@
 // The Brain contract, device side.
 //
 // Consumes: brain.ask   (payload: free text or event description)
+//           pack.changed · timer.idle (the conversation starts over)
 // Emits:    brain.reply (payload: {"emotion": "...", "utterance": "..."})
 //           brain.error (payload: one of the reasons below; main.cpp also
 //                        sends it for a reply with nothing to express)
@@ -17,6 +18,9 @@
 // know which brain answered. What is Anthropic-specific here is the endpoint,
 // three headers, the body shape and the unwrap of its text block — everything
 // else is transport. A hub speaks the same events over the same transport.
+//
+// It remembers the owner's last questions with their answers, and sends them with the
+// next one: how many is in brain_talk.h. What a reflex asks goes alone.
 //
 // The local model is NOT a brain backend. It is the phrase bank's use_model
 // (see docs/pack-format.md), it is per-expression, and it needs PSRAM.

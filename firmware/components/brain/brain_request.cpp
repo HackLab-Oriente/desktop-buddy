@@ -65,16 +65,16 @@ size_t fit_faces(std::vector<std::string>& faces) {
   return dropped;
 }
 
-std::string build_request(const std::string& model, const std::string& character,
-                          const std::vector<std::string>& faces,
-                          const std::string& user_text, const OwnerTurn* owner) {
+JsonText build_request(const std::string& model, const std::string& character,
+                       const std::vector<std::string>& faces, const cJSON* messages,
+                       const OwnerTurn* owner) {
   cJSON* root = cJSON_CreateObject();
   cJSON_AddStringToObject(root, "model", model.c_str());
   // Thinking counts too. A reply is about 40 tokens; this is only a ceiling.
   cJSON_AddNumberToObject(root, "max_tokens", 1024);
   std::string system = character +
       "\n\"emotion\" is the face you make as you answer. \"utterance\" is the"
-      " SPOKEN WORDS ONLY, under 90 characters, in character. Do NOT include"
+      " SPOKEN WORDS ONLY, never empty, under 90 characters, in character. Do NOT include"
       " stage directions, actions, or sound effects in asterisks or parentheses"
       " (e.g. never write '*whirrs*' or '(giggles)') — just what the buddy says"
       " out loud."
@@ -85,15 +85,10 @@ std::string build_request(const std::string& model, const std::string& character
   if (owner) system += owner->prompt;
   cJSON_AddStringToObject(root, "system", system.c_str());
   add_format(root, faces, owner);
-  cJSON* msgs = cJSON_AddArrayToObject(root, "messages");
-  cJSON* m = cJSON_CreateObject();
-  cJSON_AddStringToObject(m, "role", "user");
-  cJSON_AddStringToObject(m, "content", user_text.c_str());
-  cJSON_AddItemToArray(msgs, m);
-  char* out = cJSON_PrintUnformatted(root);
+  // A reference: cJSON_Delete(root) leaves it alone, and nothing here writes to it.
+  cJSON_AddItemReferenceToObject(root, "messages", const_cast<cJSON*>(messages));
+  JsonText body(cJSON_PrintUnformatted(root));
   cJSON_Delete(root);
-  std::string body = out ? out : "";
-  cJSON_free(out);
   return body;
 }
 

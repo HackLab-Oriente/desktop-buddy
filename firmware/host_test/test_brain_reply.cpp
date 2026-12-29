@@ -5,6 +5,7 @@
 // answers were lost as bad_reply.
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 #include "../components/brain/brain_reply.h"
@@ -22,6 +23,14 @@ static void check(const char* what, const char* json, const char* text,
     failures++;
   }
   cJSON_Delete(resp);
+}
+
+static int allocations_left = -1;   // negative: no limit
+
+static void* scarce_malloc(size_t n) {
+  if (allocations_left == 0) return nullptr;
+  if (allocations_left > 0) allocations_left--;
+  return malloc(n);
 }
 
 int main() {
@@ -87,13 +96,41 @@ int main() {
   owner("nothing to do", R"({"emotion":"sad","utterance":"No.","actions":[]})", true, 0,
         R"({"emotion":"sad","utterance":"No."})", "No.");
   owner("no actions", R"({"utterance":"No."})", true, 0, R"({"utterance":"No."})", "No.");
-  owner("no words", R"({"emotion":"sad","utterance":7})", true, 0, R"({"emotion":"sad","utterance":7})", "");
+  // An empty one came on the bench, and nobody heard that the timer was not there.
+  owner("no words", R"({"emotion":"sad","utterance":7})", false, 0, "", "");
+  owner("blank words", R"({"utterance":" \n","actions":[{"do":"timer","value":"5"}]})", false, 0, "", "");
+  owner("empty words", R"({"emotion":"sad","utterance":"","actions":[{"do":"timer","value":"5"}]})", false, 0, "", "");
   // Not a list: act() is the one that refuses it, but it has to be asked.
   owner("an object", R"({"utterance":"a","actions":{"do":"timer"}})", true, 1, R"({"utterance":"a"})", "a");
   owner("cut short", R"({"emotion":"happy","actions":[{"do":"ti)", false, 0, "", "");
   owner("not an object", "[1]", false, 0, "", "");
   answer = "No pude.";
   owner("it failed", kTimer, true, 1, R"({"emotion":"happy","utterance":"No pude."})", "No pude.");
+
+  // Remembered with its actions, or it would learn to announce them and not do them;
+  // and with what was really said.
+  buddy::OwnerReply r;
+  if (!buddy::take_actions(kTimer, act, &r) ||
+      r.turn != R"({"emotion":"happy","utterance":"No pude.","actions":[{"do":"timer","value":"5"}]})") {
+    printf("FAIL turn: %s\n", r.turn.c_str());
+    failures++;
+  }
+
+  // Out of memory: the turn is whole or is empty, and nothing leaks.
+  cJSON_Hooks hooks = {scarce_malloc, free};
+  cJSON_InitHooks(&hooks);
+  for (int i = 0; i < 60; i++) {
+    buddy::OwnerReply scarce;
+    allocations_left = i;
+    const bool said = buddy::take_actions(kTimer, [](const cJSON*) { return std::string(); }, &scarce);
+    allocations_left = -1;
+    if (said && !scarce.turn.empty() &&
+        scarce.turn != R"({"emotion":"happy","utterance":"Va.","actions":[{"do":"timer","value":"5"}]})") {
+      printf("FAIL turn after %d: %s\n", i, scarce.turn.c_str());
+      failures++;
+    }
+  }
+  cJSON_InitHooks(nullptr);
 
   if (buddy::cut_text("año", 9) != "año" || buddy::cut_text("año", 2) != "a" || buddy::cut_text("año", 3) != "añ" ||
       buddy::cut_text("ñ", 1) != "") { printf("FAIL cut\n"); failures++; }

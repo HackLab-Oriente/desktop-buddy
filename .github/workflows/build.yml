@@ -247,8 +247,15 @@ jobs:
           c++ -std=c++17 -Wall -Wextra \
             -fsanitize=address,undefined -fno-sanitize-recover=all \
             -I/usr/include/cjson \
-            test_brain_request.cpp ../components/brain/brain_request.cpp -lcjson -o test_brain_request
+            test_brain_request.cpp ../components/brain/brain_request.cpp \
+            ../components/brain/brain_talk.cpp -lcjson -o test_brain_request
           ./test_brain_request
+          c++ -std=c++17 -Wall -Wextra \
+            -fsanitize=address,undefined -fno-sanitize-recover=all \
+            -I/usr/include/cjson \
+            test_brain_talk.cpp ../components/brain/brain_talk.cpp \
+            ../components/brain/brain_request.cpp -lcjson -o test_brain_talk
+          ./test_brain_talk
 
       - name: Speech providers (with sanitizers)
         # What they answer comes from the network, and the audio in it goes to

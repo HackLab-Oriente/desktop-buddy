@@ -23,11 +23,14 @@ std::string cut_text(const std::string& text, size_t max);
 
 // The answer to a question of the owner's: does its actions, and gives back what
 // brain.reply may carry, without them. The words are the ones to say: Claude's, or
-// what `act` returned when something could not be done. False if it is not our JSON,
-// and then nothing was done.
+// what `act` returned when something could not be done. False if it is not our JSON
+// or has no words, and then nothing was done.
 struct OwnerReply {
   std::string event;
   std::string words;
+  // What to remember of it: the event with its actions back. Without them, Claude
+  // would learn from its own answers to announce a timer and not set it. Empty when there was no memory for it.
+  std::string turn;
 };
 bool take_actions(const char* text, const std::function<std::string(const cJSON*)>& act,
                   OwnerReply* out);

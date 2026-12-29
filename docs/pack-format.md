@@ -823,7 +823,8 @@ buddy.say(text)                   # ✅ publica speech.say: estas palabras exact
                                   #    salen por todos los canales que haya
 buddy.line(name)                  # ✅ una frase del pack para esa expresión
                                   #    (sin nombre: la de la cara que tenga puesta)
-buddy.ask(prompt)                 # ✅ le preguntas al Brain; ÉL decide qué dice el buddy
+buddy.ask(prompt)                 # ✅ le preguntas al Brain; ÉL decide qué dice el buddy.
+                                  #    Va sola: sin lo hablado con el dueño, y no se recuerda
 buddy.hint(text)                  # ✅ publica face.say: solo pantalla, nunca se pronuncia
 
 buddy.sense(name)                 # lectura cacheada de un sensor; nil si falta o está vieja

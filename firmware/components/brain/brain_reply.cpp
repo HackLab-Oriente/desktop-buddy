@@ -31,7 +31,8 @@ std::string cut_text(const std::string& text, size_t max) {
 bool take_actions(const char* text, const std::function<std::string(const cJSON*)>& act,
                   OwnerReply* out) {
   cJSON* reply = cJSON_Parse(text);
-  if (!cJSON_IsObject(reply)) {
+  const cJSON* theirs = cJSON_GetObjectItemCaseSensitive(reply, "utterance");
+  if (!cJSON_IsString(theirs) || !theirs->valuestring[strspn(theirs->valuestring, " \t\r\n")]) {
     cJSON_Delete(reply);
     return false;
   }
@@ -43,14 +44,20 @@ bool take_actions(const char* text, const std::function<std::string(const cJSON*
       cJSON_AddStringToObject(reply, "utterance", failed.c_str());
     }
   }
-  cJSON_Delete(actions);
   const cJSON* words = cJSON_GetObjectItemCaseSensitive(reply, "utterance");
   out->words = cJSON_IsString(words) ? words->valuestring : "";
-  char* printed = cJSON_PrintUnformatted(reply);
-  out->event = printed ? printed : "";
-  cJSON_free(printed);
+  const auto print = [reply] {
+    char* printed = cJSON_PrintUnformatted(reply);
+    const std::string text = printed ? printed : "";
+    cJSON_free(printed);
+    return text;
+  };
+  out->event = print();
+  if (!actions || cJSON_AddItemToObject(reply, "actions", actions)) out->turn = print();
+  else cJSON_Delete(actions);
   cJSON_Delete(reply);
-  return !out->event.empty();
+  // Done by now, even if there was no memory to print it: a false would do it twice.
+  return true;
 }
 
 }  // namespace buddy
