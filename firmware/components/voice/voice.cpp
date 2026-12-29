@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <iterator>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -27,6 +28,7 @@
 #include "freertos/idf_additions.h"
 #include "freertos/stream_buffer.h"
 #include "freertos/task.h"
+#include "chirp.h"
 #include "loudness.h"
 #include "speech_net.h"
 #include "speech_wire.h"
@@ -154,6 +156,35 @@ size_t read_mic(int16_t* out, size_t room, int& peak) {
   return n;
 }
 
+// In place of the microphone, which voice_task opens again afterwards.
+bool speaker_on(int rate) {
+  close(s_rx);
+  s_no_speaker = !open(s_tx, rate, false);
+  if (s_no_speaker) return false;
+  amp(true);
+  vTaskDelay(pdMS_TO_TICKS(20));
+  return true;
+}
+
+void speaker_off(bool cut) {
+  if (!cut) vTaskDelay(pdMS_TO_TICKS(kDrainMs));
+  amp(false);
+  close(s_tx);
+}
+
+// While what was said is already on its way to be understood.
+void confirm() {
+  if (!speaker_on(kMicRate)) return;
+  int16_t out[128];
+  constexpr int kTotal = chirp_samples(kMicRate);
+  for (int i = 0; i < kTotal;) {
+    size_t n = 0, wrote = 0;
+    while (n < std::size(out) && i < kTotal) out[n++] = chirp(i++, kMicRate);
+    i2s_channel_write(s_tx, out, n * sizeof *out, &wrote, 1000);
+  }
+  speaker_off(false);
+}
+
 void log_level(size_t frames, int peak) {
   if (peak == 0)
     ESP_LOGW(TAG, "%u ms of nothing: check the microphone's SD, and L/R to GND",
@@ -202,19 +233,14 @@ void record(int64_t pressed_us) {
   // In this order: what comes after the recording ends the thinking.
   bus().publish("voice.thinking");
   s_recorded = true;
+  confirm();
   while (ptt_held()) vTaskDelay(pdMS_TO_TICKS(20));   // it hit the 30 s limit
 }
 
 // Until the sentence ends or the button goes down: you want to talk over it.
 void play() {
   const int rate = s_rate;
-  close(s_rx);
-  if (!open(s_tx, rate, false)) {
-    s_no_speaker = true;
-  } else {
-    s_no_speaker = false;
-    amp(true);
-    vTaskDelay(pdMS_TO_TICKS(20));
+  if (speaker_on(rate)) {
     Loudness loudness(rate);
     int16_t in[128];
     bool cut = false;
@@ -228,9 +254,7 @@ void play() {
       if (n) s_sounded = true;
       if (n) i2s_channel_write(s_tx, in, n * sizeof *in, &wrote, 1000);
     }
-    if (!cut) vTaskDelay(pdMS_TO_TICKS(kDrainMs));
-    amp(false);
-    close(s_tx);
+    speaker_off(cut);
   }
   s_playback = Playback::kSilent;
 }

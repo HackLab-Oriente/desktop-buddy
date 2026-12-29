@@ -1,9 +1,11 @@
 // Host test for what the speaker gets.
 //   c++ -std=c++17 -I../components/voice test_loudness.cpp
+#include "chirp.h"
 #include "loudness.h"
 
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 
 using buddy::Loudness;
 #define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); return 1; } } while (0)
@@ -50,6 +52,18 @@ int main() {
     Loudness l(kRate);
     level_of(l, 1500, 1.0f);
     CHECK(level_of(l, 1500, 0.1f) > 0.13f);
+  }
+  {
+    // No jump anywhere, the ends included, and it can be heard.
+    int before = 0, top = 0;
+    const int n = buddy::chirp_samples(16000);
+    for (int i = 0; i < n; i++) {
+      const int now = buddy::chirp(i, 16000);
+      CHECK(std::abs(now - before) < 4000);
+      top = std::max(top, std::abs(now));
+      before = now;
+    }
+    CHECK(std::abs(before) < 50 && top > 5000);
   }
   printf("loudness: all tests passed\n");
 }

@@ -145,7 +145,7 @@ Solo en un firmware compilado con `BUDDY_VOICE_ENABLED`.
 | evento | payload | lo emite | cuándo |
 |---|---|---|---|
 | `voice.listening` | — | voice | el botón está mantenido y el micro graba. Un toque de menos de 100 ms no publica nada |
-| `voice.thinking` | — | voice | soltaste el botón y empieza la espera. Si se entendió algo, sigue `brain.owner` y desde ahí mandan los `brain.*` |
+| `voice.thinking` | — | voice | soltaste el botón y empieza la espera. A la vez suenan dos notas cortas. Si se entendió algo, sigue `brain.owner` y desde ahí mandan los `brain.*` |
 | `voice.idle` | — | voice | el turno acabó **sin llegar a preguntar**. Detrás va siempre `voice.error` |
 | `voice.error` | `offline` \| `no_key` \| `auth` \| `rate_limit` \| `plan` \| `timeout` \| `bad_reply` \| `unheard` | voice | por qué. `unheard`: todo funcionó y no había palabras. `plan`: no queda crédito, o el plan no incluye lo pedido |
 
