@@ -1,7 +1,11 @@
 #pragma once
-// What moves with the voice while the buddy listens: the eyes, or five bars on the clock.
+// What moves with the voice while the buddy listens: a ring around the eyes, or five bars
+// on the clock.
 // Free of ESP dependencies, so that host_test/test_hearing_show.cpp can draw them.
 #include "face_paint.h"
+
+#include <algorithm>
+#include <cstdlib>
 
 namespace buddy {
 
@@ -9,23 +13,76 @@ namespace buddy {
 // peaks at -33 to -43 dBFS, and near the button at -23 to -32. The room is at -60 or less.
 inline float loudness(float dbfs) { return facepaint::clampf((dbfs + 58) / 28, 0.f, 1.f); }
 
-// They begin as the expression is, come down to wait, and open again with the voice.
-class HearingEyes {
+// The rim of the screen, around the eyes. It grows and brightens with the voice, against
+// the loudest of this turn: after the wake word somebody can be 15 dB quieter than next to
+// the button, and it has to move as much.
+class VoiceRing {
  public:
-  static constexpr int kWaiting = 65;   // of 100, as in a blink: clearly not one, and not asleep
+  static constexpr int kInner = 103;   // nothing it draws is closer to the centre
 
-  void rest() { level_ = 1; }
+  void rest() {
+    level_ = 0;
+    loudest_ = kFaint;
+  }
 
-  // How open they are now, up fast and down slowly. `ms` since the last time: a big heart
-  // takes four times as long to draw as a round eye, and both have to follow the voice.
-  int step(float dbfs, int ms) {
-    const float to = loudness(dbfs);
-    level_ += (to - level_) * (1 - expf(ms / (to > level_ ? -50.f : -200.f)));
-    return kWaiting + static_cast<int>((100 - kWaiting) * level_ + 0.5f);
+  // The loudest sample since the last time, in dBFS, and how many ms ago that was. Up at
+  // once and down in a tenth of a second, to follow the words.
+  void step(float dbfs, int ms) {
+    using facepaint::clampf;
+    loudest_ = clampf(dbfs, loudest_, 0);
+    const float to = clampf((dbfs - loudest_ + 20) / 18, 0.f, 1.f);
+    level_ += (to - level_) * (1 - expf(ms / (to > level_ ? -30.f : -110.f)));
+  }
+  float level() const { return level_; }
+
+  // Over whatever was there: a face that is wider than this loses its edge meanwhile.
+  void paint(uint16_t* fb, uint16_t ink) const {
+    using namespace facepaint;
+    const float half = 1.5f + 5.5f * level_, bright = 0.3f + 0.7f * level_;
+    each_run([&](int x0, int y, int x1) {
+      const float dy = y + 0.5f - CY;
+      for (int x = x0; x < x1; x++) {
+        const float dx = x + 0.5f - CX, d2 = dx * dx + dy * dy;
+        if (d2 < kInner * kInner || d2 > kEdge * kEdge) continue;
+        put_at(fb, x, y, 0);
+        const float a = clampf(half + 0.5f - fabsf(sqrtf(d2) - (kOuter - half)), 0.f, 1.f);
+        if (a > 0) blend_at(fb, x, y, ink, a * bright);
+      }
+    });
+  }
+
+  // The boxes to send for it, a quarter of the screen in all: f(x, y, w, h).
+  template <typename F>
+  static void each_box(F&& f) {
+    for (int y = 0; y < facepaint::H; y += kRows) {
+      // From the narrowest hole in these rows to the widest edge. Even, because DMA
+      // wants four bytes.
+      const int a = abs(y - facepaint::CY), b = abs(y + kRows - facepaint::CY);
+      const int hole = half_width(kInner, std::max(a, b)) & ~1;
+      const int edge = std::min((half_width(kEdge, std::min(a, b)) + 2) & ~1, facepaint::CX);
+      f(facepaint::CX - edge, y, edge - hole, kRows);
+      f(facepaint::CX + hole, y, edge - hole, kRows);
+    }
   }
 
  private:
-  float level_ = 1;
+  static constexpr int kRows = 8;
+  static constexpr int kEdge = 120;       // of the round screen
+  static constexpr float kOuter = 118;    // the bezel covers the last ones
+  static constexpr float kFaint = -44;    // the quietest that was ever understood
+
+  static int half_width(int radius, int dy) {
+    return dy < radius ? static_cast<int>(sqrtf(static_cast<float>(radius * radius - dy * dy))) : 0;
+  }
+
+  template <typename F>
+  static void each_run(F&& f) {
+    each_box([&](int x, int y, int w, int h) {
+      for (int row = y; row < y + h; row++) f(x, row, x + w);
+    });
+  }
+
+  float level_ = 0, loudest_ = kFaint;
 };
 
 class HearingBars {

@@ -1,4 +1,4 @@
-// The eyes and the bars on the clock while the buddy listens: they move with the voice,
+// The ring around the eyes and the bars on the clock while the buddy listens: they move with the voice,
 // and stay in their place, whatever the microphone says.
 #include "clock_show.h"
 #include "face_font.h"
@@ -13,30 +13,54 @@ using namespace buddy;
 #define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); return 1; } } while (0)
 
 int main() {
-  // The eyes: as the expression is, then down to wait and up with a voice.
-  HearingEyes eyes;
-  int open = eyes.step(-65, 40), before = 100;
-  CHECK(open < 100 && open > 85);
-  for (int i = 0; i < 40; i++, before = open) {
-    open = eyes.step(-65, 40);
-    CHECK(open <= before);
-  }
-  CHECK(open == eyes.kWaiting);
-  eyes.step(-43, 40);   // from across the room
-  CHECK(eyes.step(-43, 40) >= eyes.kWaiting + 14);
-  for (float level : {INFINITY, -INFINITY, 0.f, -100.f})
-    for (int i = 0; i < 40; i++) {
-      open = eyes.step(level, 40);
-      CHECK(open >= eyes.kWaiting && open <= 100);
+  // The ring: as much with a quiet voice after the wake word as next to the button, at
+  // the speed of the words, whatever a frame takes.
+  VoiceRing ring;
+  for (float voice : {-26.f, -40.f})
+    for (int ms : {40, 80}) {
+      ring.rest();
+      for (int t = 0; t < 2000; t += ms) ring.step(-65, ms);
+      CHECK(ring.level() < 0.01f);
+      for (int t = 0; t < 160; t += ms) ring.step(voice, ms);
+      CHECK(ring.level() > 0.95f);
+      for (int t = 0; t < 160; t += ms) ring.step(voice - 18, ms);   // between two words
+      CHECK(ring.level() > 0.2f && ring.level() < 0.45f);
+      for (int t = 0; t < 1000; t += ms) ring.step(-65, ms);
+      CHECK(ring.level() < 0.01f);
     }
-  eyes.rest();
-  CHECK(eyes.step(-30, 40) == 100);
-  // As fast with an expression that is slow to draw.
-  HearingEyes slow;
-  eyes.rest();
-  for (int i = 0; i < 10; i++) open = eyes.step(-65, 40);
-  CHECK(std::abs(slow.step(-65, 400) - open) <= 1);
-  CHECK(slow.step(-65, 60000) == eyes.kWaiting);   // a sentence was over it
+  for (float level : {INFINITY, -INFINITY, 0.f, -100.f}) {
+    ring.step(level, 40);
+    CHECK(ring.level() >= 0 && ring.level() <= 1);
+  }
+
+  // It stays outside of its hole, and inside of what is sent.
+  std::unique_ptr<bool[]> sent(new bool[facepaint::W * facepaint::H]());
+  int pixels = 0;
+  bool inside = true;
+  VoiceRing::each_box([&](int x, int y, int w, int h) {
+    pixels += w * h;
+    inside = inside && x >= 0 && y >= 0 && x + w <= facepaint::W && y + h <= facepaint::H && x % 2 == 0 && w % 2 == 0;
+    if (!inside) return;
+    for (int py = y; py < y + h; py++)
+      for (int px = x; px < x + w; px++) sent[py * facepaint::W + px] = true;
+  });
+  CHECK(inside && pixels < facepaint::W * facepaint::H * 0.3f);
+  std::unique_ptr<uint16_t[]> face(new uint16_t[facepaint::W * facepaint::H]);
+  for (float level : {-100.f, -10.f}) {
+    std::fill_n(face.get(), facepaint::W * facepaint::H, 0x1234);
+    ring.rest();
+    ring.step(level, 1000);
+    ring.paint(face.get(), 0xFFFF);
+    for (int y = 0; y < facepaint::H; y++)
+      for (int x = 0; x < facepaint::W; x++) {
+        const float r = hypotf(x + 0.5f - 120, y + 0.5f - 120);
+        const uint16_t px = face[y * facepaint::W + x];
+        CHECK((r < ring.kInner || r > 120) == (px == 0x1234));
+        CHECK(px == 0x1234 || sent[y * facepaint::W + x]);
+      }
+    const uint16_t top = facepaint::from_store(face[10 * facepaint::W + 120]);
+    CHECK((top != 0) == (level > -50));   // thick only with a voice
+  }
 
   HearingBars bars;
   const float dot = bars.half_height(2);

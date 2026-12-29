@@ -22,8 +22,8 @@ namespace buddy {
 //                         only the notice if there is one over it; voice.listening
 //                         takes the notice too)
 //           voice.thinking · voice.idle · brain.thinking · brain.reply · brain.idle ·
-//           brain.error  (the eyes or the bars while it listens, and the dots on the
-//                         clock)
+//           brain.error  (the ring around the eyes, and the bars and the dots on
+//                         the clock)
 // Asks:     access_pin(), the web UI's PIN, which covers the face while it lasts
 // Follows the expression table: when it changes, so does the face.
 void face_start();
@@ -33,8 +33,9 @@ void face_start();
 // not wait for a frame.
 void face_notice(const std::string& text);
 
-// How loud it is while the buddy listens, in dBFS, for the eyes or the bars on the
-// clock. By call: thirty a second would fill the bus. From one task; it returns at once.
+// How loud it is while the buddy listens, in dBFS, for the ring around
+// the eyes or the bars on the clock. By call: thirty a second would fill the bus. From
+// one task; it returns at once.
 void face_hearing(float dbfs);
 
 // Mood indicator — the backend (single PWM LED or WS2812 ring) is chosen in
