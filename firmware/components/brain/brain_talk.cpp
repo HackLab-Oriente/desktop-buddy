@@ -41,7 +41,8 @@ const cJSON* Talk::ask(const std::string& question) {
 }
 
 void Talk::answered(const std::string& reply) {
-  add(messages_, "assistant", reply.c_str());
+  // The API refuses a message with no words, and would with every question after it.
+  if (!reply.empty()) add(messages_, "assistant", reply.c_str());
 }
 
 void Talk::forget() {

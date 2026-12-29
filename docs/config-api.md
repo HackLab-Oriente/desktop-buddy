@@ -91,6 +91,9 @@ lista de acciones, y el firmware las revisa contra una lista cerrada: hoy, poner
 cancelar un temporizador y mostrar o quitar el reloj. Lo que un pack pregunta con
 `buddy.ask()` va sin esa lista, porque puede llevar el texto de cualquier tarjeta.
 
+También comparten [una conversación](event-registry.md#brain--el-viaje-de-pensar): el
+buddy recuerda las últimas, vengan de donde vengan.
+
 El pack no pide acciones, pero **sí puede influir**: su `system_prompt` viaja en la
 misma pregunta, y sus reflejos oyen la respuesta en `brain.reply`. Las reglas le
 dicen a Claude que solo haga lo que pide el dueño, y eso ayuda, no lo garantiza.
@@ -425,7 +428,7 @@ firmware solo pone el valor de fábrica:
 
 | modo | qué pide para escribir | para quién |
 |---|---|---|
-| `none` | nada | red de casa, y el modo de trabajo mientras desarrollamos. Cualquiera en esa red puede poner su propia clave de voz, y entonces recibe en su cuenta lo que le dices al buddy |
+| `none` | nada | red de casa, y el modo de trabajo mientras desarrollamos. Cualquiera en esa red puede poner su propia clave de voz, y entonces recibe en su cuenta lo que le dices al buddy. También puede preguntarle por `POST /ask` de qué hablaron, aunque fuera de viva voz |
 | `pin` | un PIN de 6 dígitos que sale **en la pantalla** | un taller, un congreso: presencia física como factor |
 | `password` | una contraseña que el dueño fija en la configuración | quien administra su buddy sin estar delante |
 

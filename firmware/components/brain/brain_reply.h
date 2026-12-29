@@ -29,7 +29,7 @@ struct OwnerReply {
   std::string event;
   std::string words;
   // What to remember of it: the event with its actions back. Without them, Claude
-  // would learn from its own answers to announce a timer and not set it.
+  // would learn from its own answers to announce a timer and not set it. Empty when there was no memory for it.
   std::string turn;
 };
 bool take_actions(const char* text, const std::function<std::string(const cJSON*)>& act,

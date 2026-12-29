@@ -46,6 +46,8 @@ int main() {
     check(flat(talk.ask("2")) == "u:1 a:A u:2", "the second one brings the first");
     // No answer: no network, a full rate limit, a reply cut short.
     check(flat(talk.ask("3")) == "u:1 a:A u:3", "one without an answer is not sent again");
+    talk.answered("");
+    check(flat(talk.ask("3")) == "u:1 a:A u:3", "nor one whose answer was lost");
     talk.answered("C");
     talk.forget();
     check(flat(talk.ask("4")) == "u:4", "forgotten");

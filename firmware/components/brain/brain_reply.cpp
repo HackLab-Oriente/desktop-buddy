@@ -52,8 +52,8 @@ bool take_actions(const char* text, const std::function<std::string(const cJSON*
     return text;
   };
   out->event = print();
-  if (actions) cJSON_AddItemToObject(reply, "actions", actions);
-  out->turn = print();
+  if (!actions || cJSON_AddItemToObject(reply, "actions", actions)) out->turn = print();
+  else cJSON_Delete(actions);
   cJSON_Delete(reply);
   return !out->event.empty();
 }

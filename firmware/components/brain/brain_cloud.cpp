@@ -283,6 +283,7 @@ bool brain_start(const BrainConfig& cfg) {
     s_started = true;   // to say so
     return false;
   }
+  // A full bus could lose one, and then only the limit in brain_talk.h is left.
   for (const char* over : {"pack.changed", "timer.idle"})
     bus().subscribe(over, [](const Event&) { s_restarts++; });
   s_started = true;

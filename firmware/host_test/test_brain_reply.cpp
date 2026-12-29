@@ -5,6 +5,7 @@
 // answers were lost as bad_reply.
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 #include "../components/brain/brain_reply.h"
@@ -22,6 +23,14 @@ static void check(const char* what, const char* json, const char* text,
     failures++;
   }
   cJSON_Delete(resp);
+}
+
+static int allocations_left = -1;   // negative: no limit
+
+static void* scarce_malloc(size_t n) {
+  if (allocations_left == 0) return nullptr;
+  if (allocations_left > 0) allocations_left--;
+  return malloc(n);
 }
 
 int main() {
@@ -103,6 +112,22 @@ int main() {
     printf("FAIL turn: %s\n", r.turn.c_str());
     failures++;
   }
+
+  // Out of memory: the turn is whole or is empty, and nothing leaks.
+  cJSON_Hooks hooks = {scarce_malloc, free};
+  cJSON_InitHooks(&hooks);
+  for (int i = 0; i < 60; i++) {
+    buddy::OwnerReply scarce;
+    allocations_left = i;
+    const bool said = buddy::take_actions(kTimer, [](const cJSON*) { return std::string(); }, &scarce);
+    allocations_left = -1;
+    if (said && !scarce.turn.empty() &&
+        scarce.turn != R"({"emotion":"happy","utterance":"Va.","actions":[{"do":"timer","value":"5"}]})") {
+      printf("FAIL turn after %d: %s\n", i, scarce.turn.c_str());
+      failures++;
+    }
+  }
+  cJSON_InitHooks(nullptr);
 
   if (buddy::cut_text("año", 9) != "año" || buddy::cut_text("año", 2) != "a" || buddy::cut_text("año", 3) != "añ" ||
       buddy::cut_text("ñ", 1) != "") { printf("FAIL cut\n"); failures++; }

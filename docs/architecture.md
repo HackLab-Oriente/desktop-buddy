@@ -28,9 +28,12 @@ La regla del protocolo único: el firmware nunca habla con "OpenAI" ni
 pequeño:
 
 ```
-device → brain:  { event, personality_context, sensor_snapshot, user_input? }
+device → brain:  { event, personality_context, sensor_snapshot, conversation?, user_input? }
 brain → device:  { utterance?, emotion, actions[] }        (streamed)
 ```
+
+La conversación es del dispositivo: él la guarda, la manda y decide cuándo se olvida.
+El cerebro no recuerda nada entre una petición y otra.
 
 Tres implementaciones intercambiables de ese contrato:
 
