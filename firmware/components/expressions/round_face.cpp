@@ -9,8 +9,7 @@
 //
 // The eyes are CACHED. The SDF costs 40-100 ms per frame, but the eye image
 // only changes on a blink or an emotion change; a saccade is a *translation*
-// of an unchanged image. While the buddy listens they follow the voice instead, at
-// any height, and each frame is drawn. Rendering once per (emotion, openness) and blitting
+// of an unchanged image. Rendering once per (emotion, openness) and blitting
 // at a gaze offset took the spike from 13 fps to ~30, with identical pixels.
 // See spikes/lovyangfx-gc9a01/README.md for the measurements.
 #include "sdkconfig.h"
@@ -29,6 +28,8 @@
 #include "face_paint.h"
 #include "hearing_show.h"
 #include "net.h"
+#include "timer_rings.h"
+#include "timers.h"
 
 #include <atomic>
 #include <cmath>
@@ -130,28 +131,59 @@ void build_cache() {
 // moving only the 7.3 ms CPU half to 240. Uncached it is far higher -- the
 // blit the cache exists to replace is the whole difference.
 #if CONFIG_BUDDY_DEBUG
-void report_frame(int64_t us, bool from_cache) {
+void report_frame(int64_t us) {
   static int64_t sum = 0;
   static int n = 0;
   sum += us;
   if (++n < 40) return;
   const float ms = sum / 1000.0f / n;
   ESP_LOGI(TAG, "render %.1f ms/frame (%.1f fps)%s", ms, 1000.0f / ms,
-           from_cache ? "" : " uncached");
+           cached ? "" : " uncached");
   sum = 0;
   n = 0;
 }
 #endif
 
-void draw_eyes_inner(int open_pct, int gx, int gy, bool from_cache) {
-  if (!from_cache) {
-    // At the exact height, which the cache may not have. It also clips at the
+// Around the eyes while the buddy listens. Only the render task uses them.
+VoiceRing s_ring;
+bool s_hearing = false;
+TimerRings s_timers;   // on the rim, over the face and the clock
+
+// The expression's colour, for what is not an eye. A pack can make it black, and a face
+// with a rainbow in it would still look fine.
+uint16_t ink() {
+  const Emotion& em = *s_face;
+  return em.r < 80 && em.g < 80 && em.b < 80 ? 0xFFFF : rgb(em.r, em.g, em.b);
+}
+
+void paint_rings() {
+  s_timers.paint(fb);
+  if (s_hearing) s_ring.paint(fb, ink());
+}
+
+// Only its boxes go to the panel, about 7 ms instead of 23: the eyes are there already.
+void draw_ring() {
+  s_ring.paint(fb, ink());
+  lcd.startWrite();
+  s_ring.each_box([](int x, int y, int w, int h) {
+    lcd.setClipRect(x, y, w, h);
+    spr.pushSprite(0, 0);
+  });
+  lcd.clearClipRect();
+  lcd.endWrite();
+}
+
+void draw_eyes_inner(int open_pct, int gx, int gy) {
+  if (!cached) {
+    // Skips the level lookup, which today is the identity anyway: face_task
+    // only ever passes 100, kLevels[1] or kLevels[2]. It also clips at the
     // final position rather than inside the cache, so an eye wide enough to
     // reach the edge stays whole under a gaze offset instead of losing the
     // column the cache had already cut.
     render_frame([&] {
       paint_still(fb, *s_face, open_pct, gx, gy);
       paint_live(fb, *s_face, open_pct, gx, gy, rainbow_turn(esp_timer_get_time()));
+      paint_rings();
     });
     return;
   }
@@ -165,24 +197,18 @@ void draw_eyes_inner(int open_pct, int gx, int gy, bool from_cache) {
   render_frame([&] {
     cache[li].pushSprite(&spr, gx, gy, TFT_BLACK);  // black = transparent
     paint_live(fb, *s_face, kLevels[li], gx, gy, rainbow_turn(esp_timer_get_time()));
+    paint_rings();
   });
 }
 
-void draw_eyes(int open_pct, int gx, int gy, bool from_cache = cached) {
+void draw_eyes(int open_pct, int gx, int gy) {
 #if CONFIG_BUDDY_DEBUG
   const int64_t t0 = esp_timer_get_time();
-  draw_eyes_inner(open_pct, gx, gy, from_cache);
-  report_frame(esp_timer_get_time() - t0, from_cache);
+  draw_eyes_inner(open_pct, gx, gy);
+  report_frame(esp_timer_get_time() - t0);
 #else
-  draw_eyes_inner(open_pct, gx, gy, from_cache);
+  draw_eyes_inner(open_pct, gx, gy);
 #endif
-}
-
-// The expression's colour for the clock. A pack can make it black, and a face with a
-// rainbow in it would still look fine.
-uint16_t ink() {
-  const Emotion& em = *s_face;
-  return em.r < 80 && em.g < 80 && em.b < 80 ? 0xFFFF : rgb(em.r, em.g, em.b);
 }
 
 // ===== speech =====
@@ -212,31 +238,37 @@ void draw_pin(const std::string& pin) {
 }
 
 // ===== clock =====
-// What is under the time. The bars are not drawn with it: see draw_bars().
+// What is under the time. The bars move without the rest: see draw_bars().
 enum class UnderTime { kDate, kDots, kBars };
 
-int date_y(const ClockText& text) { return text.stacked ? clock_y::kStackedDate : clock_y::kLineDate; }
+// The big digits only leave room for one.
+bool inside_rings() { return s_timers.count() > 1; }
+
+int date_y(const ClockText& text) {
+  return text.stacked ? clock_y::kStackedDate : inside_rings() ? clock_y::kInsideLineDate : clock_y::kLineDate;
+}
 
 // `lit`: which of the three dots.
-void draw_clock(const ClockText& text, UnderTime under, int lit) {
+void draw_clock(const ClockText& text, UnderTime under, int lit, const HearingBars& bars) {
   render_frame([&] {
     const int y = date_y(text);
+    s_timers.paint(fb);
     if (text.stacked) {
       const size_t colon = text.time.find(':');
       facetext::draw(fb, facetext::kDigits, text.time.substr(0, colon), CX, clock_y::kHour, 0xFFFF);
       facetext::draw(fb, facetext::kDigits, text.time.substr(colon + 1), CX, clock_y::kMinutes, ink());
       facetext::draw(fb, facetext::kSmall, text.half, 210, clock_y::kHalf, 0xFFFF);
     } else {
-      facetext::draw(fb, facetext::kTime, text.time, CX, clock_y::kLine, 0xFFFF);
+      facetext::draw(fb, facetext::kTime, text.time, CX, inside_rings() ? clock_y::kInsideLine : clock_y::kLine, 0xFFFF);
     }
-    if (under == UnderTime::kBars) return;
+    if (under == UnderTime::kBars) return bars.paint(fb, CX, y, ink());
     if (under == UnderTime::kDots) {
       for (int i = 0; i < 3; i++)
         spr.fillCircle(CX + (i - 1) * 24, y, i == lit ? 6 : 4, i == lit ? spr.color565(255, 255, 255) : spr.color565(80, 88, 92));
     } else if (text.stacked) {
       facetext::draw(fb, facetext::kSmall, text.date, CX, y, 0xFFFF);
     } else {
-      facetext::draw(fb, facetext::kMedium, text.half.empty() ? text.date : text.date + ' ' + text.half, CX, y, ink());
+      facetext::draw(fb, inside_rings() ? facetext::kSmall : facetext::kMedium, text.half.empty() ? text.date : text.date + ' ' + text.half, CX, y, ink());
     }
   });
 }
@@ -452,13 +484,10 @@ void face_task(void*) {
   std::string drew_clock;   // "" while the eyes are there
   int64_t next_clock = 0;
   HearingBars bars;
-  HearingEyes eyes;
-  bool was_hearing = false;
-  int drew_open = 100;
   int64_t stepped = 0;
   int bars_y = 0;
   std::string drew_pin;
-  int64_t next_blink = 2000, next_saccade = 1500;
+  int64_t next_blink = 2000, next_saccade = 1500, next_timers = 0;
   for (;;) {
     const int64_t now = now_ms();
     follow_face();
@@ -538,6 +567,15 @@ void face_task(void*) {
       continue;
     }
 
+    // Asked for and not announced, as the PIN. They count in seconds.
+    if (now >= next_timers) {
+      next_timers = now + 250;
+      if (s_timers.update(timers_list())) {
+        s_ring.make_room(s_timers.count());
+        s_dirty = true;
+      }
+    }
+
     // No eyes: only the hour, big enough to read from across the room. If it is
     // not known, the face stays.
     bool clock;
@@ -550,10 +588,10 @@ void face_task(void*) {
       hearing = s_clock.hearing(now);
       under = hearing ? UnderTime::kBars : s_clock.busy(now) ? UnderTime::kDots : UnderTime::kDate;
     }
-    if (hearing != was_hearing) {   // at once: somebody is looking
-      was_hearing = hearing;
+    if (hearing != s_hearing) {   // at once: somebody is looking
+      s_hearing = hearing;
       bars.rest();
-      eyes.rest();
+      s_ring.rest();
       stepped = now;
       s_dirty = true;
       s_level = kNoSound;   // what a turn with a sentence over it left there
@@ -565,12 +603,13 @@ void face_task(void*) {
         if (!drew_clock.empty()) s_dirty = true;
         drew_clock.clear();
       } else {
+        if (inside_rings()) text.stacked = false;
         const std::string all = text.time + text.date + text.half + (text.stacked ? '|' : ' ') +
                                 std::to_string(static_cast<int>(under)) + (under == UnderTime::kDots ? std::to_string(lit) : "");
         if (s_dirty || drew_clock != all) {
           s_dirty = false;
           drew_clock = all;
-          draw_clock(text, under, lit);
+          draw_clock(text, under, lit, bars);
           bars_y = date_y(text);
         }
       }
@@ -585,55 +624,54 @@ void face_task(void*) {
       continue;
     }
 
-    const bool looking = now < s_look_until;
-    const int nx = gaze_x + ((looking ? static_cast<int>(s_look_tx) : 0) - gaze_x) / 2;
-    const int ny = gaze_y + ((looking ? static_cast<int>(s_look_ty) : 0) - gaze_y) / 2;
-
-    // No blinks and no glances: it looks at whoever talks, once a face.look is over.
-    if (hearing) {
-      const int open = eyes.step(s_level.exchange(kNoSound), static_cast<int>(now - stepped));
-      stepped = now;
-      if (open != drew_open || nx != gaze_x || ny != gaze_y || s_dirty || moves(*s_face)) {
-        gaze_x = nx; gaze_y = ny; drew_open = open; s_dirty = false;
-        draw_eyes(open, gaze_x, gaze_y, false);
+    const auto follow_voice = [&] {
+      if (!hearing) return;
+      const int64_t t = now_ms();
+      s_ring.step(s_level.exchange(kNoSound), static_cast<int>(t - stepped));
+      stepped = t;
+    };
+    // Four whole frames: without a step in each one the ring would stand still.
+    const auto blink = [&] {
+      for (int li : {1, 2, 1, 0}) {
+        follow_voice();
+        draw_eyes(kLevels[li], gaze_x, gaze_y);
       }
-      // A frame takes longer than one from the cache. What is left is for the ring.
-      const int left = 40 - static_cast<int>(now_ms() - now);
-      vTaskDelay(pdMS_TO_TICKS(moves(*s_face) ? 100 : left > 20 ? left : 20));
-      continue;
+      const int period = s_face->blink_period_ms;
+      next_blink = now + period / 2 + esp_random() % period;
+    };
+    follow_voice();
+    const int sway = hearing ? s_ring.sway() : VoiceRing::kSway;
+    if (now >= s_look_until && abs(gaze_x) > sway) {
+      gaze_x = std::clamp(gaze_x, -sway, sway);
+      s_dirty = true;
     }
+    if (hearing && !s_dirty && !moves(*s_face)) draw_ring();   // else it goes with the eyes
 
+    const bool looking = now < s_look_until;
     if (looking) {
+      const int nx = gaze_x + (s_look_tx - gaze_x) / 2;
+      const int ny = gaze_y + (s_look_ty - gaze_y) / 2;
       if (nx != gaze_x || ny != gaze_y || s_dirty || moves(*s_face)) {
         gaze_x = nx; gaze_y = ny; s_dirty = false;
         draw_eyes(100, gaze_x, gaze_y);
       }
-      if (now >= next_blink) {
-        for (int li : {1, 2, 1}) draw_eyes(kLevels[li], gaze_x, gaze_y);
-        draw_eyes(100, gaze_x, gaze_y);
-        const int period = s_face->blink_period_ms;
-        next_blink = now + period / 2 + esp_random() % period;
-      }
+      if (now >= next_blink) blink();
       vTaskDelay(pdMS_TO_TICKS(30));
       continue;
     }
 
     if (s_dirty || moves(*s_face)) { s_dirty = false; draw_eyes(100, gaze_x, gaze_y); }
-    if (now >= next_blink) {
-      for (int li : {1, 2, 1}) draw_eyes(kLevels[li], gaze_x, gaze_y);
-      draw_eyes(100, gaze_x, gaze_y);
-      const int period = s_face->blink_period_ms;
-      next_blink = now + period / 2 + esp_random() % period;
-    }
+    if (now >= next_blink) blink();
     if (now >= next_saccade) {
-      gaze_x = static_cast<int>(esp_random() % 21) - 10;
+      gaze_x = static_cast<int>(esp_random() % (2 * sway + 1)) - sway;
       gaze_y = 0;
       draw_eyes(100, gaze_x, gaze_y);
       next_saccade = now + 800 + esp_random() % 2500;
     }
-    // Most of a frame is the push to the panel, which leaves nothing for the ring:
-    // a face that never stops drawing does it less often.
-    vTaskDelay(pdMS_TO_TICKS(moves(*s_face) ? 100 : 40));
+    // Most of a frame is the push to the panel, which leaves nothing for the LED ring:
+    // a face that never stops drawing does it less often. Not while it follows a voice,
+    // which matters more than the lights for those seconds.
+    vTaskDelay(pdMS_TO_TICKS(moves(*s_face) && !hearing ? 100 : 40));
   }
 }
 

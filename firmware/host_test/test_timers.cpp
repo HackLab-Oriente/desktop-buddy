@@ -28,6 +28,12 @@ int main() {
     set.add(0, 5);
     CHECK(set.take_done(9000) == 5 && set.take_done(9000) == 5 && set.take_done(9000) == 0);
   }
+  {  // less than a second apart: the order holds until the end
+    TimerSet set;
+    set.add(0, 600);
+    const uint32_t sooner = set.add(299300, 300);
+    for (int64_t now = 299300; now < 599300; now += 250) CHECK(set.list(now)[0].id == sooner);
+  }
   {  // full, and free again
     TimerSet set;
     uint32_t last = 0;

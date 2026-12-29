@@ -1,7 +1,12 @@
 #pragma once
-// What moves with the voice while the buddy listens: the eyes, or five bars on the clock.
+// What moves with the voice while the buddy listens: a ring around the eyes, or five bars
+// on the clock.
 // Free of ESP dependencies, so that host_test/test_hearing_show.cpp can draw them.
 #include "face_paint.h"
+#include "timer_rings.h"
+
+#include <algorithm>
+#include <cstdlib>
 
 namespace buddy {
 
@@ -9,23 +14,89 @@ namespace buddy {
 // peaks at -33 to -43 dBFS, and near the button at -23 to -32. The room is at -60 or less.
 inline float loudness(float dbfs) { return facepaint::clampf((dbfs + 58) / 28, 0.f, 1.f); }
 
-// They begin as the expression is, come down to wait, and open again with the voice.
-class HearingEyes {
+// The rim of the screen, around the eyes. It grows and brightens with the voice, against
+// the loudest of the last words: after the wake word somebody can be 15 dB quieter than next to
+// the button, and it has to move as much.
+class VoiceRing {
  public:
-  static constexpr int kWaiting = 65;   // of 100, as in a blink: clearly not one, and not asleep
+  // Inside of that many rings of the timers.
+  void make_room(int rings) { outer_ = TimerRings::kOuter - rings * TimerRings::kPitch; }
+  // Nothing it draws is closer to the centre.
+  int inner() const { return outer_ - 15; }
 
-  void rest() { level_ = 1; }
+  void rest() {
+    level_ = 0;
+    loudest_ = kFaint;
+  }
 
-  // How open they are now, up fast and down slowly. `ms` since the last time: a big heart
-  // takes four times as long to draw as a round eye, and both have to follow the voice.
-  int step(float dbfs, int ms) {
-    const float to = loudness(dbfs);
-    level_ += (to - level_) * (1 - expf(ms / (to > level_ ? -50.f : -200.f)));
-    return kWaiting + static_cast<int>((100 - kWaiting) * level_ + 0.5f);
+  // The loudest sample since the last time, in dBFS, and how many ms ago that was. Up at
+  // once and down in a tenth of a second, to follow the words.
+  void step(float dbfs, int ms) {
+    using facepaint::clampf;
+    dbfs = clampf(dbfs, -100.f, 0.f);
+    // A knock is louder than any voice and lasts one piece: it must not decide for long.
+    if (dbfs > loudest_) loudest_ += (dbfs - loudest_) * (1 - expf(ms / -100.f));
+    else loudest_ = std::max(kFaint, loudest_ - 0.01f * ms);
+    const float quiet = std::max(kRoom, loudest_ - 20);
+    const float to = clampf((dbfs - quiet) / (loudest_ - 2 - quiet), 0.f, 1.f);
+    level_ += (to - level_) * (1 - expf(ms / (to > level_ ? -30.f : -110.f)));
+  }
+  float level() const { return level_; }
+
+  // How far to the sides the eyes can look without going under it, for the widest of
+  // packs/zero. With no timer that is all they ever do on their own.
+  int sway() const { return std::clamp(inner() - kEyes, 0, kSway); }
+  static constexpr int kSway = 10, kEyes = 87;
+
+  // Over whatever was there: a face that is wider than this loses its edge meanwhile.
+  void paint(uint16_t* fb, uint16_t ink) const {
+    using namespace facepaint;
+    const int in = inner(), out = outer_ + 1;   // the gap to the timers is two
+    const float half = 1.5f + 5.5f * level_, bright = 0.3f + 0.7f * level_;
+    each_run([&](int x0, int y, int x1) {
+      const float dy = y + 0.5f - CY;
+      for (int x = x0; x < x1; x++) {
+        const float dx = x + 0.5f - CX, d2 = dx * dx + dy * dy;
+        if (d2 < in * in || d2 > out * out) continue;
+        put_at(fb, x, y, 0);
+        const float a = clampf(half + 0.5f - fabsf(sqrtf(d2) - (outer_ - half)), 0.f, 1.f);
+        if (a > 0) blend_at(fb, x, y, ink, a * bright);
+      }
+    });
+  }
+
+  // The boxes to send for it, a quarter of the screen in all: f(x, y, w, h).
+  template <typename F>
+  void each_box(F&& f) const {
+    for (int y = 0; y < facepaint::H; y += kRows) {
+      // From the narrowest hole in these rows to the widest edge. Even, because DMA
+      // wants four bytes.
+      const int a = abs(y - facepaint::CY), b = abs(y + kRows - facepaint::CY);
+      const int hole = half_width(inner(), std::max(a, b)) & ~1;
+      const int edge = std::min((half_width(outer_ + 1, std::min(a, b)) + 2) & ~1, facepaint::CX);
+      f(facepaint::CX - edge, y, edge - hole, kRows);
+      f(facepaint::CX + hole, y, edge - hole, kRows);
+    }
   }
 
  private:
-  float level_ = 1;
+  static constexpr int kRows = 8;
+  static constexpr float kFaint = -44;    // the quietest that was ever understood
+  static constexpr float kRoom = -58;     // as in loudness(): below it there is no voice
+
+  static int half_width(int radius, int dy) {
+    return dy < radius ? static_cast<int>(sqrtf(static_cast<float>(radius * radius - dy * dy))) : 0;
+  }
+
+  template <typename F>
+  void each_run(F&& f) const {
+    each_box([&](int x, int y, int w, int h) {
+      for (int row = y; row < y + h; row++) f(x, row, x + w);
+    });
+  }
+
+  float level_ = 0, loudest_ = kFaint;
+  int outer_ = TimerRings::kOuter;
 };
 
 class HearingBars {
@@ -49,11 +120,13 @@ class HearingBars {
     return kHalfWidth + level * (kHalfH - 1 - kHalfWidth);
   }
 
-  // Over whatever was there.
+  // Over whatever was there, but for the ring of a timer.
   void paint(uint16_t* fb, int cx, int cy, uint16_t ink) const {
     using namespace facepaint;
-    for (int y = -kHalfH; y < kHalfH; y++)
-      for (int x = -kHalfW; x < kHalfW; x++) put_at(fb, cx + x, cy + y, 0);
+    constexpr int kRim = TimerRings::kOuter - TimerRings::kPitch;
+    for (int y = cy - kHalfH; y < cy + kHalfH; y++)
+      for (int x = cx - kHalfW; x < cx + kHalfW; x++)
+        if ((x - CX) * (x - CX) + (y - CY) * (y - CY) < kRim * kRim) put_at(fb, x, y, 0);
     for (int bar = 0; bar < 5; bar++) {
       const float tall = half_height(bar);
       for (int y = -kHalfH; y < kHalfH; y++)
