@@ -10,6 +10,13 @@ CONFIG_SPIRAM_SPEED_80M=y
 # fallback. With it on, the firmware boots and draws at 12-25 fps without the
 # eye cache; the local model still does not fit. No effect on a healthy N16R8.
 CONFIG_SPIRAM_IGNORE_NOTFOUND=y
+# What malloc() gives over this comes from PSRAM, and from internal RAM if there is
+# none. With the 16384 there are by default, a question to Claude took 11 KB of
+# internal RAM at once: what it has to know of its owner is one string of 8 KB or more.
+# Not a round 2048 or 4096: the buffers that each open connection keeps are exactly of
+# those sizes, and its state is 2920. Tasks, DMA and what WiFi sends ask for internal
+# RAM by name and are not in this. An sdkconfig that was there before keeps its value.
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=2047
 # mbedTLS takes its memory where main.cpp says: PSRAM first. Not
 # CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC, which has no fallback: without PSRAM it
 # fails before app_main, and the board restarts for ever.

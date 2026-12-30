@@ -15,7 +15,7 @@ namespace buddy {
 namespace {
 
 // Banks are read once per sentence, and internal RAM is what WiFi, TLS and
-// audio fight over. malloc() only moves blocks over 16 KB out of it.
+// audio fight over. malloc() only moves blocks of 2 KB or more out of it.
 template <class T>
 struct ColdAllocator {
   using value_type = T;

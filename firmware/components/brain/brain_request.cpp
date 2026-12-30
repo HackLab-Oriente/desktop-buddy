@@ -91,7 +91,7 @@ JsonText build_request(const std::string& model, const std::string& character,
               " something, or you invite them to go on, as in \"te escucho\"."
               " It is false when the answer is complete.";
   // In blocks and not joined: the owner's is a few KB, and one string with both would
-  // need all of it again, in internal RAM.
+  // need all of it again.
   cJSON* blocks = cJSON_AddArrayToObject(root, "system");
   for (const char* text : {system.c_str(), owner ? kWaits : "", owner ? owner->prompt.c_str() : ""}) {
     if (!*text) continue;   // the API refuses an empty one
