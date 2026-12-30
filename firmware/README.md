@@ -197,25 +197,13 @@ El contrato de eventos completo (con dueños por prefijo y agujeros conocidos):
 ## Tests de host
 
 ```bash
-cd host_test
-c++ -std=c++17 -Wall -I../components/bus/include test_bus.cpp ../components/bus/bus.cpp -o test_bus
-./test_bus    # se espera: "bus: all tests passed"
-
-# El decodificador NDEF lee bytes de una pegatina que cualquiera puede dejar
-# en tu mesa, así que se prueba con sanitizers puestos.
-c++ -std=c++17 -Wall -fsanitize=address,undefined -fno-sanitize-recover=all \
-  -I../components/senses test_ndef.cpp -o test_ndef
-./test_ndef   # se espera: "ndef: all tests passed"
-
-# El normalizador de texto recorre UTF-8 del LLM hacia un buffer fijo: mismo
-# tipo de código, mismos sanitizers.
-c++ -std=c++17 -Wall -fsanitize=address,undefined -fno-sanitize-recover=all \
-  -I../components/expressions test_latin1.cpp -o test_latin1
-./test_latin1 # se espera: "latin1: all tests passed"
+host_test/run.sh              # todos, varios a la vez
+host_test/run.sh bus ndef     # solo esos
 ```
 
-Estos tres son un ejemplo. La lista completa, con el comando exacto de cada uno,
-está en [build.yml](../.github/workflows/build.yml).
+El comando exacto de cada uno está en [run.sh](host_test/run.sh), y es lo que
+corre el CI. Hace falta `libcjson-dev`, Node y el submódulo de Berry. En macOS,
+`sentences` y `pack_change` no enlazan.
 
 ## Estado
 

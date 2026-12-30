@@ -3,6 +3,14 @@ sdkconfig
 sdkconfig.old
 managed_components/
 dependencies.lock
-host_test/test_bus
+# What run.sh compiles: the sources all have an extension.
+host_test/test_*
+!host_test/test_*.*
+!host_test/test_*/
+host_test/*.o
+host_test/*.bin
+host_test/berry_obj/
+host_test/flash_pack/
+host_test/.run/
 host_test/*.dSYM/
 .cache/

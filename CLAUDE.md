@@ -94,7 +94,7 @@ routes, and that agreement is the signal that it is real.
    change answers. A commit that says what nearly went wrong is worth more
    than one that says what was changed.
 4. **Every crash-class finding becomes a host test.** `firmware/host_test/`
-   under ASan and UBSan, with a CI step, and a comment naming the real defect
+   under ASan and UBSan, with its command in `run.sh`, and a comment naming the real defect
    the case came from. That is the bar the NDEF decoder and the pack parser
    already meet.
 5. **Say when you overrule one**, and why. A recommendation declined with a
