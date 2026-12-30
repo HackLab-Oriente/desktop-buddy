@@ -68,6 +68,7 @@ int main() {
 
   // A question that is not the owner's has no room for an action at all.
   check(!at(schema, {"properties", "actions"}), "no actions");
+  check(!at(schema, {"properties", "waits"}), "nor anybody to wait for");
   cJSON_Delete(body);
   const buddy::OwnerTurn owner = {{"timer", "clock"}, "\nIt is Monday."};
   buddy::Talk talk;
@@ -78,10 +79,13 @@ int main() {
             is(at(item, {"properties", "value", "type"}), "string") &&
             cJSON_IsFalse(at(item, {"additionalProperties"})) &&
             cJSON_GetArraySize(at(item, {"required"})) == 2, "the owner's actions, and no others");
-  check(cJSON_GetArraySize(at(schema, {"required"})) == 3, "and they are required");
+  check(cJSON_GetArraySize(at(schema, {"required"})) == 4, "and they are required");
   system = at(body, {"system"});
-  check(cJSON_GetArraySize(system) == 2 &&
-            is(at(cJSON_GetArrayItem(system, 1), {"text"}), "\nIt is Monday."), "with what it has to know");
+  check(cJSON_GetArraySize(system) == 3 &&
+            is(at(cJSON_GetArrayItem(system, 2), {"text"}), "\nIt is Monday."), "with what it has to know");
+  const cJSON* rules = at(cJSON_GetArrayItem(system, 1), {"text"});
+  check(is(at(schema, {"properties", "waits", "type"}), "boolean") && rules &&
+            strstr(rules->valuestring, "\"waits\""), "and whether it waits for an answer");
   cJSON_Delete(body);
 
   // A legal pack: 64 names of 48 bytes, all quotes. Its body was 8 KB, on a

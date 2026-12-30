@@ -65,5 +65,39 @@ int main() {
     }
     CHECK(std::abs(before) < 50 && top > 5000);
   }
+  // The same of the ones of voice.cues, note by note. It gives back how loud the notes
+  // are, or 0 if one is wrong: CHECK would only leave the lambda.
+  const auto loud = [](const buddy::Note (&notes)[3], buddy::Timbre timbre, int rate) {
+    int top = 0, at = 0;
+    for (const buddy::Note& note : notes) {
+      const int n = buddy::note_samples(note, rate);
+      for (int i = 0; i < n; i++) {
+        const int now = std::abs(buddy::cue_sample(notes, timbre, at + i, rate));
+        if ((i == 0 || i == n - 1) && now > 300) return 0;   // it would click
+        top = std::max(top, now);
+      }
+      at += n;
+    }
+    return at == buddy::cue_samples(notes, rate) && buddy::cue_sample(notes, timbre, at, rate) == 0 ? top : 0;
+  };
+  const auto ends = [](const buddy::Note (&notes)[3]) {
+    float hz = 0;
+    for (const buddy::Note& note : notes)
+      if (note.ms && note.level > 0) hz = note.to;
+    return hz;
+  };
+  for (const buddy::Cue& cue : buddy::kCues) {
+    for (const int rate : {16000, 24000}) {
+      const int opens = loud(cue.opens, cue.timbre, rate), closes = loud(cue.closes, cue.timbre, rate);
+      // Never over what a voice gets, and the one that goes down is softer.
+      CHECK(closes > 1500 && opens > closes * 3 / 2 && opens < 32768 * Loudness::kCeiling);
+    }
+    CHECK(ends(cue.opens) > cue.opens[0].from && ends(cue.closes) < cue.closes[0].from);
+    CHECK(ends(cue.closes) >= 600);
+    CHECK(buddy::cue_samples(cue.opens, 1000) <= 200);   // the microphone waits for it
+    CHECK(buddy::cue_named(cue.name) == &cue);
+  }
+  CHECK(!buddy::cue_named("off"));
+  CHECK(buddy::cue_named("from the future") == buddy::cue_named("console"));
   printf("loudness: all tests passed\n");
 }

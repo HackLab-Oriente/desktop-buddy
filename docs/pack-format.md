@@ -111,6 +111,9 @@ cobra a la cuenta del dueño, sea cual sea la voz. Se cambia o se quita en la p�
 `"cached-first"` (reproduce un archivo de media si el reflejo lo nombra, TTS si no). Manda
 el dueño: con `voice.answers` en `text`, en sus [ajustes](config-api.md), no suena nada de esto.
 
+Los tonos que dicen cuándo escucha tras una respuesta son del firmware, y cuáles suenan lo decide
+el dueño (`voice.cues`). Un pack todavía no puede traer los suyos.
+
 
 
 ## Dos capas: expresión y presentación

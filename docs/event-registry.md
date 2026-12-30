@@ -155,9 +155,9 @@ Solo en un firmware compilado con `BUDDY_VOICE_ENABLED`.
 
 | evento | payload | lo emite | cuándo |
 |---|---|---|---|
-| `voice.listening` | — | voice | el micro está abierto para alguien: mantiene el botón, dijo «Hey, Buddy» (`BUDDY_WAKE_WORD`), o el buddy acaba de responderle (`voice.follow_up` en los [ajustes](config-api.md)). Sin botón tiene 5 s para empezar a hablar. «Hey, Buddy» puede ser una falsa alarma, por ejemplo de un televisor. Aun así, y también tras una respuesta, cuenta como que hay alguien. El aviso de un temporizador o de un recordatorio se aparta mientras escucha, y solo se va si entendió algo y llega `brain.owner`. Un toque de menos de 100 ms no publica nada |
+| `voice.listening` | — | voice | el micro está abierto para alguien: mantiene el botón, dijo «Hey, Buddy» (`BUDDY_WAKE_WORD`), o el buddy acaba de responderle (`voice.follow_up` en los [ajustes](config-api.md)). Sin botón tiene 5 s para empezar a hablar. Tras una respuesta, medio segundo antes suena un tono que sube (`voice.cues`). «Hey, Buddy» puede ser una falsa alarma, por ejemplo de un televisor. Aun así, y también tras una respuesta, cuenta como que hay alguien. El aviso de un temporizador o de un recordatorio se aparta mientras escucha, y solo se va si entendió algo y llega `brain.owner`. Un toque de menos de 100 ms no publica nada |
 | `voice.thinking` | — | voice | soltaste el botón, o callaste un segundo si no lo usaste, y empieza la espera. A la vez suenan dos notas cortas. Si se entendió algo, sigue `brain.owner` y desde ahí mandan los `brain.*` |
-| `voice.idle` | — | voice | acabó **sin llegar a preguntar**. Detrás va `voice.error`, salvo si el micro se abrió sin botón y nadie habló, si lo que oyó tras una respuesta no tenía palabras, o si alguien pulsó el botón |
+| `voice.idle` | — | voice | acabó **sin llegar a preguntar**. Detrás va `voice.error`, salvo si el micro se abrió sin botón y nadie habló, si lo que oyó tras una respuesta no tenía palabras, o si alguien pulsó el botón. En esos dos primeros casos, tras una respuesta, después suena un tono que baja (`voice.cues`). Si el micrófono no da sonido tras una respuesta, no se publica ni esto ni `voice.listening`, aunque suenen los dos tonos |
 | `voice.error` | `offline` \| `no_key` \| `auth` \| `rate_limit` \| `plan` \| `timeout` \| `bad_reply` \| `unheard` | voice | por qué. `unheard`: todo funcionó y no había palabras. `plan`: no queda crédito, o el plan no incluye lo pedido |
 
 `main` los escucha para poner la cara que el pack tiene para esos momentos y
@@ -294,8 +294,9 @@ y estado.*
 3. **`time.synced` no tiene suscriptor**, a propósito. Quien necesita la hora la
    pide con `clock_local()`, que dice si todavía no se sabe: un evento se puede
    perder.
-4. **`config.changed` tampoco.** El cerebro pide la configuración en cada
-   pregunta, a propósito: un evento se puede perder con la cola llena.
+4. **De `config.changed` no depende nada.** El cerebro pide la configuración en cada
+   pregunta, a propósito: un evento se puede perder con la cola llena. Solo lo escucha
+   `voice`, para hacer sonar una vez los tonos de `voice.cues` cuando cambian.
 
 ## Añadir un evento — checklist
 

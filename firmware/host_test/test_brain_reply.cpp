@@ -116,6 +116,22 @@ int main() {
     failures++;
   }
 
+  // Whether it waits for them is not for the bus, and is remembered like the actions.
+  const auto waits = [&](const char* what, const char* text, bool expected, const char* turn) {
+    buddy::OwnerReply w;
+    if (!buddy::take_actions(text, act, &w) || w.waits != expected ||
+        w.event.find("waits") != std::string::npos || w.turn != turn) {
+      printf("FAIL %s: waits=%d event=%s turn=%s\n", what, w.waits, w.event.c_str(), w.turn.c_str());
+      failures++;
+    }
+  };
+  waits("it waits", R"({"utterance":"Te escucho.","waits":true,"actions":[]})", true,
+        R"({"utterance":"Te escucho.","waits":true,"actions":[]})");
+  waits("it does not", R"({"utterance":"Va.","waits":false})", false, R"({"utterance":"Va.","waits":false})");
+  waits("not a yes", R"({"utterance":"Va.","waits":"true"})", false, R"({"utterance":"Va.","waits":"true"})");
+  waits("it failed, and waits for nothing", R"({"utterance":"¿Va?","waits":true,"actions":[{"do":"timer","value":"5"}]})",
+        false, R"({"utterance":"No pude.","waits":true,"actions":[{"do":"timer","value":"5"}]})");
+
   // Out of memory: the turn is whole or is empty, and nothing leaks.
   cJSON_Hooks hooks = {scarce_malloc, free};
   cJSON_InitHooks(&hooks);

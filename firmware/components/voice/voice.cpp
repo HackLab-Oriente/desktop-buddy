@@ -65,15 +65,21 @@ constexpr size_t kBeforeCalled = 4;
 constexpr size_t kMaxCalledFrames = kMicRate * 15;
 // The INMP441 takes a quarter of a second to give sound after its clock starts.
 constexpr int kMicStartMs = 300;
+// From a clock that stopped for a moment, as it does when the speaker takes the port, it
+// takes 2^14 ticks of it by its datasheet: 16 ms. This is that and what a click lasts.
+constexpr int kMicWakeMs = 64;
 
 // A button bounces, and so does a wire held against GND by hand.
 constexpr int kPressMs = 30;
 constexpr size_t kReleaseChunks = 3;
 constexpr size_t kPressChunks = 2;
 
-// The driver queues six buffers of 240 frames, 90 ms at 16 kHz. Muting before
-// they are out cuts the last word.
-constexpr int kDrainMs = 100;
+// The driver queues six buffers of 240 frames: 90 ms at 16 kHz, and 60 at the higher
+// rate. Muting before they are out cuts the last word.
+constexpr int drain_ms(int rate) { return 6 * 240 * 1000 / rate + 10; }
+
+// Between the last word and the sound that says that it still listens.
+constexpr int kBreathMs = 60;
 
 // A usual answer whole. While it does not fit nobody reads the socket, and what
 // arrives waits in WiFi buffers.
@@ -105,6 +111,9 @@ std::atomic<uint32_t> s_turn{0};
 std::atomic<size_t> s_frames{0};
 std::atomic<bool> s_recorded{true};
 std::atomic<bool> s_follow_up{false};   // it goes on after an answer, without the button
+std::atomic<bool> s_only_noise{false};  // one of those had no words, and nobody was told
+std::atomic<bool> s_new_cue{false};     // chosen just now, and to be heard once
+const Cue* s_cue = nullptr;             // the one there was, for the bus only
 
 // What it hears while nobody talks to it. For voice_task only.
 bool s_wake = false;   // it knows the wake word
@@ -112,6 +121,7 @@ int16_t* s_room = nullptr;   // where s_last is
 LastSound s_last;
 TalkGate s_gate;
 int64_t s_mic_us = 0;   // when the microphone opened
+int s_mic_ms = kMicStartMs;   // and what it takes from there
 int s_follow_ups = 0;   // since the button or the word
 
 // What speech_task has to do. The last sentence wins: nobody wants to hear an
@@ -154,6 +164,8 @@ int ms_since(int64_t start_us) {
 }
 
 // ===== audio =====
+
+float dbfs(int sample) { return 20.0f * std::log10(static_cast<float>(sample) / 32768.0f); }
 
 void amp(bool on) {
   gpio_set_level(static_cast<gpio_num_t>(s_cfg.pins.amp_sd), on);
@@ -246,26 +258,60 @@ bool speaker_on(int rate) {
 }
 
 // `cuttable`: the button going down means somebody wants to talk.
-void speaker_off(bool cuttable) {
-  for (int ms = 0; ms < kDrainMs && !(cuttable && ptt_held()); ms += 10) vTaskDelay(pdMS_TO_TICKS(10));
+void speaker_off(bool cuttable, int rate = kMicRate) {
+  for (int ms = 0; ms < drain_ms(rate) && !(cuttable && ptt_held()); ms += 10) vTaskDelay(pdMS_TO_TICKS(10));
   amp(false);
   close(s_tx);
+}
+
+// `total` samples of a sound, with the speaker on.
+template <typename Sample>
+void sound(int total, bool cuttable, Sample sample) {
+  int16_t out[128];
+  for (int i = 0; i < total && !(cuttable && ptt_held());) {
+    size_t n = 0, wrote = 0;
+    while (n < std::size(out) && i < total) out[n++] = sample(i++);
+    i2s_channel_write(s_tx, out, n * sizeof *out, &wrote, 1000);
+  }
 }
 
 // While what was said is already on its way to be understood.
 void confirm(bool cuttable) {
   if (!speaker_on(kMicRate)) return;
-  int16_t out[128];
-  constexpr int kTotal = chirp_samples(kMicRate);
-  for (int i = 0; i < kTotal && !(cuttable && ptt_held());) {
-    size_t n = 0, wrote = 0;
-    while (n < std::size(out) && i < kTotal) out[n++] = chirp(i++, kMicRate);
-    i2s_channel_write(s_tx, out, n * sizeof *out, &wrote, 1000);
-  }
+  sound(chirp_samples(kMicRate), cuttable, [](int i) { return chirp(i, kMicRate); });
   speaker_off(cuttable);
 }
 
-float dbfs(int sample) { return 20.0f * std::log10(static_cast<float>(sample) / 32768.0f); }
+// Right after the last word, in the turn of the speaker that it had: to open it again
+// would be half a second more of a microphone that hears nothing.
+void say_it_listens(const Cue& cue, int rate) {
+  const int breath = rate * kBreathMs / 1000;
+  s_cfg.voice_level(dbfs(1));   // a mouth that stayed open would be talking
+  sound(breath + cue_samples(cue.opens, rate), true, [&cue, breath, rate](int i) {
+    return i < breath ? int16_t{0} : cue_sample(cue.opens, cue.timbre, i - breath, rate);
+  });
+}
+
+// It takes the microphone, which voice_task opens again: for half a second it hears
+// nobody, not even the wake word.
+void say_it_stopped() {
+  const Cue* cue = cue_named(s_cfg.cues());
+  if (!cue || ptt_held() || !speaker_on(kMicRate)) return;
+  sound(cue_samples(cue->closes, kMicRate), true,
+        [cue](int i) { return cue_sample(cue->closes, cue->timbre, i, kMicRate); });
+  speaker_off(true);
+}
+
+// The owner chose another one: both, to hear them where they will sound. A sentence that
+// comes now waits for a second.
+void try_cue() {
+  const Cue* cue = cue_named(s_cfg.cues());
+  if (!cue || !s_cfg.aloud() || ptt_held() || !speaker_on(kMicRate)) return;
+  say_it_listens(*cue, kMicRate);
+  sound(kMicRate / 2, true, [](int) { return int16_t{0}; });
+  speaker_off(true);
+  say_it_stopped();
+}
 
 void log_level(size_t frames, const Level& level) {
   if (level.peak == 0)
@@ -285,6 +331,7 @@ void begin_turn(size_t frames, bool follow_up) {
     s_recorded = false;
     s_hear = true;
     s_follow_up = follow_up;
+    s_only_noise = false;
     s_waiting = false;
     s_say.clear();
     be_silent();   // one may have started since the press
@@ -357,6 +404,10 @@ bool hear_room(Level& piece) {
   return true;
 }
 
+// Whether that piece says anything: until then the microphone gives zeros, and one of
+// those would be a very quiet room.
+bool mic_awake(const Level& piece) { return ms_since(s_mic_us) >= s_mic_ms && piece.peak > 0; }
+
 // The end of a timer does not wait for somebody who was not asked to talk.
 bool has_notice() {
   std::lock_guard<std::mutex> lock(s_mu);
@@ -364,9 +415,9 @@ bool has_notice() {
 }
 
 // Somebody said the wake word, or heard an answer that they may want to go on after.
-// Nothing leaves the board until they talk, and the button is still first. No sound
-// says that it listens: the port would have to turn around, and what they say in that
-// half a second would be lost.
+// Nothing leaves the board until they talk, and the button is still first. After the
+// wake word no sound says that it listens: the port would have to turn around, and what
+// they say in that half a second would be lost. After an answer, play() said it.
 void wait_for_voice(bool follow_up) {
   {
     std::lock_guard<std::mutex> lock(s_mu);
@@ -377,6 +428,7 @@ void wait_for_voice(bool follow_up) {
     // After an answer nobody called it, so whatever else there is to say goes first.
     if (follow_up && (!s_say.empty() || !s_notice.empty())) return;
     s_waiting = true;
+    s_only_noise = false;   // of a turn before this one
   }
   bus().publish("voice.listening");
 
@@ -407,12 +459,16 @@ void wait_for_voice(bool follow_up) {
            static_cast<unsigned>(pieces * kChunk * 1000 / kMicRate), dbfs(level.peak), s_gate.floor(),
            s_gate.loud(), s_gate.voice());
   if (!talking) {
+    // Not over the button, which opens it again, nor before a sentence.
+    bool tell = follow_up && pressed < kPressChunks;
     {
       std::lock_guard<std::mutex> lock(s_mu);
       s_waiting = false;
+      tell = tell && s_say.empty() && s_notice.empty();
     }
     xTaskNotifyGive(s_speech);   // what waited to be said
     bus().publish("voice.idle");
+    if (tell) say_it_stopped();
     if (s_wake) wake_reset();
     return;
   }
@@ -429,20 +485,40 @@ void listen() {
     vTaskDelay(pdMS_TO_TICKS(10));
     return;
   }
-  if (ms_since(s_mic_us) < kMicStartMs) return;
+  if (!mic_awake(piece)) return;
   s_gate.room(dbfs(piece.peak));
   if (!s_wake || !wake_heard(s_last.last())) return;
   ESP_LOGI(TAG, "the wake word");
   wait_for_voice(false);
 }
 
+// It said that it would listen and it can not: the falling sound, if nothing is on its
+// way to being said.
+void take_it_back() {
+  std::lock_guard<std::mutex> lock(s_mu);
+  s_only_noise = !s_busy && s_playback == Playback::kSilent;
+}
+
 // After an answer, as soon as the microphone gives sound again.
 void listen_for_more() {
-  for (int misses = 0; ms_since(s_mic_us) < kMicStartMs && misses < 10;) {
+  Level all, piece;
+  int misses = 0;
+  do {
     if (ptt_held()) return;
-    Level piece;
+    piece = {};
     if (!hear_room(piece)) misses++;
+    all.add(piece);
+  } while (!mic_awake(piece) && misses < 10 && ms_since(s_mic_us) < kMicStartMs);
+  if (!mic_awake(piece)) {
+    // A loose wire gives zeros for ever: nothing else would sound meanwhile, and once it
+    // touches again it would listen to somebody whom nobody asked.
+    ESP_LOGW(TAG, "the microphone gives nothing after %d ms", ms_since(s_mic_us));
+    take_it_back();
+    return;
   }
+  // A click here would be louder than the room.
+  ESP_LOGI(TAG, "the microphone is back after %d ms: peak %.0f dBFS", ms_since(s_mic_us),
+           dbfs(std::max(all.peak, 1)));
   wait_for_voice(true);
 }
 
@@ -453,8 +529,20 @@ bool ready_to_play(int prebuffer_ms = kPrebufferMs) {
          xStreamBufferBytesAvailable(s_stream) >= static_cast<size_t>(s_rate * 2 / 1000 * prebuffer_ms);
 }
 
+// That goes before listening to somebody who was not asked to talk.
+bool more_to_say() {
+  std::lock_guard<std::mutex> lock(s_mu);
+  return !s_say.empty() || !s_notice.empty();
+}
+
+// Once, and not if there are words on their way.
+bool ended_in_noise() {
+  std::lock_guard<std::mutex> lock(s_mu);
+  return s_only_noise.exchange(false) && s_say.empty() && s_notice.empty();
+}
+
 // Until the sentence ends or the button goes down: you want to talk over it. True if
-// they heard all of it and may want to go on.
+// they heard all of it and it listens now, because they may want to go on.
 bool play() {
   bool whole = false;
   const int rate = s_rate;
@@ -492,9 +580,11 @@ bool play() {
                  s_times.speaking.load(), turn_ms());
       i2s_channel_write(s_tx, in, n * sizeof *in, &wrote, 1000);
     }
-    speaker_off(true);
+    // In this order: speech_task takes the next sentence and says no, together.
+    whole = whole && s_follow_ups < kMaxFollowUps && !more_to_say() && s_goes_on;
+    if (const Cue* cue = whole ? cue_named(s_cfg.cues()) : nullptr) say_it_listens(*cue, rate);
+    speaker_off(true, rate);
   }
-  whole = whole && s_goes_on;   // before the next sentence can begin
   be_silent();
   return whole;
 }
@@ -504,11 +594,23 @@ void voice_task(void*) {
   for (;;) {
     // Open all the time and not only on a press: see kMicStartMs.
     if (!s_rx) {
-      if (!open(s_rx, kMicRate, true)) {
+      bool opened = open(s_rx, kMicRate, true);
+      for (int tries = 0; !opened && more && tries < 6; tries++) {   // they are about to talk
+        vTaskDelay(pdMS_TO_TICKS(50));
+        opened = open(s_rx, kMicRate, true);
+      }
+      if (!opened) {
+        // Or it would listen whenever it opens, to somebody who is not talking to it. And
+        // it says so now: the sound does not need the microphone.
+        if (std::exchange(more, false)) {
+          take_it_back();
+          if (ended_in_noise()) say_it_stopped();
+        }
         vTaskDelay(pdMS_TO_TICKS(1000));
         continue;
       }
       s_mic_us = esp_timer_get_time();
+      s_mic_ms = kMicWakeMs;   // the first time is in setup()
       s_last.clear();
       if (s_wake) wake_reset();
     }
@@ -526,7 +628,12 @@ void voice_task(void*) {
       }
       record(pressed_us);
     } else if (ready_to_play()) {
-      more = play() && s_follow_ups < kMaxFollowUps;
+      s_only_noise = false;   // a sentence says more than a sound
+      more = play();
+    } else if (ended_in_noise()) {
+      say_it_stopped();
+    } else if (s_new_cue.exchange(false)) {
+      try_cue();
     } else {
       listen();
     }
@@ -557,8 +664,10 @@ void hear_turn(uint32_t turn) {
   while (!s_recorded && !stale()) vTaskDelay(pdMS_TO_TICKS(20));
   if (stale()) return;
   if (text && text->empty()) {
-    if (s_follow_up) {   // a noise, and nobody is waiting
+    if (s_follow_up) {   // a noise, or somebody it did not understand
       bus().publish("voice.idle");
+      std::lock_guard<std::mutex> lock(s_mu);
+      s_only_noise = !stale();   // or it would sound after the turn that took its place
       return;
     }
     reason = voice_error::kUnheard;
@@ -615,7 +724,6 @@ bool say(const std::string& text) {
     xStreamBufferReset(s_stream);
     s_rate = speech_rate(access.provider);
     s_sounded = false;
-    s_goes_on = false;
     s_cfg.voice_on(true);
     s_playback = Playback::kFilling;
   }
@@ -708,6 +816,9 @@ void speech_task(void*) {
         notice = !hear && !s_waiting && !s_notice.empty();
         if (!hear && !s_waiting) text = std::exchange(notice ? s_notice : s_say, {});
         s_busy = hear || !text.empty();
+        // The one that sounds may be an answer still: this one comes after it, and
+        // not a microphone. And it says more than a sound.
+        if (!text.empty()) s_goes_on = s_only_noise = false;
       }
       if (hear) {
         hear_turn(turn);
@@ -790,6 +901,11 @@ bool voice_start(const VoiceConfig& cfg) {
     ESP_LOGE(TAG, "no audio");
     return false;
   }
+  s_cue = cue_named(s_cfg.cues());
+  bus().subscribe("config.changed", [](const Event&) {
+    const Cue* now = cue_named(s_cfg.cues());
+    if (std::exchange(s_cue, now) != now) s_new_cue = true;
+  });
   bus().subscribe("speech.say", [](const Event& ev) {
     if (!s_cfg.aloud()) return;   // it is on the screen
     {

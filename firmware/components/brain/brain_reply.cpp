@@ -37,11 +37,14 @@ bool take_actions(const char* text, const std::function<std::string(const cJSON*
     return false;
   }
   cJSON* actions = cJSON_DetachItemFromObjectCaseSensitive(reply, "actions");
+  cJSON* waits = cJSON_DetachItemFromObjectCaseSensitive(reply, "waits");
+  out->waits = cJSON_IsTrue(waits);
   if (cJSON_GetArraySize(actions) > 0) {
     const std::string failed = act(actions);
     if (!failed.empty()) {
       cJSON_DeleteItemFromObjectCaseSensitive(reply, "utterance");
       cJSON_AddStringToObject(reply, "utterance", failed.c_str());
+      out->waits = false;   // those were other words
     }
   }
   const cJSON* words = cJSON_GetObjectItemCaseSensitive(reply, "utterance");
@@ -53,6 +56,7 @@ bool take_actions(const char* text, const std::function<std::string(const cJSON*
     return text;
   };
   out->event = print();
+  if (waits && !cJSON_AddItemToObject(reply, "waits", waits)) cJSON_Delete(waits);
   if (!actions || cJSON_AddItemToObject(reply, "actions", actions)) out->turn = print();
   else cJSON_Delete(actions);
   cJSON_Delete(reply);

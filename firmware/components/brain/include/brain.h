@@ -96,10 +96,12 @@ void brain_new_talk();
 struct OwnerAnswer {
   enum class State { kUnknown, kWaiting, kSaid, kFailed } state = State::kUnknown;
   std::string text;   // the words, or one of brain_error
+  bool waits = false;   // it expects the owner to go on
 };
 // Of the last few questions.
 OwnerAnswer brain_owner_answer(uint32_t id);
 // Whether these are the words that answered it, whole: a long answer is not kept whole.
-bool brain_owner_said(uint32_t id, const std::string& words);
+// `waits` says whether they expect the owner to go on.
+bool brain_owner_said(uint32_t id, const std::string& words, bool* waits);
 
 }  // namespace buddy

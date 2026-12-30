@@ -173,9 +173,10 @@ int main() {
 
   using buddy::follows_up;
   for (const char* asks : {"¿Y tú?", "¿Y tú? ", "¿Qué?!", "(¿sí?)", "¿Seguro? \xF0\x9F\x98\x8A", "«¿Quién?»"})
-    check(follows_up("question", asks) && follows_up("always", asks) && !follows_up("off", asks), asks);
+    check(follows_up("question", asks, false) && follows_up("always", asks, false) && !follows_up("off", asks, true), asks);
   for (const char* says : {"", "Listo.", "¿Sabes? Yo no.", "¿Té? 3", "¿Té? ñ", "Как дела? Да.", "\xF0\x9F\x98\x8A"})
-    check(!follows_up("question", says) && follows_up("always", says) && !follows_up("off", says), says);
+    check(!follows_up("question", says, false) && follows_up("question", says, true) &&
+              follows_up("always", says, false) && !follows_up("off", says, true), says);
 
   // The last pieces, oldest first.
   constexpr size_t kPiece = 4, kPieces = 3;

@@ -58,6 +58,7 @@ WWW(memory_html_gz);
 WWW(memory_js_gz);
 WWW(zone_js_gz);
 WWW(clocks_js_gz);
+WWW(cues_js_gz);
 WWW(personality_html_gz);
 WWW(personality_js_gz);
 WWW(personality_css_gz);
@@ -240,6 +241,7 @@ const Asset kAssets[] = {
     {"/memory.js", kJs, memory_js_gz_start, memory_js_gz_end},
     {"/zone.js", kJs, zone_js_gz_start, zone_js_gz_end},
     {"/clocks.js", kJs, clocks_js_gz_start, clocks_js_gz_end},
+    {"/cues.js", kJs, cues_js_gz_start, cues_js_gz_end},
     {"/personality.js", kJs, personality_js_gz_start, personality_js_gz_end},
     {"/packfile.js", kJs, packfile_js_gz_start, packfile_js_gz_end},
     {"/packcheck.js", kJs, packcheck_js_gz_start, packcheck_js_gz_end},
@@ -587,6 +589,7 @@ esp_err_t get_config(httpd_req_t* req) {
   cJSON_AddStringToObject(voice, "stt", config.stt.c_str());
   cJSON_AddStringToObject(voice, "tts", config.tts.c_str());
   cJSON_AddStringToObject(voice, "follow_up", config.follow_up.c_str());
+  cJSON_AddStringToObject(voice, "cues", config.voice_cues.c_str());
   cJSON_AddStringToObject(voice, "answers", config.voice_answers.c_str());
   const auto provider = [voice](const char* name, const std::string& key, const std::string& id,
                                 const std::string& packs) {

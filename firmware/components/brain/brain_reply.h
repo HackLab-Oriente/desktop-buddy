@@ -28,6 +28,7 @@ std::string cut_text(const std::string& text, size_t max);
 struct OwnerReply {
   std::string event;
   std::string words;
+  bool waits = false;   // Claude expects them to go on: of no use to a pack, so not in the event
   // What to remember of it: the event with its actions back. Without them, Claude
   // would learn from its own answers to announce a timer and not set it. Empty when there was no memory for it.
   std::string turn;

@@ -29,8 +29,11 @@ pequeño:
 
 ```
 device → brain:  { event, personality_context, sensor_snapshot, conversation?, user_input? }
-brain → device:  { utterance?, emotion, actions[] }        (streamed)
+brain → device:  { utterance?, emotion, actions[], waits? }  (streamed)
 ```
+
+`waits` solo va en las respuestas al dueño: dice si el buddy espera que le contesten, y
+entonces el micrófono se vuelve a abrir. Sin él, solo cuenta una pregunta al final.
 
 La conversación es del dispositivo: él la guarda, la manda y decide cuándo se olvida.
 El cerebro no recuerda nada entre una petición y otra.
@@ -225,7 +228,8 @@ entrenamiento o usar **microWakeWord** (lo que usa Home Assistant Voice PE):
 entrenable por nosotros, corre en el S3.
 
 Después de responder también puede seguir escuchando sin botón, siempre o solo si
-terminó con una pregunta (`voice.follow_up` en los [ajustes](config-api.md)).
+espera una respuesta (`voice.follow_up` en los [ajustes](config-api.md)). Un tono
+que sube dice que escucha, y uno que baja, que ya no (`voice.cues`).
 
 La v2 reabre los problemas que PTT borró. Sin botón, el fin de frase lo decide el
 volumen: un segundo de silencio, con un tope de 15 s (`talk_gate.h`). Silencio es lo
