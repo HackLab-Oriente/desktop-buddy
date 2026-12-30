@@ -316,8 +316,7 @@ form select {
 }
 
 .board [data-piece="base"],
-.board [data-piece="boot"],
-.board [data-piece="voice"] {
+.board [data-piece="boot"] {
   cursor: default;
 }
 
@@ -338,8 +337,10 @@ form select {
   text-align: center;
 }
 
+/* Over the board, also where that has a layer of its own */
 svg.wires {
   position: absolute;
+  z-index: 1;
   inset: 0;
   width: 100%;
   height: 100%;
@@ -355,6 +356,8 @@ svg.wires path {
 
 svg.wires circle {
   fill: var(--ink);
+  stroke: var(--paper);
+  stroke-width: 1.5;
 }
 
 svg.wires .on path {
@@ -383,8 +386,21 @@ svg.wires .on path {
   text-decoration: none;
 }
 
-.row:disabled {
-  opacity: 1;
+a.row[href] b::after {
+  content: " ›";
+  font-weight: 400;
+}
+
+a.row[href]:hover b,
+.settings .parts a:hover b,
+.back:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.changed b::before {
+  content: "• ";
+  color: var(--focus);
 }
 
 .row small {
@@ -399,17 +415,6 @@ svg.wires .on path {
 
 .value {
   overflow-wrap: anywhere;
-}
-
-.action {
-  margin-top: 3px;
-  font-size: 15px;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-.part form {
-  padding-top: 10px;
 }
 
 .icon {
@@ -532,24 +537,411 @@ svg.wires .on path {
     line-height: 1.3;
   }
 
-  .action {
-    grid-area: 1 / 2 / 3 / 3;
-    margin: 0;
+  a.row[href] b::after {
+    content: none;
   }
 
-  .part form {
-    grid-column: 1 / -1;
-    padding-bottom: 10px;
+  a.row[href]::after {
+    content: "›";
+    grid-area: 1 / 2 / 3 / 3;
+    color: var(--muted);
+    font-size: 22px;
   }
 
   #part-device { order: 1; }
   #part-wifi { order: 2; }
   #part-brain { order: 3; }
-  #part-leds { order: 4; }
-  #part-reflexes { order: 5; }
-  #part-auth { order: 6; }
-  #part-boot { order: 7; }
-  #part-voice { order: 8; }
+  #part-voice { order: 4; }
+  #part-auth { order: 5; }
+  #part-boot { order: 6; }
+  #part-leds { order: 7; }
+  #part-reflexes { order: 8; }
+}
+
+/* One of the parts: the same board, small, over the list of them, as in Actions */
+.settings {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  align-items: start;
+  gap: 24px 56px;
+  padding-bottom: 24px;
+}
+
+.back {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 14px;
+  text-decoration: none;
+}
+
+.back .board,
+.back .board [data-piece] {
+  cursor: pointer;
+}
+
+.settings .parts a {
+  min-height: 60px;
+  padding: 6px 0;
+}
+
+.settings .parts b {
+  font-weight: inherit;
+}
+
+.settings .parts small {
+  line-height: 1.3;
+}
+
+.settings .parts .error {
+  color: var(--error);
+}
+
+.settings h2 {
+  margin-bottom: 20px;
+  font-size: 24px;
+  line-height: 1.2;
+}
+
+.settings h2:focus {
+  outline: 0;
+}
+
+.settings h2 ~ p {
+  margin: -12px 0 20px;
+}
+
+.settings .lead {
+  color: var(--muted);
+}
+
+.settings p:empty {
+  display: none;
+}
+
+.settings form {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr));
+  align-items: start;
+  gap: 32px 56px;
+}
+
+.group {
+  display: grid;
+  align-content: start;
+  gap: 26px;
+  max-width: 520px;
+}
+
+.group h3 {
+  padding-top: 10px;
+  border-top: 1.5px solid var(--ink);
+  font-size: 17px;
+}
+
+/* In sight however long the part is, and only with something to save or to say */
+.settings .save {
+  position: sticky;
+  bottom: 0;
+  grid-column: 1 / -1;
+  min-height: 65px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+  background: var(--paper);
+}
+
+.settings .save.empty {
+  visibility: hidden;
+}
+
+.field-of {
+  display: grid;
+  gap: 7px;
+}
+
+.top {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 26px;
+  font-size: 15px;
+}
+
+.note {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.settings input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+.saved {
+  margin-left: auto;
+  padding-right: 14px;
+  color: var(--muted);
+}
+
+.link {
+  flex: none;
+  min-height: 44px;
+  margin: -9px 0;
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.more {
+  display: flex;
+  gap: 20px;
+}
+
+.more .link {
+  margin: 0;
+  font-size: 15px;
+}
+
+.where {
+  justify-self: start;
+  font-size: 15px;
+  text-underline-offset: 3px;
+}
+
+/* A circle of 20 px, and 44 to touch */
+.info {
+  position: relative;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin: -9px 0 -9px -8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: italic 700 13px/1 Georgia, serif;
+}
+
+.info::before {
+  content: "";
+  position: absolute;
+  inset: 12px;
+  border: 1.5px solid;
+  border-radius: 50%;
+}
+
+.info:hover,
+.info[aria-expanded="true"] {
+  color: var(--ink);
+}
+
+.info[aria-expanded="true"]::before {
+  border-width: 3px;
+}
+
+/* One of a few, all in sight */
+.choice {
+  display: flex;
+  gap: 1.5px;
+  border: 1.5px solid var(--line);
+  border-radius: 3px;
+  background: var(--line);
+}
+
+.choice label {
+  position: relative;
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 4px 6px;
+  background: var(--field);
+  font-weight: 400;
+  line-height: 1.2;
+  text-align: center;
+  cursor: pointer;
+}
+
+.choice input {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.choice label:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.choice label:has(:checked) {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.choice label:has(:focus-visible) {
+  z-index: 1;
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.choice .plays::after {
+  content: "";
+  border: solid transparent;
+  border-width: 5px 0 5px 8px;
+  border-left-color: currentColor;
+}
+
+/* Five do not fit in a line. */
+.choice.many {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+.many label {
+  grid-column: span 2;
+}
+
+.many label:nth-child(n + 4) {
+  grid-column: span 3;
+}
+
+.to-list {
+  display: none;
+}
+
+@media (max-width: 940px) {
+  .settings {
+    grid-template-columns: 180px minmax(0, 1fr);
+    gap: 24px 32px;
+  }
+}
+
+/* From the board to a part: it shrinks into its corner and the labels go to the list.
+   Only between those two, which is what data-way says: with these names all the time,
+   coming from another page would wait for it too. */
+@media (min-width: 641px) {
+  [data-way] .board { view-transition-name: board; }
+  [data-way] svg.wires { view-transition-name: wires; }
+  [data-way] #section { view-transition-name: section; }
+  [data-way] :is(#part-device, #go-device) { view-transition-name: device; }
+  [data-way] :is(#part-wifi, #go-wifi) { view-transition-name: wifi; }
+  [data-way] :is(#part-brain, #go-brain) { view-transition-name: brain; }
+  [data-way] :is(#part-voice, #go-voice) { view-transition-name: voice; }
+  [data-way] :is(#part-auth, #go-auth) { view-transition-name: auth; }
+
+  [data-way]::view-transition-group(*) {
+    animation-duration: 420ms;
+    animation-timing-function: cubic-bezier(0.3, 0, 0.1, 1);
+  }
+
+  /* The text is not stretched: one leaves before the other comes, and the lines wait
+     for what they join. */
+  [data-way]::view-transition-old(*) {
+    width: auto;
+    height: auto;
+    animation: leave 90ms both;
+  }
+
+  [data-way]::view-transition-new(*) {
+    width: auto;
+    height: auto;
+    animation: appear 200ms 200ms both;
+  }
+
+  [data-way]::view-transition-new(wires) {
+    animation: appear 180ms 400ms both;
+  }
+
+  [data-way]::view-transition-new(section) {
+    animation: arrive 240ms 300ms both ease-out;
+  }
+
+  [data-way]::view-transition-old(root),
+  [data-way]::view-transition-new(root) {
+    animation-duration: 180ms;
+    animation-delay: 0s;
+  }
+
+  [data-way]::view-transition-old(board) {
+    display: none;
+  }
+
+  [data-way]::view-transition-new(board) {
+    width: 100%;
+    height: 100%;
+    animation: none;
+  }
+}
+
+@keyframes appear {
+  from { opacity: 0; }
+}
+
+@keyframes leave {
+  to { opacity: 0; }
+}
+
+@keyframes arrive {
+  from { opacity: 0; transform: translateY(10px); }
+}
+
+/* A phone: the part comes from the right, and goes back there */
+@media (max-width: 640px) {
+  .settings {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .aside {
+    display: none;
+  }
+
+  .to-list {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    text-underline-offset: 3px;
+  }
+
+  .settings .save {
+    margin: 0 -16px;
+    padding: 10px 16px;
+  }
+
+  .group {
+    max-width: none;
+  }
+
+  [data-way] #main { view-transition-name: main; }
+
+  [data-way]::view-transition-old(main),
+  [data-way]::view-transition-new(main) {
+    animation: 240ms cubic-bezier(0.3, 0, 0.1, 1) both;
+  }
+
+  [data-way="in"]::view-transition-old(main) { animation-name: to-left; }
+  [data-way="in"]::view-transition-new(main) { animation-name: from-right; }
+  [data-way="out"]::view-transition-old(main) { animation-name: to-right; }
+  [data-way="out"]::view-transition-new(main) { animation-name: from-left; }
+}
+
+@keyframes to-left {
+  to { opacity: 0; transform: translateX(-24%); }
+}
+
+@keyframes from-left {
+  from { opacity: 0; transform: translateX(-24%); }
+}
+
+@keyframes to-right {
+  to { opacity: 0; transform: translateX(100%); }
+}
+
+@keyframes from-right {
+  from { opacity: 0; transform: translateX(100%); }
 }
 
 /* Reflexes: the text, and behind it the same text in colour */

@@ -4,8 +4,8 @@
 |---|---|---|
 | Un código QR | No tiene red guardada, o la última que pusiste no conectó | [Conéctalo al WiFi](wifi.md) |
 | Escaneaste el QR y no se abre la página | El teléfono no detectó el portal. Pasa en algunos Android | Abre `http://192.168.4.1/setup` |
-| «Todavía no tengo cerebro.» | No tiene clave de API | Abre `http://` + la IP del buddy + `/settings` desde tu misma red y escríbela |
-| «Mi clave no sirve.» | El servicio rechazó la clave de API | Escríbela otra vez en `/settings` |
+| «Todavía no tengo cerebro.» | No tiene clave de API | Abre `http://` + la IP del buddy + `/settings#cerebro` desde tu misma red y escríbela |
+| «Mi clave no sirve.» | El servicio rechazó la clave de API | Escríbela otra vez en `/settings#cerebro` |
 | «No pude pensar eso.», al acercar una tarjeta | No hay internet, o el servicio no respondió | Revisa la red e inténtalo de nuevo |
 | Seis números bajo la palabra «PIN» | Alguien en tu red quiere cambiar algo desde la página | Si eres tú, escríbelos ahí. Si no, no hagas nada: se van en dos minutos |
 | La página dice «Demasiados intentos» | Se escribió mal el PIN o la contraseña cinco veces | Espera un minuto |
