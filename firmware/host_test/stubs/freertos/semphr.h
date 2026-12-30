@@ -12,6 +12,7 @@ inline SemaphoreHandle_t xSemaphoreCreateBinary() {
   static FakeSemaphore one;
   return &one;
 }
+inline void vSemaphoreDelete(SemaphoreHandle_t) {}
 inline void xSemaphoreGive(SemaphoreHandle_t s) {
   std::lock_guard<std::mutex> lock(s->mu);
   s->given = true;

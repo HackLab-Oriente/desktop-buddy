@@ -22,14 +22,57 @@
 
   <main class="actions">
     <div id="problem" hidden>
-      <p class="message error">No se pudo leer el reloj del buddy. Revisa que esté encendido y en tu misma red.</p>
+      <p class="message error">No se pudo leer lo que hace el buddy. Revisa que esté encendido y en tu misma red.</p>
       <button id="retry" type="button">Reintentar</button>
     </div>
-    <section aria-labelledby="clock-title">
+
+    <div class="parts" role="navigation" aria-label="Partes de Acciones">
+      <a href="#ahora">Ahora<small id="now-state"></small></a>
+      <a href="#reloj">Reloj<small id="clock-state"></small></a>
+      <a href="#casa">Tu casa<small id="home-state"></small></a>
+    </div>
+
+    <section class="now" id="part-ahora" aria-labelledby="now-title">
+      <form class="ask" id="ask" novalidate>
+        <h2 id="now-title"><label for="ask-text">Pídele algo</label></h2>
+        <div class="asking">
+          <input id="ask-text" type="text" maxlength="240" autocomplete="off" enterkeyhint="send" placeholder="Avísame en diez minutos">
+          <button id="ask-send" type="submit">Pedir</button>
+        </div>
+        <div class="ideas" id="ideas" role="group" aria-label="Ideas"></div>
+        <blockquote id="ask-answer" role="status" hidden></blockquote>
+      </form>
+      <figure class="running-screen" id="countdown" hidden>
+        <svg viewBox="0 0 240 240" role="img" aria-labelledby="screen-title">
+          <title id="screen-title">Los temporizadores en la pantalla del buddy</title>
+          <circle cx="120" cy="120" r="120" fill="#101214"/>
+          <g id="rings"></g>
+          <text class="time" id="screen-left" x="120" y="138"></text>
+        </svg>
+        <figcaption class="hint">Lo que falta, como en su pantalla</figcaption>
+      </figure>
+      <section aria-labelledby="timers-title">
+        <h3 id="timers-title">Temporizadores</h3>
+        <ul class="running" id="timers"></ul>
+        <p class="message error" id="timers-message" role="status"></p>
+      </section>
+      <section aria-labelledby="reminders-title">
+        <h3 id="reminders-title">Recordatorios</h3>
+        <div id="closed" hidden>
+          <p class="hint">Solo quien cuida al buddy puede verlos.</p>
+          <div class="buttons"><button id="open" type="button">Ver los recordatorios</button></div>
+        </div>
+        <ul class="running notes" id="reminders"></ul>
+        <p class="message error" id="reminders-message" role="status"></p>
+        <p class="hint">Se guardan aunque se apague. El aviso se queda en la pantalla hasta que lo toques o le hables.</p>
+      </section>
+    </section>
+
+    <section id="part-reloj" aria-labelledby="clock-title" hidden>
       <h2 id="clock-title">Reloj</h2>
-      <div class="clock">
+      <form class="clock" id="form" novalidate>
         <div class="preview">
-          <svg viewBox="0 0 240 240" role="img" aria-labelledby="preview-title">
+          <svg id="simple" viewBox="0 0 240 240" role="img" aria-labelledby="preview-title">
             <title id="preview-title">La pantalla del buddy con la hora</title>
             <circle cx="120" cy="120" r="118" fill="#101214"/>
             <g id="line">
@@ -43,10 +86,10 @@
               <text id="preview-day" x="120" y="217"></text>
             </g>
           </svg>
-          <canvas id="technical" width="480" height="480" role="img" aria-label="La pantalla del buddy con la hora" hidden></canvas>
+          <canvas id="technical" width="560" height="560" role="img" aria-label="La pantalla del buddy con la hora" hidden></canvas>
           <span class="hint" id="preview-hint"></span>
         </div>
-        <form id="form" novalidate>
+        <div class="when">
           <label for="show">Mostrar el reloj
             <select id="show" disabled>
               <option value="idle">Tras 5 minutos sin usarlo</option>
@@ -59,48 +102,67 @@
             <select id="zone" disabled></select>
             <span class="hint" id="zone-hint"></span>
           </label>
-          <label for="style">Estilo
-            <select id="style" disabled>
-              <option value="line">En una línea</option>
-              <option value="stack">En dos líneas</option>
-              <option value="board">Placa</option>
-              <option value="scope">Osciloscopio</option>
-              <option value="terminal">Terminal</option>
-              <option value="segments">Siete segmentos</option>
-              <option value="binary">Binario</option>
-              <option value="gauge">Instrumento</option>
-              <option value="island">Isla</option>
-              <option value="county">Comarca</option>
-              <option value="mosaic">Azulejos</option>
-              <option value="outbreak">Brote</option>
-            </select>
-          </label>
           <label for="format">Formato
             <select id="format" disabled>
               <option value="24">24 horas</option>
               <option value="12">12 horas</option>
             </select>
           </label>
+        </div>
+        <fieldset class="styles" id="style" disabled>
+          <legend>Estilo</legend>
+        </fieldset>
+        <div class="save">
+          <button id="save" type="submit" disabled>Guardar</button>
           <p class="message" id="message" role="status"></p>
-          <div class="buttons"><button id="save" type="submit" disabled>Guardar</button></div>
-        </form>
-      </div>
+        </div>
+      </form>
     </section>
-    <section aria-labelledby="timers-title">
-      <h2 id="timers-title">En marcha</h2>
-      <ul class="running" id="timers"></ul>
-      <p class="message error" id="timers-message" role="status"></p>
-      <p class="hint">Para poner un temporizador, pídeselo de viva voz si tu buddy tiene micrófono, o abre la terminal y escribe: /pregunta avísame en diez minutos</p>
-    </section>
-    <section aria-labelledby="reminders-title">
-      <h2 id="reminders-title">Recordatorios</h2>
-      <div id="closed" hidden>
-        <p class="message">Solo quien cuida al buddy puede ver sus recordatorios.</p>
-        <button id="open" type="button">Ver los recordatorios</button>
-      </div>
-      <ul class="running notes" id="reminders"></ul>
-      <p class="message error" id="reminders-message" role="status"></p>
-      <p class="hint">Pídeselos igual: «recuérdame mañana a las ocho llamar a mamá». Se guardan aunque se apague. Si estaba apagado a esa hora, te avisa al volver. El aviso se queda en la pantalla hasta que lo toques o le hables.</p>
+
+    <section class="home" id="part-casa" aria-labelledby="home-title" hidden>
+      <h2 id="home-title">Tu casa, con Home Assistant</h2>
+      <p class="lead">Díselo con tus palabras: «prende la luz de la sala», «¿qué luces están encendidas?», «manda la barredora a la base».</p>
+      <form class="ask" id="home-try" novalidate hidden>
+        <label for="home-sentence">Probar una orden o una pregunta</label>
+        <div class="asking">
+          <input id="home-sentence" type="text" maxlength="180" autocomplete="off" enterkeyhint="send" value="qué luces están encendidas">
+          <button id="home-send" type="submit">Enviar</button>
+        </div>
+        <span class="hint">Se ejecuta de verdad, y va tal cual, sin pasar por Claude.</span>
+        <blockquote id="home-answer" role="status" hidden></blockquote>
+      </form>
+      <ol class="steps" id="home-steps" hidden>
+        <li><b>Crea una cuenta para el buddy</b> en Home Assistant, sin permisos de administrador. La clave vale lo mismo que la cuenta.</li>
+        <li><b>Crea su clave</b>: entra con esa cuenta, abre su perfil, pestaña Seguridad, y crea un token de larga duración.</li>
+        <li><b>Quita de Assist</b> los garajes, las puertas y las alarmas. Al buddy le puede hablar cualquiera que esté cerca.</li>
+      </ol>
+      <form id="home-form" novalidate>
+        <label class="full names" for="home-names">Cómo se llaman tus cosas
+          <textarea id="home-names" rows="2" maxlength="400" autocomplete="off" placeholder="Luces: Estudio, Cocina y Lámpara roja. Una barredora, que se llama Rosita." disabled></textarea>
+          <span class="hint">Con los mismos nombres de Home Assistant, para que Claude sepa cuál quieres. No pongas puertas, garajes ni alarmas. Lo puede ver cualquiera en tu red.</span>
+        </label>
+        <h3 class="full">Conexión</h3>
+        <label for="home-address">Dirección
+          <input id="home-address" type="text" inputmode="url" maxlength="120" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="http://192.168.1.20:8123" disabled>
+          <span class="hint">En tu red local. Si la cambias, hay que volver a poner la clave.</span>
+        </label>
+        <label for="home-key">Clave de acceso
+          <input id="home-key" type="password" maxlength="256" autocomplete="off" disabled>
+          <span class="hint" id="home-key-hint"></span>
+        </label>
+        <label for="home-language">Idioma de las órdenes
+          <select id="home-language" disabled>
+            <option value="es">Español</option>
+            <option value="en">Inglés</option>
+          </select>
+          <span class="hint">Home Assistant también contesta en él.</span>
+        </label>
+        <div class="save full">
+          <button id="home-save" type="submit" disabled>Guardar</button>
+          <button id="home-remove" type="button" hidden>Quitar Home Assistant</button>
+          <p class="message" id="home-message" role="status"></p>
+        </div>
+      </form>
     </section>
   </main>
 

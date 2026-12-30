@@ -21,6 +21,7 @@ export const secciones = [
       { slug: 'wifi', titulo: 'Conectarlo al WiFi', fuente: 'site/paginas/usar/wifi.md', desc: 'El código QR, el portal y qué hacer si cambias de casa.' },
       { slug: 'gestos', titulo: 'Gestos y botones', fuente: 'site/paginas/usar/gestos.md', desc: 'Qué entiende cuando lo tocas y qué hace el botón BOOT.' },
       { slug: 'memoria', titulo: 'Lo que sabe de ti', fuente: 'site/paginas/usar/memoria.md', desc: 'Qué apunta tu buddy, dónde lo guarda y cómo hacer que olvide.' },
+      { slug: 'casa', titulo: 'Tu casa con Home Assistant', fuente: 'site/paginas/usar/casa.md', desc: 'Cómo conectarlo y qué le puedes pedir.' },
       { slug: 'problemas', titulo: 'Cuando algo no va', fuente: 'site/paginas/usar/problemas.md', desc: 'De lo que ves en la pantalla a lo que puedes hacer.' },
     ],
   },

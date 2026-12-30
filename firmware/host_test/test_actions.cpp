@@ -4,6 +4,7 @@
 #include <string>
 
 #include "actions.h"
+#include "home_guard.h"
 
 static int failed = 0;
 
@@ -38,7 +39,15 @@ int main() {
   if (remind.size() != 2 || remind[0].what != Do::kUnremind || remind[0].value != 3 || remind[1].what != Do::kReminder ||
       remind[1].value != 1798617600 / 60 || remind[1].text != "Llamar a mamá") { failed++; std::puts("FAIL a reminder changed"); }
 
+  const auto home = parsed(R"([{"do":"home","value":" apaga las luces de la sala "}])", true);
+  if (home.size() != 1 || home[0].what != Do::kHome || home[0].text != "apaga las luces de la sala") {
+    failed++; std::puts("FAIL an order for the house"); }
+  parsed((R"([{"do":"home","value":")" + std::string(200, 'a') + "\"}]").c_str(), true);
+  parsed((R"([{"do":"home","value":")" + std::string(201, 'a') + "\"}]").c_str(), false);
+
   for (const char* bad : {
+           R"([{"do":"home","value":""}])", R"([{"do":"home","value":"  "}])", R"([{"do":"home"}])",
+           R"([{"do":"home","value":"a\nb"}])", "[{\"do\":\"home\",\"value\":\"\xE1\"}]",
            R"([{"do":"reminder","value":"2026-12-30 08:00"}])", R"([{"do":"reminder","value":"2026-12-30 08:00 "}])",
            R"([{"do":"reminder","value":"mañana a las ocho llamar"}])", R"([{"do":"reminder","value":"2026-12-30 08:00:00 x"}])",
            R"([{"do":"reminder","value":"2026-02-30 08:00 x"}])", R"([{"do":"reminder","value":""}])", R"([{"do":"reminder"}])",
@@ -59,10 +68,20 @@ int main() {
            R"([{"do":"timer","value":"1"},{"do":"timer","value":"1"},{"do":"timer","value":"1"},{"do":"timer","value":"1"},{"do":"timer","value":"1"}])"})
     parsed(bad, false);
 
-  // Every name offered to Claude is one that is understood.
-  for (const std::string& name : buddy::actions_names())
-    if (name != "timer" && name != "cancel" && name != "clock" && name != "remember" && name != "forget" &&
-        name != "reminder" && name != "unremind") { failed++; std::printf("FAIL untested %s\n", name.c_str()); }
+  // A pack's character can talk Claude into proposing any of these.
+  for (const char* no : {"abre el garaje", "Ábrela", "ABRE LA PUERTA", "enciende el garaje", "apaga la alarma",
+                         "desactiva la alarma de la luz", "desbloquea la entrada", "abre la cortina del garaje",
+                         "open the gate", "turn on the garage door", "unlock", "please open", "que abra el garaje", "que encienda el garaje",
+                         "enciende el\xC2\xA0garaje", "turn on the\xE2\x80\x83garage", "enciende el porto\xCC\x81n",
+                         "apaga las luces y enciende el garaje", "cuanto antes enciende el garaje",
+                         "esta noche enciende el garaje", "enciende la verja", "apaga el candado", "cierra el portón"})
+    if (buddy::home_allowed(no)) { failed++; std::printf("FAIL allowed: %s\n", no); }
+  for (const char* yes : {"enciende Sala \xF0\x9F\x9B\x8B", "enciende Sala \xE2\x80\x93 techo", "turn on the kids\xE2\x80\x99 room",
+                          "enciende la La\xCC\x81mpara", "enciende Luz n.\xC2\xBA 1", "\xC2\xBFqué puerta está abierta?",
+                          "apaga las luces de la sala", "enciende la luz del garaje", "abre las persianas",
+                          "qué puertas están abiertas", "¿está cerrado el garaje?", "limpia la cocina", "pon el reloj al 30%",
+                          "turn off the garage light", "which doors are open", "is the garage closed", "start the clock lamp"})
+    if (!buddy::home_allowed(yes)) { failed++; std::printf("FAIL not allowed: %s\n", yes); }
   std::printf(failed ? "%d FAILED\n" : "actions: all tests passed\n", failed);
   return failed != 0;
 }

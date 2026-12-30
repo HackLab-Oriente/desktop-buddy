@@ -853,23 +853,306 @@ textarea::selection {
   }
 }
 
-/* Actions: the clock with the screen it will be on, and what is running */
+/* Actions: its parts on the left, as in the personality, and one of them open */
 .actions {
   display: grid;
-  gap: 32px;
-  max-width: 760px;
+  grid-template-columns: 220px minmax(0, 1fr);
+  align-items: start;
+  gap: 24px 48px;
+  padding-bottom: 32px;
+}
+
+.actions > section,
+.actions > #problem {
+  grid-column: 2;
+}
+
+.parts {
+  grid-row: 1 / span 2;
+}
+
+.parts a {
+  display: grid;
+  align-content: center;
+  min-height: 64px;
+  border-top: 1px solid var(--line);
+  text-decoration: none;
+}
+
+.parts a[aria-current] {
+  border-top: 2.5px solid var(--ink);
+  font-weight: 700;
+}
+
+.parts small {
+  min-height: 20px;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 400;
 }
 
 .actions h2 {
-  margin-bottom: 12px;
+  margin-bottom: 14px;
   font-size: 24px;
   line-height: 1.2;
 }
 
-.clock {
+.actions h2 label {
+  font: inherit;
+}
+
+.actions h3 {
+  margin-bottom: 8px;
+  font-size: 17px;
+}
+
+.ask {
+  align-content: start;
+  gap: 10px;
+}
+
+.asking {
+  display: flex;
+  gap: 8px;
+}
+
+.asking input {
+  flex: 1;
+  height: 52px;
+  font-size: 18px;
+}
+
+.asking button,
+.save [type="submit"] {
+  min-height: 44px;
+  padding: 0 20px;
+  border: 1.5px solid var(--ink);
+  border-radius: 3px;
+  background: var(--ink);
+  color: var(--paper);
+  font-weight: 600;
+}
+
+.ideas {
   display: flex;
   flex-wrap: wrap;
-  gap: 20px 40px;
+  gap: 0 20px;
+}
+
+.ideas button,
+.save [type="button"] {
+  min-height: 36px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 15px;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.ideas button:hover {
+  color: var(--ink);
+}
+
+/* What it says, as it is on its screen */
+.ask blockquote {
+  justify-self: start;
+  padding: 12px 18px;
+  border-radius: 3px 18px 18px 18px;
+  background: #101214;
+  color: #fff;
+  font-size: 18px;
+  overflow-wrap: anywhere;
+}
+
+.ask blockquote.error {
+  color: #ff9b88;
+}
+
+.save {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+}
+
+.now {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 32px 48px;
+}
+
+.now[hidden] {
+  display: none;
+}
+
+.now .ask:has(+ [hidden]) {
+  grid-column: 1 / -1;
+}
+
+.running-screen {
+  display: grid;
+  justify-items: center;
+  justify-self: center;
+  gap: 8px;
+}
+
+.running-screen svg {
+  display: block;
+  width: 240px;
+  fill: var(--eyes);
+  font: 62px Clock, var(--sans);
+  text-anchor: middle;
+}
+
+.running-screen .time {
+  fill: #fff;
+}
+
+#rings circle {
+  fill: none;
+  stroke: var(--eyes);
+  stroke-width: 5;
+  stroke-linecap: round;
+}
+
+#rings circle:nth-child(n + 2) {
+  stroke: #fff;
+  opacity: 0.6;
+}
+
+.clock {
+  grid-template-columns: 280px minmax(0, 1fr);
+  gap: 28px 48px;
+}
+
+.when {
+  display: grid;
+  align-content: center;
+  gap: 16px;
+}
+
+.styles,
+.clock .save {
+  grid-column: 1 / -1;
+}
+
+.styles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 18px 12px;
+  padding: 0;
+  border: 0;
+}
+
+.styles legend {
+  margin-bottom: 10px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.styles label {
+  position: relative;
+  justify-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 400;
+  text-align: center;
+  cursor: pointer;
+}
+
+.styles input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.styles canvas {
+  width: 88px;
+  border-radius: 50%;
+}
+
+.styles label:has(:checked) {
+  font-weight: 700;
+}
+
+.styles :checked + canvas {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+}
+
+.styles :focus-visible + canvas {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+
+.home h3 {
+  margin: 14px 0 -8px;
+}
+
+.lead {
+  max-width: 62ch;
+  margin: -6px 0 24px;
+}
+
+.home .ask {
+  margin-bottom: 32px;
+}
+
+.steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 16px 32px;
+  margin-bottom: 28px;
+  padding: 0;
+  list-style-position: inside;
+}
+
+.steps li {
+  padding-top: 10px;
+  border-top: 1.5px solid var(--ink);
+  font-size: 15px;
+}
+
+#home-form {
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  align-items: start;
+  gap: 18px 32px;
+}
+
+#home-form .full {
+  grid-column: 1 / -1;
+}
+
+/* First connect it, and then say what there is. */
+.fresh .names {
+  order: 1;
+}
+
+.fresh .save {
+  order: 2;
+}
+
+#home-names {
+  position: static;
+  width: 100%;
+  height: auto;
+  padding: 9px 11px;
+  border: 1.5px solid var(--line);
+  border-radius: 3px;
+  background: var(--field);
+  color: inherit;
+  caret-color: auto;
+  font: 16px/1.45 var(--sans);
+  white-space: pre-wrap;
+  resize: vertical;
+}
+
+#home-names:focus-visible {
+  outline: 3px solid var(--focus);
 }
 
 .preview {
@@ -911,12 +1194,12 @@ textarea::selection {
 }
 
 .actions .preview canvas {
-  width: 240px;
+  width: 280px;
   border-radius: 50%;
 }
 
 .preview svg {
-  width: 240px;
+  width: 280px;
   fill: var(--eyes);
   font: 23px Clock, var(--sans);
   text-anchor: middle;
@@ -942,12 +1225,6 @@ textarea::selection {
 
 .preview .minute {
   fill: var(--eyes);
-}
-
-.clock form {
-  flex: 1 1 300px;
-  align-content: start;
-  gap: 14px;
 }
 
 .running {
@@ -1025,13 +1302,43 @@ textarea::selection {
   padding: 0 16px;
 }
 
-@media (max-width: 640px) {
-  .preview {
-    flex-basis: 100%;
+@media (max-width: 860px) {
+  .now,
+  .clock {
+    grid-template-columns: minmax(0, 1fr);
   }
 
-  .preview svg {
-    width: 180px;
+  .running-screen,
+  .actions .preview {
+    justify-self: center;
+  }
+
+  .running-screen svg,
+  .actions .preview svg,
+  .actions .preview canvas {
+    width: 200px;
+  }
+}
+
+@media (max-width: 640px) {
+  .actions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .actions > section,
+  .actions > #problem {
+    grid-column: 1;
+  }
+
+  .parts {
+    grid-row: auto;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .parts small {
+    font-size: 13px;
   }
 }
 

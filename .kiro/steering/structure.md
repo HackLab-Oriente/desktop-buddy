@@ -43,7 +43,9 @@ under `www/`: the page works without internet.
 ### Optional hub
 **Location**: `hub/`
 **Purpose**: Companion server implementing the same Brain contract as the
-on-device adapter. Integrations/webhooks live here, never in firmware.
+on-device adapter. Incoming webhooks and OAuth integrations live here, never in
+firmware. Outgoing calls to a local service on the owner's order (Home Assistant) are
+firmware: `components/home/`.
 
 ### Documentation
 **Location**: `docs/`

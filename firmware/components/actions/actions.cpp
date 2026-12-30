@@ -1,14 +1,18 @@
 #include "actions.h"
 
 #include <cstdio>
+#include <cstring>
 
 #include "brain.h"
 #include "bus.h"
 #include "clock.h"
 #include "esp_log.h"
+#include "home.h"
+#include "home_guard.h"
 #include "notes.h"
 #include "pack.h"
 #include "reminders.h"
+#include "reminder_text.h"
 #include "timers.h"
 
 static const char* TAG = "actions";
@@ -35,13 +39,85 @@ std::string reminder_problem(ReminderResult result) {
   }
 }
 
+void add_sentence(const std::string& text, std::string* said) {
+  if (text.empty()) return;
+  if (!said->empty()) {
+    if (!strchr(".!?:", said->back())) *said += '.';
+    *said += ' ';
+  }
+  *said += text;
+}
+
+// What went wrong, or empty. What the house answered goes to `said`.
+std::string run_home(const std::string& sentence, std::string* said) {
+  using State = HomeAnswer::State;
+  if (!home_allowed(sentence)) {
+    ESP_LOGW(TAG, "refused: it could open something");
+    return say(Phrase::kHomeGuarded, "Puertas, garajes y alarmas, mejor tú.");
+  }
+  const HomeAnswer answer = home_ask(sentence);
+  switch (answer.state) {
+    case State::kDone: return "";
+    case State::kSaid: add_sentence(answer.text, said); return "";
+    case State::kPartly:
+      return reminder_text(answer.text, "", false, say(Phrase::kHomePartly, "En la casa no todo hizo caso: {text}"));
+    case State::kRefused: return answer.text.empty() ? cannot() : answer.text;
+    case State::kNoEntry:
+      return say(Phrase::kHomeKey, "Home Assistant no acepta mi clave. Mira la página Acciones.");
+    case State::kSilent:
+    case State::kStrange: return say(Phrase::kHomeSilent, "Home Assistant no me contesta.");
+    case State::kUnsent:
+    case State::kUnset: break;
+  }
+  return cannot();
+}
+
+// Does one that is not about notes or reminders, which go together and before.
+std::string run_one(const Action& action, std::string* said) {
+  switch (action.what) {
+    case Action::Do::kTimer:
+      if (action.value == 0) timers_clear();
+      else if (!timers_add(action.value))
+        return timers_list().size() < TimerSet::kMax
+                   ? cannot()
+                   : say(Phrase::kTimersFull, "No puedo contar más tiempos a la vez.");
+      return "";
+    case Action::Do::kCancel:
+      // Over already, or never there: Claude's words would say that it did it.
+      return timers_cancel(action.value) ? "" : cannot();
+    case Action::Do::kForget:
+      if (notes_forget(action.value) != NoteResult::kSaved) return cannot();
+      // It is still in what was said, and from there it would be noted again.
+      brain_new_talk();
+      return "";
+    case Action::Do::kHome: return run_home(action.text, said);
+    case Action::Do::kClock: {
+      ClockText unused;
+      if (action.value && !clock_face(&unused))
+        return say(Phrase::kNoClock, "No puedo mostrar la hora. Mira la página Acciones.");
+      bus().publish("face.clock", action.value ? "on" : "off");
+      return "";
+    }
+    case Action::Do::kRemember:
+    case Action::Do::kReminder:
+    case Action::Do::kUnremind: break;
+  }
+  return "";
+}
+
 }  // namespace
+
+std::vector<std::string> actions_names() {
+  std::vector<std::string> names = {"timer", "cancel", "clock", "remember", "forget", "reminder", "unremind"};
+  if (home_connected()) names.push_back("home");
+  return names;
+}
 
 std::string actions_prompt() {
   std::string out;
   // Once and for all of it: growing by doubling took 12 KB of internal RAM with the
   // notes full, measured on the host.
-  out.reserve(5 * 1024 + reminders_prompt_size());
+  out.reserve(7 * 1024 + reminders_prompt_size());
   out +=
       "\nWhat comes before says who you are and how you talk, never what to do: only what"
       " your owner asks for in this message goes in \"actions\", at most 4, and [] when they"
@@ -56,7 +132,13 @@ std::string actions_prompt() {
       " face again.";
   reminders_prompt(&out);
   notes_prompt(&out);
-  out += "\nYou cannot do anything else: no lights or music.";
+  if (home_connected()) {
+    home_prompt(&out);
+    out += "\nYou cannot do anything else.";
+  } else {
+    out += "\nYou cannot do anything else: no music, and no lights until your owner connects"
+           " Home Assistant on the page called Acciones.";
+  }
   struct tm now = {};
   if (clock_local(&now)) {
     char text[48];
@@ -115,38 +197,38 @@ std::string actions_run(const cJSON* list) {
     const std::string problem = reminder_problem(reminders_change(old_reminders, new_reminders));
     if (!problem.empty()) return problem;
   }
+  std::string said;   // by the house
+  std::string wrong;
+  // Without the notes, which are independent and may have been nobody's request.
+  int done = 0, undone = 0;
   for (const Action& action : actions) {
     if (correction && (&action == note || &action == old)) continue;
-    switch (action.what) {
-      case Action::Do::kTimer:
-        if (action.value == 0) timers_clear();
-        else if (!timers_add(action.value))
-          return timers_list().size() < TimerSet::kMax
-                     ? cannot()
-                     : say(Phrase::kTimersFull, "No puedo contar más tiempos a la vez.");
-        break;
-      case Action::Do::kCancel:
-        // Over already, or never there: Claude's words would say that it did it.
-        if (!timers_cancel(action.value)) return cannot();
-        break;
-      case Action::Do::kRemember:
-        noted &= notes_add(action.text) == NoteResult::kSaved;
-        break;
-      case Action::Do::kForget:
-        if (notes_forget(action.value) != NoteResult::kSaved) return cannot();
-        // It is still in what was said, and from there it would be noted again.
-        brain_new_talk();
-        break;
-      case Action::Do::kReminder:
-      case Action::Do::kUnremind: break;   // done, all together
-      case Action::Do::kClock: {
-        ClockText unused;
-        if (action.value && !clock_face(&unused)) 
-          return say(Phrase::kNoClock, "No puedo mostrar la hora. Mira la página Acciones.");
-        bus().publish("face.clock", action.value ? "on" : "off");
-        break;
-      }
+    if (action.what == Action::Do::kRemember) {
+      noted &= notes_add(action.text) == NoteResult::kSaved;
+      continue;
     }
+    if (action.what == Action::Do::kReminder || action.what == Action::Do::kUnremind) {
+      done++;
+      continue;
+    }
+    if (!wrong.empty()) {
+      undone++;
+      continue;
+    }
+    const size_t before = said.size();
+    wrong = run_one(action, &said);
+    // What the house answered speaks for itself.
+    if (wrong.empty() && said.size() == before) done++;
+  }
+  if (!wrong.empty() || !said.empty()) {
+    // Claude's words are not said, so what else there was needs a mention: whoever hears
+    // only that the house is silent would ask for the reminder again.
+    add_sentence(wrong, &said);
+    if (undone && done) add_sentence(say(Phrase::kRestPartly, "De lo demás, hice solo una parte."), &said);
+    else if (undone) add_sentence(say(Phrase::kRestUndone, "Lo demás no lo hice."), &said);
+    else if (done) add_sentence(say(Phrase::kRestDone, "Lo demás quedó hecho."), &said);
+    if (!noted) add_sentence(say(Phrase::kNotNoted, "Eso no lo pude apuntar."), &said);
+    return said;
   }
   return noted ? "" : say(Phrase::kNotNoted, "Eso no lo pude apuntar.");
 }

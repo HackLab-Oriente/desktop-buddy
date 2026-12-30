@@ -17,8 +17,8 @@ const part = (text, from, to) => {
 const drawn = read('expressions/lab_clocks.h');
 assert.deepEqual(words(part(drawn, 'kNames[kStyles] = {', '}')), STYLES);
 assert.deepEqual(words(part(read('config/config.cpp'), 'const char* style : {', '}')), ['line', 'stack', ...STYLES]);
-const options = part(read('webui/www/actions.html'), '<select id="style"', '</select>');
-assert.deepEqual([...options.matchAll(/value="([a-z]+)"/g)].map((m) => m[1]), ['line', 'stack', ...STYLES]);
+const names = part(read('webui/www/actions.js'), 'const STYLE_NAMES = {', '}');
+assert.deepEqual([...names.matchAll(/([a-z]+): '/g)].map((m) => m[1]), ['line', 'stack', ...STYLES]);
 
 assert.deepEqual(numbers(part(drawn, 'kDots[10][7] = {', ';')), DOTS.flat());
 assert.deepEqual(numbers(part(drawn, 'kLit[10] = {', '}')), LIT);

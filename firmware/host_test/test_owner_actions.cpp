@@ -10,6 +10,7 @@
 #include "clock.h"
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
+#include "home.h"
 #include "notes.h"
 #include "nvs.h"
 #include "pack.h"
@@ -24,7 +25,19 @@ int64_t esp_timer_get_time() { return s_now_us; }
 
 static int s_timers = 0;
 static int s_new_talks = 0;
+static bool s_connected = false;
+static std::string s_orders;
+static std::vector<buddy::HomeAnswer> s_house;   // what it answers, in order
 namespace buddy {
+void home_prompt(std::string* out) { *out += "\n- home"; }
+bool home_connected() { return s_connected; }
+HomeAnswer home_ask(const std::string& sentence) {
+  if (s_house.empty()) return {};
+  s_orders += sentence + "|";
+  const HomeAnswer answer = s_house.front();
+  s_house.erase(s_house.begin());
+  return answer;
+}
 void brain_new_talk() { s_new_talks++; }
 std::string pack_phrase(Phrase) { return ""; }
 static WallMinutes s_wall = 0;
@@ -156,6 +169,68 @@ int main() {
   check(answer(act("reminder", "2026-12-31 10:00 mas")) == "No me caben más recordatorios.", "full");
   check(answer(act("unremind", "2") + "," + act("unremind", "3") + "," + act("reminder", "2026-12-31 11:00 a") + "," +
                act("reminder", "2026-12-31 11:00 b")) == "Hecho.", "with it full, two for two");
+
+  using State = HomeAnswer::State;
+  const auto offered = [] {
+    for (const std::string& name : actions_names()) if (name == "home") return true;
+    return false;
+  };
+  check(!offered() && actions_prompt().find("- home") == std::string::npos, "no house, no orders");
+  s_connected = true;
+  check(offered() && actions_prompt().find("- home") != std::string::npos, "with one");
+  const std::string order = act("home", "apaga la sala"), question = act("home", "qué luces están encendidas");
+  s_timers = 0;
+  s_house = {{State::kDone, "Apagada"}};
+  check(answer(order + "," + act("timer", "600")) == "Hecho." && s_timers == 1 && s_orders == "apaga la sala|",
+        "done: Claude's words");
+  s_house = {{State::kSaid, "Sala y Patio"}, {State::kDone, ""}, {State::kSaid, "Son 20 grados."}};
+  check(answer(question + "," + order + "," + question + "," + act("timer", "60")) == "Sala y Patio. Son 20 grados. Lo demás quedó hecho." &&
+            s_timers == 2, "a question: the house's words, and the rest is done");
+  s_house = {{State::kRefused, "No conozco esa luz"}, {State::kDone, ""}};
+  check(answer(order + "," + order + "," + act("timer", "60")) == "No conozco esa luz. Lo demás no lo hice." && s_house.size() == 1 && s_timers == 2,
+        "nothing goes on after a failure");
+  const std::pair<State, const char*> failures[] = {
+      {State::kPartly, "En la casa no todo hizo caso: Patio"}, {State::kUnsent, "Eso no lo puedo hacer."}, {State::kSilent, "Home Assistant no me contesta."},
+      {State::kStrange, "Home Assistant no me contesta."}, {State::kUnset, "Eso no lo puedo hacer."},
+      {State::kNoEntry, "Home Assistant no acepta mi clave. Mira la página Acciones."}};
+  for (const auto& [state, words] : failures) {
+    s_house = {{state, state == State::kPartly ? "Patio" : ""}};
+    check(answer(order) == words, words);
+  }
+  // Each of these left something out: an answer, or that the reminder was already set.
+  s_house = {{State::kSaid, "Sala encendida"}};
+  check(answer(question + "," + act("forget", "99")) == "Sala encendida. " + cannot, "the answer stays");
+  s_house = {{State::kDone, ""}};
+  check(answer(order + "," + act("forget", "99")) == cannot + " Lo demás quedó hecho.", "what was done is told");
+  answer(act("unremind", std::to_string(reminders_list().front().id)));
+  s_house = {{State::kSilent, ""}};
+  check(answer(act("reminder", "2026-12-31 12:00 z") + "," + order) ==
+            "Home Assistant no me contesta. Lo demás quedó hecho.", "so nobody sets it twice");
+  answer(act("unremind", std::to_string(reminders_list().front().id)));
+  s_house = {{State::kSilent, ""}};
+  check(answer(act("reminder", "2026-12-31 12:00 y") + "," + order + "," + act("timer", "600")) ==
+            "Home Assistant no me contesta. De lo demás, hice solo una parte.", "some of it");
+  notes_clear();
+  s_house = {{State::kSilent, ""}};
+  answer(order + "," + act("remember", "Tiene un gato."));
+  check(notes_list().size() == 1, "a note does not depend on the house");
+  s_orders.clear();
+  s_house = {{State::kDone, ""}};
+  check(answer(act("home", "abre el garaje")) == "Puertas, garajes y alarmas, mejor tú." && s_orders.empty(),
+        "it does not reach the house");
+  s_house = {{State::kRefused, ""}};
+  check(answer(order) == cannot, "a refusal without words");
+  s_house = {{State::kSaid, "Nada encendido"}};
+  check(answer(act("remember", std::string(201, 'a')) + "," + question) == "Nada encendido. " + no, "the answer, and the note that did not fit");
+
+  // Every name offered to Claude is one that is understood.
+  for (const std::string& name : actions_names()) {
+    const char* value = name == "clock" ? "on" : name == "reminder" ? "2026-12-30 08:00 x" : "1";
+    cJSON* list = cJSON_Parse(("[" + act(name.c_str(), value) + "]").c_str());
+    std::vector<Action> out;
+    check(actions_parse(list, &out), name.c_str());
+    cJSON_Delete(list);
+  }
   std::printf(failed ? "%d FAILED\n" : "owner actions: all tests passed\n", failed);
   return failed != 0;
 }
