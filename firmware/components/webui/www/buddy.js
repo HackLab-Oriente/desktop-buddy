@@ -157,6 +157,7 @@ function savedText(change) {
   if (change.voice?.openai?.api_key === '' && config.voice.openai.api_key_set) {
     return 'Se borró lo guardado aquí. Queda la clave de OpenAI que se puso al compilar.';
   }
+  if (change.voice && Object.keys(change.voice).length === 1 && Object.values(change.voice)[0].api_key === '') return 'Clave borrada. El buddy ya no puede usar ese servicio.';
   if (change.voice) return 'Guardado. El buddy lo usa desde la próxima vez que le hables.';
   return 'Guardado. El buddy lo usa desde la próxima pregunta.';
 }

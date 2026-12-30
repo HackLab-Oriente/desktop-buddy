@@ -20,17 +20,26 @@
     </nav>
   </header>
 
-  <main class="sheet" id="sheet">
-    <svg class="wires" id="wires" aria-hidden="true"></svg>
-    <div class="side" id="left"></div>
-    <div class="middle">
-      <div id="problem" hidden>
-        <p class="message error">No se pudieron leer los ajustes. Revisa que el buddy esté encendido y en tu misma red.</p>
-        <button id="retry" type="button">Reintentar</button>
-      </div>
-      <svg class="board" id="board" role="img" aria-label="El buddy por dentro: placa, pantalla redonda, anillo de luces, pad táctil y parlante"></svg>
+  <main id="main">
+    <div id="problem" hidden>
+      <p class="message error">No se pudieron leer los ajustes. Revisa que el buddy esté encendido y en tu misma red.</p>
+      <button id="retry" type="button">Reintentar</button>
     </div>
-    <div class="side" id="right"></div>
+    <div class="sheet" id="sheet">
+      <svg class="wires" id="wires" aria-hidden="true"></svg>
+      <div class="side" id="left"></div>
+      <div class="middle" id="middle">
+        <svg class="board" id="board" role="img" aria-label="El buddy por dentro: placa, pantalla redonda, anillo de luces, pad táctil y parlante"></svg>
+      </div>
+      <div class="side" id="right"></div>
+    </div>
+    <div class="settings" id="opened" hidden>
+      <div class="aside" role="navigation" aria-label="Partes de Ajustes">
+        <a class="back" href="#placa"><span id="small-board" aria-hidden="true"></span>‹ La placa</a>
+        <div class="parts" id="list"></div>
+      </div>
+      <section id="section" aria-labelledby="section-title"></section>
+    </div>
   </main>
 
   <footer>
