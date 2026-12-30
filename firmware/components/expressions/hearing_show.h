@@ -31,6 +31,12 @@ class VoiceRing {
   void step(float dbfs, int ms) {
     using facepaint::clampf;
     dbfs = clampf(dbfs, -100.f, 0.f);
+    // The microphone gives a piece every 32 ms, and a frame can be shorter: with none it only
+    // falls. It says nothing about the room.
+    if (dbfs <= -100) {
+      level_ *= expf(ms / -90.f);
+      return;
+    }
     // A knock is louder than any voice and lasts one piece: it takes two to decide. And the
     // loudest stays between two words, or each one would reach the top.
     const float lasts = std::min(dbfs, before_);

@@ -40,6 +40,7 @@ int main() {
   Tiles tiles;
   std::unique_ptr<uint16_t[]> kept(new uint16_t[kPixels]), plain(new uint16_t[kPixels]);
   Backdrop still, none;
+  int most = 0;
   still.use(kept.get());
   int sent = 0, frames = 0;
   uint32_t n = 1;
@@ -60,7 +61,8 @@ int main() {
           paint(plain.get(), static_cast<Style>(s), t, none);
           int other = 0;
           for (int p = 0; p < kPixels; p++) other += fb[p] != plain[p];
-          CHECK(s == 0 ? other < 1200 : other == 0);
+          most = std::max(most, other);
+          CHECK(s == 0 ? other < 700 : other == 0);
           tiles.each_changed(fb.get(), [&](int x, int y, int w, int h) {
             for (int row = y; row < y + h; row++) std::copy_n(&fb[row * facepaint::W + x], w, &panel[row * facepaint::W + x]);
             sent += w * h;
@@ -68,6 +70,7 @@ int main() {
           frames++;
           CHECK(std::equal(fb.get(), fb.get() + kPixels, panel.get()));
         }
+  printf("board: %d pixels of the pulses differ at most\n", most);
   // At rest little of it changes: that is what makes it cheap to leave on.
   for (int s = 0; s < kStyles; s++) {
     sent = 0;

@@ -64,6 +64,13 @@ int main() {
       CHECK(sum / n > 0.2f && sum / n < 0.6f && top * 100 / n < 12 && pause < 0.2f && moves * 100 / n > 15);
     }
 
+  // Frames that are shorter than a piece of sound: the ones without any do not open it to
+  // the noise of the room.
+  ring.rest();
+  for (int i = 0; i < 400; i++) {
+    ring.step(i % 4 ? -48.f : -100.f, 25);
+    CHECK(i < 200 || ring.level() < 0.02f);
+  }
   // A room that is not quiet, with nobody talking.
   ring.rest();
   for (int t = 0; t < 5000; t += 40) ring.step(-59, 40);

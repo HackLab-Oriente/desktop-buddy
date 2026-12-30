@@ -312,6 +312,8 @@ class Backdrop {
   // Room for a whole frame, or null to draw everything every time.
   void use(uint16_t* pixels) { pixels_ = pixels, key_.clear(); }
 
+  bool keeps() const { return pixels_; }
+
   // Leaves in `fb` what `draw()` draws. `key` says what that depends on.
   template <typename F>
   void put(uint16_t* fb, const std::string& key, F&& draw) {
@@ -324,11 +326,10 @@ class Backdrop {
     std::copy(fb, fb + W * H, pixels_);
     key_ = key;
   }
-  // A part of it again, over what moves. False if it is not kept.
-  bool again(uint16_t* fb, int x0, int y0, int x1, int y1) const {
-    if (!pixels_) return false;
+  // A part of it again, over what moves.
+  void again(uint16_t* fb, int x0, int y0, int x1, int y1) const {
+    if (!pixels_) return;
     for (int y = y0; y < y1; y++) std::copy(pixels_ + y * W + x0, pixels_ + y * W + x1, fb + y * W + x0);
-    return true;
   }
 
  private:
@@ -417,7 +418,7 @@ inline void board(uint16_t* fb, const Now& t, Backdrop& still) {
   still.put(fb, key, [&] {
     fill(fb, bg);
     for (int i = 0; i < kTracks; i++) Track(i).paint(fb, 0, copper);
-    chip(fb, t);
+    if (still.keeps()) chip(fb, t);
   });
   const bool rests = t.doing == Doing::kNothing;
   for (int i = 0; i < 60; i++) {
@@ -437,7 +438,9 @@ inline void board(uint16_t* fb, const Now& t, Backdrop& still) {
       }
     }
   }
-  if (!still.again(fb, 27, 66, 213, 174)) chip(fb, t);   // they come out from under it
+  // They come out from under it. Not its corners, where there are lights of the rim.
+  if (still.keeps()) still.again(fb, 28, 67, 212, 173);
+  else chip(fb, t);
 }
 
 // ===== the oscilloscope =====
