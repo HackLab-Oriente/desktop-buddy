@@ -432,8 +432,11 @@ a.row[href]:hover b,
     grid-row: 1;
   }
 
+  /* Its box has the shape of the drawing: the transition to a part stretches a box that
+     is wider than what is in it. */
   .board {
-    max-height: 44vh;
+    width: min(100%, calc(44vh * 720 / 610));
+    margin: 0 auto;
   }
 
   .side,
