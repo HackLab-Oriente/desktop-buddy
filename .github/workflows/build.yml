@@ -19,12 +19,22 @@ concurrency:
 
 jobs:
   firmware:
-    name: firmware · ${{ matrix.target }}
+    name: firmware · ${{ matrix.target }} · ${{ matrix.config }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         target: [esp32s3]
+        # Side by side: one after another they took nine minutes.
+        config: [factory, dev, wake]
+        include:
+          - config: factory
+            defaults: ""
+          # The voice, whose wiring in main.cpp the factory one does not compile.
+          - config: dev
+            defaults: ";sdkconfig.defaults.dev"
+          - config: wake
+            defaults: ";sdkconfig.defaults.wake"
     steps:
       - uses: actions/checkout@v7
         with:
@@ -42,36 +52,35 @@ jobs:
           python3 tools/coc/coc -o generate src default -c ../port/berry_conf.h
           test -f generate/be_const_strtab.h
 
+      - name: Restore what was compiled before
+        uses: actions/cache/restore@v6
+        with:
+          path: .ccache
+          key: ccache-v6.1-${{ matrix.target }}-${{ matrix.config }}-${{ github.sha }}
+          restore-keys: ccache-v6.1-${{ matrix.target }}-${{ matrix.config }}-
+
       - name: Build
+        # ccache only finds what was compiled in a directory of the same name:
+        # all of them build in build/.
         uses: espressif/esp-idf-ci-action@v1
         with:
           # v5.x is not supported by this project — see firmware/README.md.
           esp_idf_version: v6.1
           target: ${{ matrix.target }}
           path: firmware
-
-      - name: Build what is off by default
-        # The voice, whose wiring in main.cpp nothing else here compiles.
-        uses: espressif/esp-idf-ci-action@v1
-        with:
-          esp_idf_version: v6.1
-          target: ${{ matrix.target }}
-          path: firmware
+          extra_docker_args: >-
+            -e CCACHE_DIR=/app/${{ github.repository }}/.ccache
+            -e CCACHE_MAXSIZE=300M
           command: >-
-            idf.py -B build-dev -DSDKCONFIG=build-dev/sdkconfig
-            "-DSDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.defaults.esp32s3;sdkconfig.defaults.dev"
-            build
+            ccache -z &&
+            idf.py "-DSDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.defaults.esp32s3${{ matrix.defaults }}" build &&
+            ccache -s
 
-      - name: Build the wake word
-        uses: espressif/esp-idf-ci-action@v1
+      - name: Save what was compiled
+        uses: actions/cache/save@v6
         with:
-          esp_idf_version: v6.1
-          target: ${{ matrix.target }}
-          path: firmware
-          command: >-
-            idf.py -B build-wake -DSDKCONFIG=build-wake/sdkconfig
-            "-DSDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.defaults.esp32s3;sdkconfig.defaults.wake"
-            build
+          path: .ccache
+          key: ccache-v6.1-${{ matrix.target }}-${{ matrix.config }}-${{ github.sha }}
 
       - name: Berry redirects reached the firmware
         # The host test cannot see CMakeLists.txt. Without a redirect the
@@ -97,7 +106,7 @@ jobs:
           import os
           n = os.path.getsize('build/buddy.bin')
           part = 0x300000
-          print(f'${{ matrix.target }}: {n:,} B of {part:,} B  ({100*n/part:.1f}% used)')
+          print(f'${{ matrix.target }} ${{ matrix.config }}: {n:,} B of {part:,} B  ({100*n/part:.1f}% used)')
           assert n < part, 'binary does not fit its app partition'
           "
 
@@ -109,429 +118,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Event bus
-        # No toolchain, no hardware: the bus is deliberately platform-neutral
-        # so its behaviour can be tested in seconds on any machine.
-        working-directory: firmware/host_test
+      - name: Get what they need
         run: |
-          c++ -std=c++17 -Wall -Wextra -Wno-unused-parameter \
-            -fsanitize=address,undefined -fno-sanitize-recover=all \
-            -pthread -I../components/bus/include \
-            test_bus.cpp ../components/bus/bus.cpp -o test_bus
-          ./test_bus
-
-      - name: NDEF decoder (with sanitizers)
-        # This one parses bytes off an NFC sticker -- untrusted input from an
-        # object a stranger can leave on your desk -- so it runs under ASan and
-        # UBSan. That is not theatre: the first version of this decoder had a
-        # signed-overflow that let a hostile length escape its clamp and read
-        # past the buffer, and this is what caught it.
-        working-directory: firmware/host_test
-        run: |
-          c++ -std=c++17 -Wall -Wextra \
-            -fsanitize=address,undefined -fno-sanitize-recover=all \
-            -I../components/senses test_ndef.cpp -o test_ndef
-          ./test_ndef
-
-      - name: Markov generator (with sanitizers)
-        # Third of the same family: it walks corpus text supplied by a pack,
-        # and a pack is untrusted. The reviewed spike version wrote past a
-        # fixed offset table at 4095 unique words, spun forever on a full hash
-        # table, and called abort() on a long word -- turning a corpus edit
-        # into a boot loop. Every one of those is a case in here now.
-        # markov.c is C, so it compiles separately and links.
-        working-directory: firmware/host_test
-        run: |
-          SAN="-fsanitize=address,undefined -fno-sanitize-recover=all"
-          cc -std=c11 -Wall -Wextra $SAN \
-            -I../components/markov/include \
-            -c ../components/markov/markov.c -o markov.o
-          c++ -std=c++17 -Wall -Wextra $SAN \
-            -I../components/markov/include \
-            test_markov.cpp markov.o -o test_markov
-          ./test_markov
-      - name: Pack parser (with sanitizers)
-        # A pack is untrusted input too -- they get shared, mailed, and once
-        # #21 lands, installed off a card. The bar is that a broken or hostile
-        # pack yields a dull face, never a crash and never a renderer handed a
-        # zero-width eye. So the cases that matter are wrong types, absurd
-        # numbers and truncated files, not the happy path.
-        working-directory: firmware/host_test
-        run: |
+          git submodule update --init firmware/components/berry_host/berry
           sudo apt-get update -qq && sudo apt-get install -y -qq libcjson-dev
-          c++ -std=c++17 -Wall -Wextra \
-            -fsanitize=address,undefined -fno-sanitize-recover=all \
-            -I../components/pack -I../components/expressions/include \
-            -I/usr/include/cjson \
-            test_pack.cpp \
-            ../components/expressions/face_model.cpp \
-            ../components/expressions/mood_model.cpp \
-            -lcjson -o test_pack
-          ./test_pack
-
-      - name: Face on the panel (with sanitizers)
-        # Every number of a face comes from a pack or from the web UI and ends up
-        # as a position in a buffer.
-        working-directory: firmware/host_test
-        run: |
-          c++ -std=c++17 -Wall -Wextra -O1 \
-            -fsanitize=address,undefined -fno-sanitize-recover=all \
-            -I../components/pack -I../components/expressions -I../components/expressions/include \
-            -I/usr/include/cjson \
-            test_face.cpp ../components/expressions/face_model.cpp \
-            ../components/expressions/mood_model.cpp -lcjson -o test_face
-          ./test_face
-          c++ -std=c++17 -Wall -Wextra -O1 \
-            -fsanitize=address,undefined -fno-sanitize-recover=all \
-            -I../components/pack -I../components/expressions -I../components/expressions/include \
-            -I/usr/include/cjson \
-            test_face_motion.cpp ../components/expressions/face_model.cpp \
-            ../components/expressions/mood_model.cpp -lcjson -o test_face_motion
-          ./test_face_motion
-
-      - name: Sentences (with sanitizers)
-        # Banks and Markov settings come from the pack too. It also loads the
-        # real packs/zero, so an expression without its bank fails here and not
-        # in a boot log nobody reads. libcjson-dev is from the step above, and
-        # markov.o from the generator's.
-        working-directory: firmware/host_test
-        run: |
-          python3 ../components/pack/pack_image.py ../../packs/zero zero_pack.bin
-          ld -r -b binary -z noexecstack -o zero_pack.o zero_pack.bin
-          PACK="../components/lines/lines.cpp ../components/pack/pack.cpp
-            ../components/pack/pack_store.cpp ../components/bus/bus.cpp
-            ../components/expressions/face_model.cpp
-            ../components/expressions/mood_model.cpp markov.o zero_pack.o"
-          echo "PACK="$PACK >> "$GITHUB_ENV"
-          c++ -std=c++17 -Wall -Wextra \
-            -fsanitize=address,undefined -fno-sanitize-recover=all \
-            -Istubs -I../components/lines/include -I../components/markov/include \
-            -I../components/pack -I../components/pack/include -I../components/bus/include \
-            -I../components/expressions/include -I/usr/include/cjson \
-            test_lines.cpp $PACK -lcjson -o test_lines
-          ./test_lines
-
-      - name: Changes to a pack (with sanitizers)
-        # Anyone on the network can send these, and they end up in flash: what
-        # is refused, what a full or missing flash does, and that the pack that
-        # comes with the firmware is never the one written to.
-        working-directory: firmware/host_test
-        run: |
-          c++ -std=c++17 -Wall -Wextra \
-            -fsanitize=address,undefined -fno-sanitize-recover=all \
-            -DBUDDY_FLASH='"flash_pack"' \
-            -Istubs -I../components/lines/include -I../components/markov/include \
-            -I../components/pack -I../components/pack/include -I../components/bus/include \
-            -I../components/expressions/include -I/usr/include/cjson \
-            test_pack_change.cpp $PACK -lcjson -o test_pack_change
-          ./test_pack_change
-
-      - name: Settings (with sanitizers)
-        # Anyone on the network can send these, and one of them is a key that
-        # must not come back in an error. libcjson-dev is from the step above.
-        working-directory: firmware/host_test
-        run: |
-          c++ -std=c++17 -Wall -Wextra \
-            -fsanitize=address,undefined -fno-sanitize-recover=all \
-            -Istubs -I../components/config/include -I../components/webui \
-            -I../components/bus/include -I../components/pack/include -I/usr/include/cjson \
-            test_config.cpp ../components/config/config.cpp ../components/config/access.cpp \
-            ../components/bus/bus.cpp -lcjson -o test_config
-          ./test_config
-
-      - name: Access to the web UI (with sanitizers)
-        # Every way in without the PIN or the password: guessing it, using it
-        # twice, or an empty one matching a password that was never set.
-        working-directory: firmware/host_test
-        run: |
-          c++ -std=c++17 -Wall -Wextra \
-            -fsanitize=address,undefined -fno-sanitize-recover=all \
-            -Istubs -I../components/config/include -I../components/bus/include \
-            -I../components/pack/include -I/usr/include/cjson \
-            test_access.cpp ../components/config/access.cpp ../components/config/config.cpp \
-            ../components/bus/bus.cpp -lcjson -o test_access
-          ./test_access
-
-      - name: Brain reply (with sanitizers)
-        # Claude thinks before some answers and sends that block first: reading
-        # only the first one lost 11 of 20. libcjson-dev is from the step above.
-        working-directory: firmware/host_test
-        run: |
-          c++ -std=c++17 -Wall -Wextra \
-            -fsanitize=address,undefined -fno-sanitize-recover=all \
-            -I/usr/include/cjson \
-            test_brain_reply.cpp ../components/brain/brain_reply.cpp -lcjson -o test_brain_reply
-          ./test_brain_reply
-          c++ -std=c++17 -Wall -Wextra \
-            -fsanitize=address,undefined -fno-sanitize-recover=all \
-            -I/usr/include/cjson \
-            test_brain_request.cpp ../components/brain/brain_request.cpp \
-            ../components/brain/brain_talk.cpp -lcjson -o test_brain_request
-          ./test_brain_request
-          c++ -std=c++17 -Wall -Wextra \
-            -fsanitize=address,undefined -fno-sanitize-recover=all \
-            -I/usr/include/cjson \
-            test_brain_talk.cpp ../components/brain/brain_talk.cpp \
-            ../components/brain/brain_request.cpp -lcjson -o test_brain_talk
-          ./test_brain_talk
-
-      - name: Speech providers (with sanitizers)
-        # What they answer comes from the network, and the audio in it goes to
-        # the speaker.
-        working-directory: firmware/host_test
-        run: |
-          c++ -std=c++17 -Wall -Wextra \
-            -fsanitize=address,undefined -fno-sanitize-recover=all \
-            -I../components/voice -I../components/voice/include -I/usr/include/cjson \
-            test_speech_wire.cpp ../components/voice/speech_wire.cpp -lcjson -o test_speech_wire
-          ./test_speech_wire
-          c++ -std=c++17 -Wall -Wextra -O1 \
-            -fsanitize=address,undefined -fno-sanitize-recover=all \
-            -I../components/voice test_loudness.cpp -o test_loudness
-          ./test_loudness
-          # When a turn begins and ends after the wake word.
-          c++ -std=c++17 -Wall -Wextra \
-            -fsanitize=address,undefined -fno-sanitize-recover=all \
-            -I../components/voice test_talk_gate.cpp -o test_talk_gate
-          ./test_talk_gate
-
-      - name: What it knows about its owner (with sanitizers)
-        # It goes with every question: a byte the API refuses would silence the buddy.
-        working-directory: firmware/host_test
-        run: |
-          c++ -std=c++17 -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all \
-            -I../components/notes -I../components/notes/include -I../components/pack/include \
-            test_notes.cpp -o test_notes
-          ./test_notes
-          C=../components
-          c++ -std=c++17 -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all \
-            -Istubs -I$C/actions/include -I$C/brain -I$C/brain/include -I$C/bus/include \
-            -I$C/clock/include -I$C/notes -I$C/notes/include -I$C/pack/include \
-            -I$C/timers/include -I$C/reminders -I$C/reminders/include -I$C/home/include \
-            -I/usr/include/cjson \
-            test_owner_actions.cpp $C/actions/actions.cpp $C/actions/actions_parse.cpp \
-            $C/notes/notes.cpp $C/reminders/reminders.cpp $C/brain/brain_reply.cpp $C/bus/bus.cpp -lcjson -o test_owner_actions
-          ./test_owner_actions
-
-      - name: Home Assistant (with sanitizers)
-        # It answers from the network, and one that was done must not look like a failure.
-        working-directory: firmware/host_test
-        run: |
-          C=../components
-          c++ -std=c++17 -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all \
-            -Istubs -I$C/home -I$C/home/include -I$C/config/include -I$C/pack/include \
-            -I/usr/include/cjson \
-            test_home.cpp $C/home/home.cpp $C/home/home_wire.cpp -lcjson -o test_home
-          ./test_home
-
-      - name: Actions, countdowns and clock (with sanitizers)
-        # What a model may make the buddy do is a closed list, and it can be talked
-        # into writing anything. libcjson-dev is from the pack parser's step.
-        working-directory: firmware/host_test
-        run: |
-          SAN="-std=c++17 -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all"
-          C=../components
-          c++ $SAN -I$C/actions -I$C/actions/include -I$C/timers/include -I$C/clock/include -I$C/home/include \
-            -I$C/pack/include -I/usr/include/cjson \
-            test_actions.cpp $C/actions/actions_parse.cpp -lcjson -o test_actions
-          ./test_actions
-          c++ $SAN -I$C/timers/include test_timers.cpp -o test_timers
-          ./test_timers
-          c++ $SAN -I$C/clock/include -I$C/config/include test_clock.cpp $C/clock/clock.cpp -o test_clock
-          ./test_clock
-          # The date is a model's, and a restart must not lose one or tell it twice.
-          c++ $SAN -Istubs -I$C/reminders -I$C/reminders/include -I$C/pack/include \
-            -I$C/bus/include -I$C/clock/include \
-            test_reminders.cpp $C/reminders/reminders.cpp $C/bus/bus.cpp -o test_reminders
-          ./test_reminders
-          c++ $SAN -I$C/expressions test_notices.cpp -o test_notices
-          ./test_notices
-
-      - name: Berry script guard (with sanitizers)
-        # A main.be with 40 nested ifs put an S3 in a boot loop: it overflowed
-        # the task, and it is recompiled at every boot. The per-file
-        # flags are the firmware's, from redirects.txt. UBSan covers only our side; leaks are
-        # off because a refused script leaks the lexer's buffers.
-        working-directory: firmware/host_test
-        env:
-          ASAN_OPTIONS: detect_leaks=0
-        run: |
-          git submodule update --init ../components/berry_host/berry
-          B=../components/berry_host
-          (cd $B/berry && mkdir -p generate &&
-            python3 tools/coc/coc -o generate src default -c ../port/berry_conf.h)
-          INC="-I$B/port -I$B/berry/src -I$B/berry/default -I$B/berry/generate"
-          mkdir -p berry_obj
-          for f in $B/berry/src/*.c $B/berry/default/be_modtab.c $B/berry/default/be_port.c $B/port/pack_sandbox.c; do
-            EXTRA=$(sed -n "s/^$(basename $f) //p" $B/port/redirects.txt)
-            cc -w -g -O1 -fsanitize=address $EXTRA $INC -c $f -o berry_obj/$(basename $f .c).o
-          done
-          c++ -std=c++17 -Wall -Wextra \
-            -fsanitize=address,undefined -fno-sanitize-recover=all $INC \
-            test_berry_guard.cpp $B/port/vm_guard.cpp berry_obj/*.o \
-            -lm -o test_berry_guard
-          ./test_berry_guard
-          # Replacing the reflexes: a refused upload changes nothing, and a
-          # script that crashes, hangs or floods the bus can still be replaced.
-          c++ -std=c++17 -Wall -Wextra -pthread \
-            -fsanitize=address,undefined -fno-sanitize-recover=all \
-            -Istubs -I$B/include -I../components/bus/include $INC \
-            test_reflex_replace.cpp $B/port/vm_guard.cpp ../components/bus/bus.cpp \
-            berry_obj/*.o -lm -o test_reflex_replace
-          ./test_reflex_replace
-
-      - name: Blocks of the reflex editor
-        # Saved programs keep opening and writing the same Berry, and what they
-        # write cannot ask itself for ever or outgrow the parser: each case is
-        # one a review found.
-        working-directory: firmware/host_test
-        run: node test_blocks.mjs
-
-      - name: Time zones
-        # The page works out the rule the buddy counts with, for every zone there is.
-        working-directory: firmware/host_test
-        run: node test_zone.mjs
-
-      - name: Technical clocks
-        # Their names are in the settings, the firmware and the page, and two of their
-        # tables in the last two.
-        working-directory: firmware/host_test
-        run: node test_clocks.mjs
-
-      - name: Pack check
-        # The page and the terminal say what is wrong with a pack before the buddy
-        # does. Its limits are compared with the firmware's, and packs/ has to pass.
-        run: |
-          node firmware/host_test/test_packcheck.mjs
-          node tools/validar-pack.mjs packs/*/
-
-      - name: Latin-1 text normaliser (with sanitizers)
-        # Same shape of code, same reason: it walks UTF-8 from an LLM into a
-        # fixed buffer. The interesting cases are truncated sequences and a
-        # two-byte character landing on the last free byte.
-        working-directory: firmware/host_test
-        run: |
-          c++ -std=c++17 -Wall -Wextra \
-            -fsanitize=address,undefined -fno-sanitize-recover=all \
-            -I../components/expressions test_latin1.cpp -o test_latin1
-          ./test_latin1
-          c++ -std=c++17 -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all \
-            -I../components/expressions -I../components/expressions/include test_face_text.cpp -o test_face_text
-          ./test_face_text
-          c++ -std=c++17 -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all \
-            -I../components/expressions test_clock_show.cpp -o test_clock_show
-          ./test_clock_show
-          c++ -std=c++17 -Wall -Wextra \
-            -fsanitize=address,undefined -fno-sanitize-recover=all \
-            -I../components/expressions -I../components/expressions/include -I../components/timers/include \
-            test_hearing_show.cpp -o test_hearing_show
-          ./test_hearing_show
-          c++ -std=c++17 -Wall -Wextra \
-            -fsanitize=address,undefined -fno-sanitize-recover=all \
-            -I../components/expressions -I../components/expressions/include -I../components/timers/include \
-            test_timer_rings.cpp -o test_timer_rings
-          ./test_timer_rings
-          c++ -std=c++17 -Wall -Wextra -O1 \
-            -fsanitize=address,undefined -fno-sanitize-recover=all \
-            -I../components/expressions -I../components/expressions/include \
-            test_lab_clocks.cpp -o test_lab_clocks
-          ./test_lab_clocks
-
-      - name: URL Decoder (with sanitizers)
-        # Tests the captive portal payload decoder. The interesting cases are 
-        # bounds checks, invalid characters, and truncation.
-        working-directory: firmware/host_test
-        run: |
-          c++ -std=c++17 -Wall -Wextra \
-            -fsanitize=address,undefined -fno-sanitize-recover=all \
-            -I../components/webui test_urldecode.cpp -o test_urldecode
-          ./test_urldecode
-
-      - name: Payload Parser (with sanitizers)
-        # Tests the captive portal payload parser.
-        working-directory: firmware/host_test
-        run: |
-          c++ -std=c++17 -Wall -Wextra \
-            -fsanitize=address,undefined -fno-sanitize-recover=all \
-            -I../components/webui test_payload_parser.cpp -o test_payload_parser
-          ./test_payload_parser
-
-      - name: WebUI HTTP utilities (with sanitizers)
-        working-directory: firmware/host_test
-        run: |
-          c++ -std=c++17 -Wall -Wextra \
-            -fsanitize=address,undefined -fno-sanitize-recover=all \
-            -I../components/webui test_webui.cpp -o test_webui
-          ./test_webui
-
-      - name: Portal form (with sanitizers)
-        # It echoes the network name into the page, and a name is 32 bytes of
-        # anything, a <script> included.
-        working-directory: firmware/host_test
-        run: |
-          c++ -std=c++17 -Wall -Wextra \
-            -fsanitize=address,undefined -fno-sanitize-recover=all \
-            -I../components/webui -I../components/net/include \
-            -I../components/config/include test_setup_page.cpp -o test_setup_page
-          ./test_setup_page
-
-      - name: Captive DNS Parser (with sanitizers)
-        # A failed recvfrom() arrived here as a length of SIZE_MAX and the label
-        # walk read past the 512-byte buffer.
-        working-directory: firmware/host_test
-        run: |
-          c++ -std=c++17 -Wall -Wextra \
-            -fsanitize=address,undefined -fno-sanitize-recover=all \
-            -I../components/net test_dns.cpp -o test_dns
-          ./test_dns
-
-      - name: Touch Gestures FSM (with sanitizers)
-        # The 10 s hold once swallowed the release, so a long pet never ended.
-        working-directory: firmware/host_test
-        run: |
-          c++ -std=c++17 -Wall -Wextra \
-            -fsanitize=address,undefined -fno-sanitize-recover=all \
-            -I../components/senses test_touch_fsm.cpp -o test_touch_fsm
-          ./test_touch_fsm
-
-      - name: WiFi portal policy (with sanitizers)
-        # A router slower than 15 s left the buddy as a QR code until somebody
-        # power-cycled it (#90). Every way in and out of the portal is a case.
-        working-directory: firmware/host_test
-        run: |
-          c++ -std=c++17 -Wall -Wextra \
-            -fsanitize=address,undefined -fno-sanitize-recover=all \
-            -I../components/net test_net_policy.cpp -o test_net_policy
-          ./test_net_policy
-
-      - name: Trying a network from the portal (with sanitizers)
-        # A right password can take several attempts, and a wrong one must be
-        # told while the person is still looking at the page (#87).
-        working-directory: firmware/host_test
-        run: |
-          c++ -std=c++17 -Wall -Wextra \
-            -fsanitize=address,undefined -fno-sanitize-recover=all \
-            -I../components/net -I../components/net/include \
-            -I../components/config/include test_net_trial.cpp -o test_net_trial
-          ./test_net_trial
-
-      - name: Face while listening and thinking (with sanitizers)
-        # It goes back to the face there was, unless another one came meanwhile.
-        working-directory: firmware/host_test
-        run: |
-          c++ -std=c++17 -Wall -Wextra \
-            -fsanitize=address,undefined -fno-sanitize-recover=all \
-            -I../components/pack/include test_moments.cpp -o test_moments
-          ./test_moments
-
-      - name: BOOT button (with sanitizers)
-        # 3 s opens the portal and 10 s erases everything, on the same button.
-        working-directory: firmware/host_test
-        run: |
-          c++ -std=c++17 -Wall -Wextra \
-            -fsanitize=address,undefined -fno-sanitize-recover=all \
-            -I../main test_boot_button.cpp -o test_boot_button
-          ./test_boot_button
+      - name: Run them
+        # Each test, with its command and what it is for, is in the script.
+        run: firmware/host_test/run.sh
 
   docs:
     name: docs · links resolve
