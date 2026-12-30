@@ -25,7 +25,7 @@ Mantén presionado el botón **BOOT** de la placa durante **3 segundos** y suél
 
 Si se lo vas a dar a otra persona, mantenlo **10 segundos**: así borra también [lo que sabe de ti](memoria.md) y tus recordatorios.
 
-Si el buddy está en tu red, también puedes cambiarla desde un navegador, en la página **Ajustes** (`http://` + la IP del buddy + `/settings`).
+Si el buddy está en tu red, también puedes cambiarla desde un navegador, en la página **Ajustes**, en **Red WiFi** (`http://` + la IP del buddy + `/settings`).
 
 ## Cerrar el QR sin configurar nada
 
@@ -36,5 +36,5 @@ Mantén el dedo **10 segundos** en el pad. El buddy vuelve a su cara y reintenta
 La cara, las luces, las reacciones al tacto y las frases que trae escritas. Lo que no puede hacer es conversar, porque para eso consulta un servicio en internet.
 
 :::note
-Para conversar, el buddy necesita una clave de API. Se pone en la página **Ajustes**, desde un navegador en la misma red. Hazlo en una red de confianza: la página no va cifrada.
+Para conversar, el buddy necesita una clave de API. Se pone en la página **Ajustes**, en **Cerebro**, desde un navegador en la misma red. Hazlo en una red de confianza: la página no va cifrada.
 :::
