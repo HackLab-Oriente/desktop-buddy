@@ -33,6 +33,9 @@ bool wifi_ready();
 // Has an address right now. Safe from any task.
 bool wifi_online();
 
+// How strong the signal of the network is, in dBm. 0 without one.
+int wifi_rssi();
+
 // Asks for the portal. Returns at once, and is safe before wifi_start.
 void wifi_portal_open();
 

@@ -412,6 +412,11 @@ jobs:
             -I../components/expressions -I../components/expressions/include -I../components/timers/include \
             test_timer_rings.cpp -o test_timer_rings
           ./test_timer_rings
+          c++ -std=c++17 -Wall -Wextra -O1 \
+            -fsanitize=address,undefined -fno-sanitize-recover=all \
+            -I../components/expressions -I../components/expressions/include \
+            test_lab_clocks.cpp -o test_lab_clocks
+          ./test_lab_clocks
 
       - name: URL Decoder (with sanitizers)
         # Tests the captive portal payload decoder. The interesting cases are 

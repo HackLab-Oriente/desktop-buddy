@@ -69,6 +69,8 @@ struct VoiceConfig {
   // button. Only for the answer to the last of those questions, or a reflex that
   // talks would open the microphone too.
   bool (*goes_on)(const std::string& said);
+  // Whether what it says has a sound. A voice_notice() always does.
+  bool (*aloud)();
   // How loud every 32 ms is while it listens, in dBFS. It must return at once,
   // and not write to flash either.
   void (*level)(float dbfs);

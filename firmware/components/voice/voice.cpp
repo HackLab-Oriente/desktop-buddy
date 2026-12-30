@@ -589,7 +589,7 @@ void ready_task(void*) {
       continue;
     }
     const SpeechAccess access = speaking();
-    if (access.voice.empty() || !s_cfg.online()) continue;
+    if (access.voice.empty() || !s_cfg.online() || !s_cfg.aloud()) continue;
     const int64_t start_us = esp_timer_get_time();
     if (speak_soon(access)) ESP_LOGI(TAG, "ready to speak after %d ms", ms_since(start_us));
   }
@@ -790,6 +790,7 @@ bool voice_start(const VoiceConfig& cfg) {
     return false;
   }
   bus().subscribe("speech.say", [](const Event& ev) {
+    if (!s_cfg.aloud()) return;   // it is on the screen
     {
       std::lock_guard<std::mutex> lock(s_mu);
       if (!s_recorded) return;   // it is on the screen; the owner is talking

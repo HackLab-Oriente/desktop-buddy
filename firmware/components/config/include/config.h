@@ -31,11 +31,12 @@ struct Config {
   std::string openai_key;
   std::string openai_voice;
   std::string follow_up;       // listen again after an answer: always, question or off
+  std::string voice_answers;   // both, voice (no words on the screen) or text (no sound)
   std::string clock_zone;      // "America/Bogota", for the page; empty: never chosen
   std::string clock_tz;        // the same as a POSIX rule, "<-05>5"
   std::string clock_format;    // 24 or 12
   std::string clock_show;      // idle, asked or never
-  std::string clock_style;     // line, or stack: the hour over the minutes
+  std::string clock_style;     // line, stack (the hour over the minutes), or one of lab_clocks.h
 };
 
 struct NetworkChange {
@@ -59,6 +60,7 @@ struct ConfigChange {
   std::optional<std::string> openai_key;
   std::optional<std::string> openai_voice;
   std::optional<std::string> follow_up;
+  std::optional<std::string> voice_answers;
   std::optional<std::string> clock_zone;
   std::optional<std::string> clock_tz;
   std::optional<std::string> clock_format;

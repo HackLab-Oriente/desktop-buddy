@@ -1,0 +1,86 @@
+// The technical clocks, drawn into a frame of its exact size: with ASan, a pixel out of it
+// ends the test. And the pieces that go to the panel leave it like the frame.
+#include "lab_clocks.h"
+
+#include <cstdio>
+#include <memory>
+
+using namespace buddy;
+using namespace buddy::labclock;
+
+#define CHECK(c) do { if (!(c)) { printf("line %d: %s\n", __LINE__, #c); return 1; } checks++; } while (0)
+static int checks = 0;
+constexpr int kPixels = facepaint::W * facepaint::H;
+
+static Now at(int hour, int minute, int second, float part, bool twelve) {
+  Now t;
+  t.time = print("%d:%02d", twelve ? (hour % 12 ? hour % 12 : 12) : hour, minute);
+  t.date = capitals("mié 28 dic");
+  t.half = twelve ? (hour < 12 ? "AM" : "PM") : "";
+  t.hour = hour, t.minute = minute, t.second = second, t.part = part;
+  t.ms = static_cast<uint32_t>(hour * 3600 + minute * 60 + second) * 1000 + static_cast<uint32_t>(part * 1000);
+  t.rssi = -58, t.free_kb = 84, t.up_s = t.ms;
+  return t;
+}
+
+int main() {
+  std::unique_ptr<uint16_t[]> fb(new uint16_t[kPixels]), panel(new uint16_t[kPixels]);
+  CHECK(capitals("mié 3 sáb ñ ÷ x") == "MIÉ 3 SÁB Ñ ÷ X" && capitals("\xC3") == "\xC3");
+  Style style;
+  CHECK(!style_of("line", &style) && !style_of("", &style) && style_of("gauge", &style) && style == Style::kGauge);
+  CHECK(left(0) == "0:00" && left(5999) == "99:59" && left(6000) == "1h40" && left(86400) == "24h00");
+
+  Levels voice;
+  CHECK(voice.ago(0) == 0 && voice.ago(-1) == 0 && voice.ago(Levels::kSize) == 0);
+  for (int i = 0; i < 200; i++) voice.add(i % 7 / 3.f - 0.5f);   // also out of 0..1
+  voice.add(0.25f);
+  CHECK(voice.ago(0) == 0.25f && voice.ago(1) >= 0 && voice.ago(1) <= 1);
+
+  // Every state, with the numbers that a clock can have and some that it cannot.
+  Tiles tiles;
+  int sent = 0, frames = 0;
+  uint32_t n = 1;
+  for (int s = 0; s < kStyles; s++)
+    for (int doing = 0; doing < 3; doing++)
+      for (int timers = 0; timers <= 3; timers++)
+        for (int i = 0; i < 12; i++, n++) {
+          Now t = at(n * 7 % 24, n * 13 % 60, i == 11 ? 60 : n * 11 % 60, i / 11.f, i % 2);
+          t.doing = static_cast<Doing>(doing);
+          t.voice = i == 3 ? nullptr : &voice;
+          t.timers = timers;
+          static constexpr Now::Timer kSome[] = {{215, 300}, {0, 0}, {86400, 86400}, {500, 3}, {4294967295u, 1}, {59, 60}, {6000, 7000}};
+          for (int j = 0; j < timers; j++) t.timer[j] = kSome[(n + j) % 7];
+          if (i == 5) t.ms = 4294967295u, t.rssi = 0, t.up_s = 4294967295u;
+          if (i == 6) t.time = "", t.date = "";
+          paint(fb.get(), static_cast<Style>(s), t);
+          tiles.each_changed(fb.get(), [&](int x, int y, int w, int h) {
+            for (int row = y; row < y + h; row++) std::copy_n(&fb[row * facepaint::W + x], w, &panel[row * facepaint::W + x]);
+            sent += w * h;
+          });
+          frames++;
+          CHECK(std::equal(fb.get(), fb.get() + kPixels, panel.get()));
+        }
+  // At rest little of it changes: that is what makes it cheap to leave on.
+  for (int s = 0; s < kStyles; s++) {
+    sent = 0;
+    for (int i = 0; i < 40; i++) {
+      paint(fb.get(), static_cast<Style>(s), at(10, 45, 20 + i / 20, i % 20 / 20.f, false));
+      if (i == 0) tiles.forget();
+      tiles.each_changed(fb.get(), [&](int, int, int w, int h) { sent += i ? w * h : 0; });
+    }
+    printf("style %d sends %.0f%% of the screen in each frame\n", s, 100.f * sent / 39 / kPixels);
+    CHECK(sent / 39 < kPixels / 5);
+  }
+  // The hour is there while it listens, thinks and counts: other minutes are another picture.
+  for (int s = 0; s < kStyles; s++)
+    for (int doing = 0; doing < 3; doing++) {
+      Now t = at(10, 45, 20, 0, false);
+      t.doing = static_cast<Doing>(doing), t.voice = &voice, t.timers = 3;
+      for (auto& timer : t.timer) timer = {100, 200};
+      paint(fb.get(), static_cast<Style>(s), t);
+      t.time = "10:46";
+      paint(panel.get(), static_cast<Style>(s), t);
+      CHECK(!std::equal(fb.get(), fb.get() + kPixels, panel.get()));
+    }
+  printf("lab clocks: %d frames, %d checks OK\n", frames, checks);
+}

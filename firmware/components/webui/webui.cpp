@@ -54,6 +54,7 @@ WWW(actions_js_gz);
 WWW(memory_html_gz);
 WWW(memory_js_gz);
 WWW(zone_js_gz);
+WWW(clocks_js_gz);
 WWW(personality_html_gz);
 WWW(personality_js_gz);
 WWW(personality_css_gz);
@@ -72,6 +73,7 @@ WWW(style_css_gz);
 WWW(blocks_css_gz);
 WWW(favicon_svg_gz);
 WWW(clock_woff2_gz);
+WWW(mono_woff2_gz);
 WWW(blockly_compressed_js_gz);
 WWW(blocks_compressed_js_gz);
 WWW(es_js_gz);
@@ -229,6 +231,7 @@ const Asset kAssets[] = {
     {"/actions.js", kJs, actions_js_gz_start, actions_js_gz_end},
     {"/memory.js", kJs, memory_js_gz_start, memory_js_gz_end},
     {"/zone.js", kJs, zone_js_gz_start, zone_js_gz_end},
+    {"/clocks.js", kJs, clocks_js_gz_start, clocks_js_gz_end},
     {"/personality.js", kJs, personality_js_gz_start, personality_js_gz_end},
     {"/packfile.js", kJs, packfile_js_gz_start, packfile_js_gz_end},
     {"/packcheck.js", kJs, packcheck_js_gz_start, packcheck_js_gz_end},
@@ -246,6 +249,7 @@ const Asset kAssets[] = {
     {"/blocks.css", "text/css; charset=utf-8", blocks_css_gz_start, blocks_css_gz_end},
     {"/favicon.svg", "image/svg+xml", favicon_svg_gz_start, favicon_svg_gz_end},
     {"/clock.woff2", "font/woff2", clock_woff2_gz_start, clock_woff2_gz_end},
+    {"/mono.woff2", "font/woff2", mono_woff2_gz_start, mono_woff2_gz_end},
     {BLOCKLY "blockly.js", kJs, blockly_compressed_js_gz_start, blockly_compressed_js_gz_end, kForever},
     {BLOCKLY "blocks.js", kJs, blocks_compressed_js_gz_start, blocks_compressed_js_gz_end, kForever},
     {BLOCKLY "es.js", kJs, es_js_gz_start, es_js_gz_end, kForever},
@@ -571,6 +575,7 @@ esp_err_t get_config(httpd_req_t* req) {
   cJSON_AddStringToObject(voice, "stt", config.stt.c_str());
   cJSON_AddStringToObject(voice, "tts", config.tts.c_str());
   cJSON_AddStringToObject(voice, "follow_up", config.follow_up.c_str());
+  cJSON_AddStringToObject(voice, "answers", config.voice_answers.c_str());
   const auto provider = [voice](const char* name, const std::string& key, const std::string& id,
                                 const std::string& packs) {
     cJSON* item = cJSON_AddObjectToObject(voice, name);
