@@ -248,6 +248,7 @@ imposible de retrofitear después.
     "stt": "elevenlabs",
     "tts": "elevenlabs",
     "follow_up": "question",
+    "cues": "console",
     "answers": "both",
     "elevenlabs": { "voice": "(voice ID)", "api_key": "(solo escritura)" },
     "openai":     { "voice": "marin",      "api_key": "(solo escritura)" }
@@ -275,8 +276,13 @@ en uso trae su propia voz, sale en `voice.elevenlabs.pack_voice` o en
 proveedor no pudo usarla y que por diez minutos suena la de aquí.
 
 **`voice.follow_up` dice si sigue escuchando después de responder**, sin botón y sin
-«Hey, Buddy»: `question` (de fábrica, solo si la respuesta termina en pregunta), `always` u
+«Hey, Buddy»: `question` (de fábrica, solo si
+espera que le respondas: lo dice Claude, y también cuenta una pregunta al final), `always` u
 `off`. Solo cuenta la respuesta a algo dicho por voz, no lo que diga un reflejo.
+`voice.cues` elige cómo suena: algo que sube cuando empieza a escuchar así, y algo que baja
+cuando deja de hacerlo porque nadie habló o no había palabras. Es `console` (de fábrica), `marimba`, `bubbles` o
+`drop`, y suena una vez al cambiarlo. Con `off`, solo se ve en la pantalla.
+Las dos notas de cuando terminas de hablar suenan siempre.
 
 **`voice.answers` dice cómo salen sus respuestas, y todo lo que diga un reflejo**: `both` (de fábrica, voz y texto), `voice` (no
 escribe lo que dice, salvo que la voz falle) o `text` (no suena, no gasta crédito de voz al
@@ -323,7 +329,7 @@ plano, con una tabla de traducción:
 | `clock.style` | `clock.style` | | `voice.follow_up` | `voice.follow` |
 | `voice.answers` | `voice.answers` | | `home.address` | `home.addr` |
 | `home.api_key` | `home.key` | | `home.language` | `home.lang` |
-| `home.names` | `home.names` | | | |
+| `home.names` | `home.names` | | `voice.cues` | `voice.cues` |
 
 `wifi.unproven` ya existe y no es configuración: es estado interno, dice que la
 red nueva, puesta en los ajustes, todavía no conectó nunca. `GET /config` no lo devuelve.

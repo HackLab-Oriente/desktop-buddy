@@ -252,6 +252,7 @@ void load_config() {
       .openai_key = CONFIG_BUDDY_OPENAI_API_KEY,
       .openai_voice = "marin",
       .follow_up = "question",
+      .voice_cues = "console",
       .voice_answers = "both",
       .clock_zone = "",   // unknown: the page takes it from the browser
       .clock_tz = "",
@@ -283,11 +284,12 @@ int64_t s_voice_asked_us = 0;
 
 // The answer to that question, once and soon: a reflex can say the same words later.
 bool goes_on(const std::string& said) {
+  bool waits = false;
   if (esp_timer_get_time() - s_voice_asked_us > 60 * 1000000LL ||
-      !buddy::brain_owner_said(s_voice_asked, said))
+      !buddy::brain_owner_said(s_voice_asked, said, &waits))
     return false;
   s_voice_asked = 0;
-  return buddy::follows_up(buddy::config_get().follow_up, said);
+  return buddy::follows_up(buddy::config_get().follow_up, said, waits);
 }
 #endif
 
@@ -573,6 +575,7 @@ extern "C" void app_main() {
         buddy::brain_ask_owner(text, &s_voice_asked);   // it publishes its own errors
       },
       .goes_on = goes_on,
+      .cues = [] { return buddy::config_get().voice_cues; },
       .aloud = [] { return buddy::config_get().voice_answers != "text"; },
       .unsaid = buddy::face_unsaid,
       .level = buddy::face_hearing,

@@ -45,11 +45,12 @@ std::mutex s_answers_mu;
 uint32_t s_last_id = 0;
 struct { uint32_t id; OwnerAnswer answer; } s_answers[kRemembered];
 
-void answer_owner(uint32_t id, OwnerAnswer::State state, const std::string& text) {
+void answer_owner(uint32_t id, OwnerAnswer::State state, const std::string& text,
+                  bool waits = false) {
   if (!id) return;
   std::lock_guard<std::mutex> lock(s_answers_mu);
   auto& slot = s_answers[id % kRemembered];
-  if (slot.id == id) slot.answer = {state, text};
+  if (slot.id == id) slot.answer = {state, text, waits};
 }
 
 // Kept across requests because the TLS handshake is ~1.9 s on the S3 and 3-6 s
@@ -202,7 +203,8 @@ bool give(const Ask& ask, const char* text) {
   if (s_cfg.answered) s_cfg.answered();
   s_talk.answered(reply.turn);
   bus().publish("brain.reply", reply.event);
-  answer_owner(ask.owner, OwnerAnswer::State::kSaid, cut_text(reply.words, kMaxAnswer));
+  answer_owner(ask.owner, OwnerAnswer::State::kSaid, cut_text(reply.words, kMaxAnswer),
+               reply.waits);
   return true;
 }
 
@@ -344,8 +346,9 @@ OwnerAnswer brain_owner_answer(uint32_t id) {
   return id && slot.id == id ? slot.answer : OwnerAnswer{};
 }
 
-bool brain_owner_said(uint32_t id, const std::string& words) {
+bool brain_owner_said(uint32_t id, const std::string& words, bool* waits) {
   const OwnerAnswer answer = brain_owner_answer(id);
+  *waits = answer.waits;
   return answer.state == OwnerAnswer::State::kSaid && cut_text(words, kMaxAnswer) == answer.text;
 }
 

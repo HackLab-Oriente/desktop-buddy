@@ -1,5 +1,6 @@
 import { PROTECTION, SPEECH, address, config, el, loadConfig, restarting, saveConfig } from './buddy.js';
 import { drawBoard, drawPiece } from './board.js';
+import { playCue } from './cues.js';
 import './terminal.js';   // before the keys below, so that it gets Escape first
 
 const $ = (id) => document.getElementById(id);
@@ -118,11 +119,17 @@ const PARTS = [
           text: 'No gasta crédito de voz al responder.',
         })[answers] + ' Los temporizadores y los recordatorios siempre suenan y se ven.' },
       { id: 'follow_up', label: 'Después de responderte', value: () => config.voice.follow_up,
-        options: [['question', 'Sigue escuchando si te hizo una pregunta'], ['always', 'Sigue escuchando siempre'],
+        options: [['question', 'Sigue escuchando si espera que le respondas'], ['always', 'Sigue escuchando siempre'],
           ['off', 'Deja de escuchar']],
         when: ({ answers }) => answers !== 'text',
         hint: ({ follow_up }) => (follow_up === 'off' ? 'Para seguir, usa el botón o llámalo otra vez.'
           : 'Tienes cinco segundos para empezar a hablar, sin botón, y hasta quince para decirlo. A otra persona o a un televisor cercano también los oye, y les hace caso como a ti.') },
+      { id: 'cues', label: 'Sonidos al seguir escuchando', value: () => config.voice.cues,
+        options: [['console', 'Consola'], ['marimba', 'Marimba'], ['bubbles', 'Burbujas'], ['drop', 'Gota'], ['off', 'Sin sonido']],
+        when: ({ answers, follow_up }) => answers !== 'text' && follow_up !== 'off',
+        hint: ({ cues }) => (cues === 'off' ? 'Solo la pantalla dice cuándo te escucha.'
+          : 'Uno que sube cuando te escucha, y otro que baja cuando deja de hacerlo. En el buddy suenan distinto: al guardar, él también los hace oír.'),
+        listen: ({ cues }) => (cues === 'off' ? null : () => playCue(cues)) },
       ...Object.entries(SPEECH).flatMap(([id, name]) => [
         { id: id + '_key', label: 'Clave de ' + name, max: 256, secret: true, trim: true,
           when: ({ stt, tts }) => stt === id || tts === id,
@@ -142,6 +149,7 @@ const PARTS = [
       if (typed.tts !== config.voice.tts) voice.tts = typed.tts;
       if (typed.answers !== config.voice.answers) voice.answers = typed.answers;
       if (typed.follow_up !== config.voice.follow_up) voice.follow_up = typed.follow_up;
+      if (typed.cues !== config.voice.cues) voice.cues = typed.cues;
       for (const id of Object.keys(SPEECH)) {
         const provider = {};
         if (typed[id + '_key']) provider.api_key = typed[id + '_key'];
@@ -169,6 +177,7 @@ function buildForm(part) {
   const inputs = {};
   const hints = {};
   const labels = {};
+  const listens = {};
   const message = el('p', { className: 'message' });
   message.setAttribute('role', 'status');
   const form = el('form', { noValidate: true });
@@ -182,6 +191,10 @@ function buildForm(part) {
     hints[f.id] = el('span', { className: 'hint' });
     labels[f.id] = el('label', { htmlFor: f.id }, f.label, inputs[f.id], hints[f.id]);
     form.append(labels[f.id]);
+    if (!f.listen) continue;
+    listens[f.id] = el('button', { type: 'button', textContent: 'Oír aquí los dos' });
+    listens[f.id].addEventListener('click', () => f.listen(typedNow())());
+    form.append(el('div', { className: 'buttons' }, listens[f.id]));
   }
   const buttons = el('div', { className: 'buttons' }, el('button', { type: 'submit', textContent: part.action }));
   const forget = el('button', { type: 'button', textContent: 'Borrar la clave' });
@@ -199,6 +212,7 @@ function buildForm(part) {
     for (const f of part.fields) {
       hints[f.id].textContent = f.hint(typed);
       if (f.when) labels[f.id].hidden = !f.when(typed);
+      if (f.listen) listens[f.id].hidden = labels[f.id].hidden || !f.listen(typed);
     }
     forget.hidden = !config.brain.api_key_set;
   };

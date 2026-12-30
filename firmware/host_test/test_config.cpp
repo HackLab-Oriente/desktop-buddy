@@ -5,6 +5,7 @@
 
 #include "access.h"
 #include "bus.h"
+#include "../components/voice/chirp.h"
 #include "config.h"
 #include "host_header.h"
 #include "nvs.h"
@@ -23,7 +24,7 @@ void check(bool ok, const std::string& what) {
 }
 
 const Config kFactory = {"buddy-a3f2", "claude-haiku-5-5", "", "pin", "", "zero",
-                         "elevenlabs", "elevenlabs", "", "voz1", "", "marin", "question", "both",
+                         "elevenlabs", "elevenlabs", "", "voz1", "", "marin", "question", "console", "both",
                          "", "", "24", "idle", "line", "", "", "es", ""};
 
 ConfigChange parsed(const std::string& json) {
@@ -127,6 +128,12 @@ int main() {
   refused(R"({"voice":{"stt":"opanai"}})", "voice.stt");
   refused(R"({"voice":{"tts":1}})", "voice.tts");
   refused(R"({"voice":{"follow_up":"yes"}})", "voice.follow_up");
+  refused(R"({"voice":{"cues":"loud"}})", "voice.cues");
+  check(applied(R"({"voice":{"cues":"off"}})") == "voice" && config_get().voice_cues == "off", "cues off");
+  check(applied(R"({"voice":{"cues":""}})") == "voice" && config_get().voice_cues == "console", "cues of the factory");
+  for (const Cue& cue : kCues)
+    check(applied(std::string(R"({"voice":{"cues":")") + cue.name + "\"}}") == "voice" &&
+              config_get().voice_cues == cue.name, std::string("cues ") + cue.name);
   check(applied(R"({"voice":{"follow_up":"always"}})") == "voice" && config_get().follow_up == "always",
         "listening again after an answer");
   check(applied(R"({"voice":{"follow_up":""}})") == "voice" && config_get().follow_up != "always",

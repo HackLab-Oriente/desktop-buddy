@@ -30,4 +30,20 @@ assert.deepEqual([...part(table, 'kMap[kMapRows] = {', '}').matchAll(/"([0-9a-f]
 assert.deepEqual(plain(part(table, 'kCity[kCities] = {', '};')), CITIES.flat());
 assert.deepEqual(plain(part(table, 'kLink[kLinks][2] = {', '};')), LINKS.flat());
 assert.deepEqual(plain(part(table, 'kTrip[kCities] = {', '}')), TRIP);
+
+// The sounds of voice.cues: the firmware makes them, the settings take their names, and
+// the page offers them.
+const cues = [...part(read('voice/chirp.h'), 'kCues[] = {', '\n};').matchAll(/^ {4}\{"([a-z]+)"/gm)].map((m) => m[1]);
+assert.equal(cues.length, 4);
+assert.deepEqual(words(part(read('config/config.cpp'), 'bool cues_ok(', '}')), [...cues, 'off']);
+const offered = part(read('webui/www/settings.js'), "id: 'cues'", 'when:');
+assert.deepEqual([...offered.matchAll(/\['([a-z]+)', '/g)].map((m) => m[1]).sort(), [...cues, 'off'].sort());
+// And it plays the same notes.
+const { CUES } = await import(at('webui/www/cues.js'));
+const made = part(read('voice/chirp.h'), 'kCues[] = {', '\n};').split(/^ {4}\{"/m).slice(1);
+for (const cue of made) {
+  const [timbre, opens, closes] = CUES[cue.match(/^[a-z]+/)[0]];
+  assert.equal(cue.match(/Timbre::k([A-Z][a-z]+)/)[1].toLowerCase(), timbre);
+  assert.deepEqual(plain(cue.replaceAll('f', '')), [...opens, ...closes].flat());
+}
 console.log(`clocks: ${STYLES.length} styles OK`);

@@ -40,6 +40,7 @@ constexpr Stored kStored[] = {
     {"openai.key", "voice", &Config::openai_key, &ConfigChange::openai_key},
     {"openai.voice", "voice", &Config::openai_voice, &ConfigChange::openai_voice},
     {"voice.follow", "voice", &Config::follow_up, &ConfigChange::follow_up},
+    {"voice.cues", "voice", &Config::voice_cues, &ConfigChange::voice_cues},
     {"voice.answers", "voice", &Config::voice_answers, &ConfigChange::voice_answers},
     {"clock.zone", "clock", &Config::clock_zone, &ConfigChange::clock_zone},
     {"clock.tz", "clock", &Config::clock_tz, &ConfigChange::clock_tz},
@@ -82,6 +83,11 @@ bool provider_ok(const std::string& s) {
 
 bool follow_up_ok(const std::string& s) {
   return s.empty() || s == "always" || s == "question" || s == "off";
+}
+
+// The ones of chirp.h in voice, and none.
+bool cues_ok(const std::string& s) {
+  return s.empty() || s == "drop" || s == "marimba" || s == "bubbles" || s == "console" || s == "off";
 }
 
 bool answers_ok(const std::string& s) {
@@ -301,6 +307,8 @@ struct Reader {
         if (!text(item, "voice.tts", provider_ok, &change.tts)) return false;
       } else if (key == "follow_up") {
         if (!text(item, "voice.follow_up", follow_up_ok, &change.follow_up)) return false;
+      } else if (key == "cues") {
+        if (!text(item, "voice.cues", cues_ok, &change.voice_cues)) return false;
       } else if (key == "answers") {
         if (!text(item, "voice.answers", answers_ok, &change.voice_answers)) return false;
       } else if (key == "elevenlabs") {

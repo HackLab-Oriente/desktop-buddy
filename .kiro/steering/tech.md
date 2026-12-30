@@ -65,7 +65,7 @@ implementations: on-device cloud adapter (default), optional hub server, none
   the button cuts the buddy off (half-duplex, no AEC). STT is one HTTPS POST,
   uploaded while the owner talks. "Hey, Buddy" (WakeNet, on the chip) is off from
   the factory. After it, or after an answer (`voice.follow_up`, by default if it
-  was a question), a second of silence
+  expects one back), a second of silence
   ends the turn: by volume against the voice and the room, `talk_gate.h`.
 - **Provider picks** (see `docs/services.md`; all swappable behind the Brain):
   Claude Haiku 5.5 (LLM); ElevenLabs for STT and TTS, with OpenAI as the

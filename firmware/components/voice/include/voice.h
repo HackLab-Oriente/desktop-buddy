@@ -5,6 +5,7 @@
 // VoiceConfig::aloud says no.
 //
 // Consumes: speech.say      (the words to say out loud)
+//           config.changed  (another sound of voice.cues: it is heard once)
 // Emits:    voice.listening (the microphone is open for somebody)
 //           voice.thinking  (they are done: the wait begins)
 //           voice.idle      (it ended with nothing to ask) and then, unless
@@ -70,6 +71,9 @@ struct VoiceConfig {
   // button. Only for the answer to the last of those questions, or a reflex that
   // talks would open the microphone too.
   bool (*goes_on)(const std::string& said);
+  // Which sounds say when it listens after an answer, and when it no longer does: one of
+  // chirp.h, or "off".
+  std::string (*cues)();
   // Whether what it says has a sound. A voice_notice() always does.
   bool (*aloud)();
   // Not all of this could be said, and nobody cut in: whoever hid the words shows them.
