@@ -7,13 +7,19 @@ firmware/components/expressions/fredoka/OFL.txt), as npm serves it:
     npm pack @fontsource/fredoka@6.0.0      # files/fredoka-latin-600-normal.woff2
     npm pack @fontsource/share-tech-mono@6.0.0
     npm pack @fontsource/roboto-slab@6.0.1
+    npm pack @fontsource/cinzel@6.0.0
+    npm pack @fontsource/josefin-sans@6.0.1
+    npm pack @fontsource/barlow-condensed@6.0.1
     pip install pillow fonttools brotli
     python3 tools/make_font.py fredoka-latin-600-normal.woff2 share-tech-mono-latin-400-normal.woff2 \\
-        roboto-slab-latin-800-normal.woff2
+        roboto-slab-latin-800-normal.woff2 cinzel-latin-800-normal.woff2 \\
+        josefin-sans-latin-700-normal.woff2 barlow-condensed-latin-600-normal.woff2
 
 The second one is Share Tech Mono, of the technical clocks: same licence, in
 share_tech_mono/OFL.txt. The third one is Roboto Slab, of the island: Apache License 2.0,
-in roboto_slab/LICENSE.txt.
+in roboto_slab/LICENSE.txt. The last three are Cinzel, Josefin Sans and Barlow Condensed, of
+the county, the mosaic and the outbreak: SIL Open Font License, in cinzel/, josefin_sans/
+and barlow_condensed/.
 
 Every font LovyanGFX ships stops at 0x7E or 0x7F, so `á` came out as a box. These
 cover 0x20-0xFF, which is all Spanish needs, and with 4 bits of coverage per pixel:
@@ -33,6 +39,12 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "firmware"
 HEADER = os.path.join(ROOT, "expressions", "face_font.h")
 MONO_HEADER = os.path.join(ROOT, "expressions", "mono_font.h")
 SLAB_HEADER = os.path.join(ROOT, "expressions", "slab_font.h")
+CINZEL_HEADER = os.path.join(ROOT, "expressions", "cinzel_font.h")
+JOSEFIN_HEADER = os.path.join(ROOT, "expressions", "josefin_font.h")
+BARLOW_HEADER = os.path.join(ROOT, "expressions", "barlow_font.h")
+CINZEL_WEB = os.path.join(ROOT, "webui", "www", "cinzel.woff2")
+JOSEFIN_WEB = os.path.join(ROOT, "webui", "www", "josefin.woff2")
+BARLOW_WEB = os.path.join(ROOT, "webui", "www", "barlow.woff2")
 SLAB_WEB = os.path.join(ROOT, "webui", "www", "slab.woff2")
 MONO_WEB = os.path.join(ROOT, "webui", "www", "mono.woff2")
 WEB = os.path.join(ROOT, "webui", "www", "clock.woff2")
@@ -46,11 +58,15 @@ MONO = [("kMonoTiny", 12, LATIN), ("kMono", 15, LATIN),
         ("kMonoHour", 40, [chr(c) for c in range(0x30, 0x3B)]),
         ("kMonoTime", 58, [chr(c) for c in range(0x30, 0x3B)])]
 
-# Only what the island writes: its date, its half of the day and what it is doing.
+# Only what these clocks write: the date, the half of the day and what the buddy is doing.
 WRITTEN = "0123456789: ABCDEFGIJLMNOPRSTUVYÁÉacdehnopsu"
 SLAB = [("kSlabTiny", 12, [chr(c) for c in range(0x30, 0x69)], "0123456789:h"),
         ("kSlab", 15, [chr(c) for c in range(0x20, 0xCA)], WRITTEN),
         ("kSlabDigits", 30, [chr(c) for c in range(0x30, 0x3A)])]
+WORDS = [chr(c) for c in range(0x20, 0xCA)]
+CINZEL = [("kCinzel", 13, WORDS, WRITTEN), ("kCinzelTime", 37, [chr(c) for c in range(0x30, 0x3B)])]
+JOSEFIN = [("kJosefin", 15, WORDS, WRITTEN)]
+BARLOW = [("kBarlow", 18, WORDS, WRITTEN), ("kBarlowTime", 62, [chr(c) for c in range(0x30, 0x3B)])]
 
 
 def face(ttf, name, size, chars, only=None):
@@ -132,11 +148,25 @@ def main():
            ["// Roboto Slab ExtraBold. Copyright 2018 The Roboto Slab Project Authors",
             "// (https://github.com/googlefonts/robotoslab). Apache License 2.0, in",
             "// roboto_slab/LICENSE.txt."], SLAB)
+    header(CINZEL_HEADER, sys.argv[4],
+           ["// Cinzel ExtraBold. Copyright 2020 The Cinzel Project Authors",
+            "// (https://github.com/NDISCOVER/Cinzel). SIL Open Font License 1.1, in cinzel/OFL.txt."], CINZEL)
+    header(JOSEFIN_HEADER, sys.argv[5],
+           ["// Josefin Sans Bold. Copyright 2010 The Josefin Sans Project Authors",
+            "// (https://github.com/ThomasJockin/JosefinSansFont-master). SIL Open Font License 1.1,",
+            "// in josefin_sans/OFL.txt."], JOSEFIN)
+    header(BARLOW_HEADER, sys.argv[6],
+           ["// Barlow Condensed SemiBold. Copyright 2017 The Barlow Project Authors",
+            "// (https://github.com/jpt/barlow). SIL Open Font License 1.1, in",
+            "// barlow_condensed/OFL.txt."], BARLOW)
 
     # The previews of the clock: digits, and the letters of the days and the months.
     for_web(WEB, sys.argv[1], "0123456789: .abcdefghijlmnopqrstuváé")
     for_web(MONO_WEB, sys.argv[2], "".join(chr(c) for c in range(0x20, 0x7F)) + "ÁÉ", "Buddy Mono")
     for_web(SLAB_WEB, sys.argv[3], WRITTEN, ofl=False)
+    for_web(CINZEL_WEB, sys.argv[4], WRITTEN, "Buddy Capitals")
+    for_web(JOSEFIN_WEB, sys.argv[5], WRITTEN, "Buddy Mosaic")
+    for_web(BARLOW_WEB, sys.argv[6], WRITTEN, "Buddy Condensed")
 
 
 if __name__ == "__main__":

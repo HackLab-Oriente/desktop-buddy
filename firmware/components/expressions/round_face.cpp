@@ -730,8 +730,7 @@ void face_task(void*) {
       labclock::Now is = lab_now(text, timers, doing, now);
       is.was = time_before;
       is.turn = clampf(static_cast<float>(now - glitch_from) / kGlitchMs, 0.f, 1.f);
-      // The island turns its coins instead.
-      draw_lab(style, is, style == labclock::Style::kIsland ? 0 : 1 - is.turn);
+      draw_lab(style, is, labclock::changes_by_itself(style) ? 0 : 1 - is.turn);
       const int64_t took = now_ms() - now;
       const bool moves = now < glitch_from + kGlitchMs;
       next_clock = now + (moves ? 40 : labclock::frame_ms(style, doing, text.ms));

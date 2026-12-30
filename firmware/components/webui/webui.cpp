@@ -75,6 +75,9 @@ WWW(favicon_svg_gz);
 WWW(clock_woff2_gz);
 WWW(mono_woff2_gz);
 WWW(slab_woff2_gz);
+WWW(cinzel_woff2_gz);
+WWW(josefin_woff2_gz);
+WWW(barlow_woff2_gz);
 WWW(blockly_compressed_js_gz);
 WWW(blocks_compressed_js_gz);
 WWW(es_js_gz);
@@ -252,6 +255,9 @@ const Asset kAssets[] = {
     {"/clock.woff2", "font/woff2", clock_woff2_gz_start, clock_woff2_gz_end},
     {"/mono.woff2", "font/woff2", mono_woff2_gz_start, mono_woff2_gz_end},
     {"/slab.woff2", "font/woff2", slab_woff2_gz_start, slab_woff2_gz_end},
+    {"/cinzel.woff2", "font/woff2", cinzel_woff2_gz_start, cinzel_woff2_gz_end},
+    {"/josefin.woff2", "font/woff2", josefin_woff2_gz_start, josefin_woff2_gz_end},
+    {"/barlow.woff2", "font/woff2", barlow_woff2_gz_start, barlow_woff2_gz_end},
     {BLOCKLY "blockly.js", kJs, blockly_compressed_js_gz_start, blockly_compressed_js_gz_end, kForever},
     {BLOCKLY "blocks.js", kJs, blocks_compressed_js_gz_start, blocks_compressed_js_gz_end, kForever},
     {BLOCKLY "es.js", kJs, es_js_gz_start, es_js_gz_end, kForever},
