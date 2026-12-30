@@ -9,7 +9,7 @@ user-friendly for owners and enjoyable for hackers.
 **Identity rule: companion first.** The expressive loop (react, emote, chirp,
 converse) is the product. Usefulness (calendar, integrations) is an
 extension surface for the community, never a foundation deliverable. The owner's
-timers and reminders are the exception, and they are part of the firmware.
+timers, reminders and Home Assistant are the exception, and they are part of the firmware.
 
 ## Core Capabilities
 

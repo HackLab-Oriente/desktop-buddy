@@ -258,6 +258,10 @@ void load_config() {
       .clock_format = "24",
       .clock_show = "idle",
       .clock_style = "line",
+      .home_address = "",
+      .home_key = "",
+      .home_language = "es",
+      .home_names = "",
   });
 }
 

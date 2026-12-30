@@ -10,6 +10,7 @@
 #include "cJSON.h"
 #include "esp_log.h"
 #include "nvs.h"
+#include "utf8.h"
 
 static const char* TAG = "config";
 
@@ -45,6 +46,12 @@ constexpr Stored kStored[] = {
     {"clock.format", "clock", &Config::clock_format, &ConfigChange::clock_format},
     {"clock.show", "clock", &Config::clock_show, &ConfigChange::clock_show},
     {"clock.style", "clock", &Config::clock_style, &ConfigChange::clock_style},
+    // The key first: if the flash fails in between, the old one must not be left with a
+    // new address.
+    {"home.key", "home", &Config::home_key, &ConfigChange::home_key},
+    {"home.addr", "home", &Config::home_address, &ConfigChange::home_address},
+    {"home.lang", "home", &Config::home_language, &ConfigChange::home_language},
+    {"home.names", "home", &Config::home_names, &ConfigChange::home_names},
 };
 
 std::mutex s_mu;
@@ -134,6 +141,65 @@ bool style_ok(const std::string& s) {
     if (s == style) return true;
   return false;
 }
+
+// Four decimal numbers of a private network. Not for inet_aton, which reads "010" as 8.
+bool private_ip(std::string_view host) {
+  int part[4];
+  for (int i = 0; i < 4; i++) {
+    const size_t len = i < 3 ? host.find('.') : host.size();
+    if (len == host.npos || len == 0 || len > 3 || (len > 1 && host[0] == '0')) return false;
+    part[i] = 0;
+    for (const char c : host.substr(0, len)) {
+      if (c < '0' || c > '9') return false;
+      part[i] = part[i] * 10 + (c - '0');
+    }
+    if (part[i] > 255) return false;
+    host.remove_prefix(i < 3 ? len + 1 : len);
+  }
+  return part[0] == 10 || (part[0] == 172 && part[1] >= 16 && part[1] <= 31) ||
+         (part[0] == 192 && part[1] == 168);
+}
+
+// A name that only a home network has: one word, or under one of these.
+bool local_name(std::string_view host) {
+  for (const char c : host)
+    if (!isalnum(static_cast<unsigned char>(c)) && c != '-' && c != '.') return false;
+  const size_t dot = host.rfind('.');
+  const std::string_view last = dot == host.npos ? host : host.substr(dot + 1);
+  // A number would be an address written another way.
+  if (host.empty() || host.front() == '.' || last.empty() || !isalpha(static_cast<unsigned char>(last[0])))
+    return false;
+  if (dot == host.npos) return true;
+  for (const std::string_view end : {".local", ".lan", ".home", ".internal", ".home.arpa"})
+    if (host.size() > end.size() && host.substr(host.size() - end.size()) == end) return true;
+  return false;
+}
+
+// Its key goes there in clear, so it has to be near, and nothing goes after the port.
+bool home_address_ok(const std::string& s) {
+  if (s.empty()) return true;
+  constexpr std::string_view kScheme = "http://";
+  if (s.size() > 80 || s.compare(0, kScheme.size(), kScheme) != 0) return false;
+  std::string_view host = std::string_view(s).substr(kScheme.size());
+  const size_t colon = host.find(':');
+  if (colon != host.npos) {
+    const std::string_view port = host.substr(colon + 1);
+    if (port.empty() || port.size() > 5) return false;
+    int n = 0;
+    for (const char c : port) {
+      if (c < '0' || c > '9') return false;
+      n = n * 10 + (c - '0');
+    }
+    if (n == 0 || n > 65535) return false;
+    host = host.substr(0, colon);
+  }
+  return private_ip(host) || local_name(host);
+}
+
+// It goes to Claude with every question of the owner's.
+bool names_ok(const std::string& s) { return s.empty() || plain_line(s, 400); }
+
+bool language_ok(const std::string& s) { return s.empty() || s == "es" || s == "en"; }
 
 struct Reader {
   ConfigChange change;
@@ -277,6 +343,29 @@ struct Reader {
     return both || fail("clock.tz");
   }
 
+  [[gnu::noinline]] bool home(const cJSON* section) {
+    if (!cJSON_IsObject(section)) return fail("home");
+    const cJSON* item;
+    cJSON_ArrayForEach(item, section) {
+      const std::string key = item->string;
+      if (key == "address") {
+        if (!text(item, "home.address", home_address_ok, &change.home_address)) return false;
+      } else if (key == "api_key") {
+        if (!text(item, "home.api_key", api_key_ok, &change.home_key)) return false;
+      } else if (key == "language") {
+        if (!text(item, "home.language", language_ok, &change.home_language)) return false;
+      } else if (key == "names") {
+        if (!text(item, "home.names", names_ok, &change.home_names)) return false;
+      } else {
+        return fail("home");
+      }
+    }
+    // Or anyone who can change the address could have the key sent to them.
+    if (change.home_address && !change.home_key && *change.home_address != config_get().home_address)
+      change.home_key = "";
+    return true;
+  }
+
   // Not inline: its copy of the settings would be on the stack while cJSON
   // recurses, and httpd's has little to spare.
   [[gnu::noinline]] bool auth(const cJSON* section) {
@@ -318,6 +407,8 @@ struct Reader {
         if (!voice(item)) return false;
       } else if (key == "clock") {
         if (!clock(item)) return false;
+      } else if (key == "home") {
+        if (!home(item)) return false;
       } else {
         // Said and not ignored, or a typo looks like a change that was saved.
         return fail("json");

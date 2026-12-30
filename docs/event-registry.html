@@ -205,7 +205,7 @@ const EV = [
   en:"The model really reasoned. Arrives with the answer, before brain.reply or the error; not on every ask.",
   pub:["firmware/components/brain/brain_cloud.cpp"], sub:[]},
  {n:"brain.reply", pl:'JSON {"emotion","utterance"}', own:"Firmware", ns:"brain",
-  es:"El modelo contestó. Se parsea en main.cpp y se reparte en face.emotion + speech.say, así que los packs suelen escuchar esos dos y no este.",
+  es:"El modelo contestó. Se parsea en main.cpp y se reparte en face.emotion + speech.say, así que los packs suelen escuchar esos dos y no este. Las palabras pueden ser las de Home Assistant.",
   en:"The model answered. Parsed centrally in main.cpp and fanned out to face.emotion + speech.say, so packs usually listen to those instead.",
   pub:["firmware/components/brain/brain_cloud.cpp"], sub:["firmware/components/expressions/round_face.cpp","firmware/main/main.cpp"]},
  {n:"brain.error", pl:"offline · no_key · auth · rate_limit · timeout · bad_reply · busy", own:"Firmware", ns:"brain",

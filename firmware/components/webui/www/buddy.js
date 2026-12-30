@@ -100,6 +100,9 @@ const WRONG = {
   'auth.password': 'La contraseña debe tener entre 8 y 64 caracteres. Las tildes y la ñ cuentan doble.',
   'clock.zone': 'El buddy no entiende esa zona horaria.',
   'clock.tz': 'El buddy no entiende esa zona horaria.',
+  'home.address': 'Tiene que ser una dirección de tu red local, como http://192.168.1.20:8123',
+  'home.names': 'Los nombres no caben: son 400 letras como máximo, y las tildes cuentan doble.',
+  'home.api_key': 'La clave no puede tener espacios ni tildes. Cópiala completa y pégala otra vez.',
   'device.name': 'El nombre solo lleva letras minúsculas sin tildes, números y guiones, y no empieza ni termina con guion.',
 };
 

@@ -4,6 +4,7 @@
 #include "berry_host.h"
 #include "bus.h"
 #include "config.h"
+#include "home.h"
 #include "host_header.h"
 #include "notes.h"
 #include "pack.h"
@@ -12,6 +13,7 @@
 #include "reminders.h"
 #include "timers.h"
 #include "urldecode.h"
+#include "utf8.h"
 #include "net.h"
 #include "voice.h"
 
@@ -51,6 +53,7 @@ WWW(settings_html_gz);
 WWW(settings_js_gz);
 WWW(actions_html_gz);
 WWW(actions_js_gz);
+WWW(home_js_gz);
 WWW(memory_html_gz);
 WWW(memory_js_gz);
 WWW(zone_js_gz);
@@ -233,6 +236,7 @@ const Asset kAssets[] = {
     {"/app.js", kJs, app_js_gz_start, app_js_gz_end},
     {"/settings.js", kJs, settings_js_gz_start, settings_js_gz_end},
     {"/actions.js", kJs, actions_js_gz_start, actions_js_gz_end},
+    {"/home.js", kJs, home_js_gz_start, home_js_gz_end},
     {"/memory.js", kJs, memory_js_gz_start, memory_js_gz_end},
     {"/zone.js", kJs, zone_js_gz_start, zone_js_gz_end},
     {"/clocks.js", kJs, clocks_js_gz_start, clocks_js_gz_end},
@@ -602,6 +606,11 @@ esp_err_t get_config(httpd_req_t* req) {
   cJSON_AddStringToObject(clock, "format", config.clock_format.c_str());
   cJSON_AddStringToObject(clock, "show", config.clock_show.c_str());
   cJSON_AddStringToObject(clock, "style", config.clock_style.c_str());
+  cJSON* home = cJSON_AddObjectToObject(root, "home");
+  cJSON_AddStringToObject(home, "address", config.home_address.c_str());
+  cJSON_AddBoolToObject(home, "api_key_set", !config.home_key.empty());
+  cJSON_AddStringToObject(home, "language", config.home_language.c_str());
+  cJSON_AddStringToObject(home, "names", config.home_names.c_str());
   cJSON* pack = cJSON_AddObjectToObject(root, "pack");
   cJSON_AddStringToObject(pack, "active", pack_active().c_str());
   char* text = cJSON_PrintUnformatted(root);
@@ -838,6 +847,47 @@ esp_err_t get_ask(httpd_req_t* req) {
   return send_text(req, "404 Not Found", "id");
 }
 
+esp_err_t send_json(httpd_req_t* req, cJSON* json) {
+  char* text = cJSON_PrintUnformatted(json);
+  cJSON_Delete(json);
+  if (!text) return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "no memory");
+  httpd_resp_set_type(req, "application/json");
+  httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+  const esp_err_t err = httpd_resp_sendstr(req, text);
+  cJSON_free(text);
+  return err;
+}
+
+// A sentence for the owner's house, as it was typed and not by way of Claude. It is done
+// for real. Holds httpd's one task for as long as home_try() may take.
+esp_err_t post_home(httpd_req_t* req) {
+  if (!may_change(req)) return ESP_OK;
+  if (!content_type_ok(req))
+    return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "send content-type: application/json");
+  if (req->content_len == 0 || req->content_len > kMaxHomeOrder)
+    return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "body must be 1..200 bytes");
+  std::string text(req->content_len, '\0');
+  if (!read_body(req, text.data())) return ESP_FAIL;
+  if (!plain_line(text, kMaxHomeOrder)) return send_text(req, "422 Unprocessable Content", "text");
+  const HomeAnswer answer = home_try(text);
+  const char* state = "";
+  switch (answer.state) {
+    case HomeAnswer::State::kDone: state = "done"; break;
+    case HomeAnswer::State::kSaid: state = "said"; break;
+    case HomeAnswer::State::kPartly: state = "partly"; break;
+    case HomeAnswer::State::kRefused: state = "refused"; break;
+    case HomeAnswer::State::kSilent: state = "silent"; break;
+    case HomeAnswer::State::kUnsent: state = "unsent"; break;
+    case HomeAnswer::State::kNoEntry: state = "key"; break;
+    case HomeAnswer::State::kStrange: state = "strange"; break;
+    case HomeAnswer::State::kUnset: state = "unset"; break;
+  }
+  cJSON* out = cJSON_CreateObject();
+  cJSON_AddStringToObject(out, "state", state);
+  cJSON_AddStringToObject(out, "text", answer.text.c_str());
+  return send_json(req, out);
+}
+
 // How long they are and nothing else, so open like every other reading.
 esp_err_t get_timers(httpd_req_t* req) {
   if (!owner_only(req)) return ESP_OK;
@@ -895,17 +945,6 @@ esp_err_t post_reminders(httpd_req_t* req) {
   }
 }
 
-esp_err_t send_list(httpd_req_t* req, cJSON* list) {
-  char* text = cJSON_PrintUnformatted(list);
-  cJSON_Delete(list);
-  if (!text) return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "no memory");
-  httpd_resp_set_type(req, "application/json");
-  httpd_resp_set_hdr(req, "Cache-Control", "no-store");
-  const esp_err_t err = httpd_resp_sendstr(req, text);
-  cJSON_free(text);
-  return err;
-}
-
 // In the owner's words, so not for everyone on the network.
 esp_err_t get_reminders(httpd_req_t* req) {
   if (!may_change(req)) return ESP_OK;
@@ -918,7 +957,7 @@ esp_err_t get_reminders(httpd_req_t* req) {
     cJSON_AddBoolToObject(one, "told", reminder.told);
     cJSON_AddItemToArray(list, one);
   }
-  return send_list(req, list);
+  return send_json(req, list);
 }
 
 // What the buddy knows about its owner. Not for everyone on the network either.
@@ -931,7 +970,7 @@ esp_err_t get_notes(httpd_req_t* req) {
     cJSON_AddStringToObject(one, "text", note.text.c_str());
     cJSON_AddItemToArray(list, one);
   }
-  return send_list(req, list);
+  return send_json(req, list);
 }
 
 // The body is the note as it was typed: a new one, or in place of the one that ?id=
@@ -980,6 +1019,7 @@ constexpr Route kRoutes[] = {
     {"/notes", HTTP_POST, post_notes},
     {"/ask", HTTP_GET, get_ask},
     {"/ask", HTTP_POST, post_ask},
+    {"/home", HTTP_POST, post_home},
     {"/timers", HTTP_GET, get_timers},
     {"/timers", HTTP_POST, post_timers},
     {"/reminders", HTTP_GET, get_reminders},
@@ -1019,7 +1059,8 @@ bool webui_start() {
   // The default 4096 left 924 bytes free on a board, after GET /reflex.
   cfg.stack_size = 5120;
   // Of lwIP's sockets (CONFIG_LWIP_MAX_SOCKETS) three are httpd's own, the brain
-  // keeps one open, voice up to three and the portal's DNS takes another. Too
+  // keeps one open, voice up to three and the last is for the portal's DNS or, without
+  // the portal, for Home Assistant. Too
   // many here and an accept() fails while httpd still sees a free slot, so the
   // LRU purge never runs.
   cfg.max_open_sockets = 5;

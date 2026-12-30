@@ -273,7 +273,7 @@ inline Moments parse_moments(const std::string& manifest) {
 }
 
 // What the firmware itself has to say, in the pack's own words. Same order as Phrase.
-constexpr const char* kPhrases[] = {"timer", "cannot", "timers_full", "no_clock", "not_noted", "reminder", "reminder_late", "reminders_full"};
+constexpr const char* kPhrases[] = {"timer", "cannot", "timers_full", "no_clock", "not_noted", "reminder", "reminder_late", "reminders_full", "home_silent", "home_key", "home_partly", "home_guarded", "rest_done", "rest_partly", "rest_undone"};
 constexpr size_t kPhraseCount = sizeof kPhrases / sizeof *kPhrases;
 constexpr size_t kMaxPhrase = 120;
 struct Phrases {

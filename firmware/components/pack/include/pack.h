@@ -57,7 +57,8 @@ std::string pack_moment(Moment moment);
 
 // What the firmware has to say in the words of the pack ("phrases" in pack.json), or
 // empty if it has none for that: then it says its own, in Spanish.
-enum class Phrase { kTimer, kCannot, kTimersFull, kNoClock, kNotNoted, kReminder, kReminderLate, kRemindersFull };
+enum class Phrase { kTimer, kCannot, kTimersFull, kNoClock, kNotNoted, kReminder, kReminderLate, kRemindersFull,
+                    kHomeSilent, kHomeKey, kHomePartly, kHomeGuarded, kRestDone, kRestPartly, kRestUndone };
 std::string pack_phrase(Phrase phrase);
 
 // Makes the active pack one that can be written to, copying zero if that is the

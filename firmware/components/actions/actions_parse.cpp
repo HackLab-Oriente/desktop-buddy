@@ -3,7 +3,9 @@
 #include <cstring>
 #include <string_view>
 
+#include "home.h"
 #include "timer_set.h"
+#include "utf8.h"
 #include "wall_time.h"
 
 namespace buddy {
@@ -57,6 +59,11 @@ bool parse_one(const cJSON* item, Action* out) {
     out->what = Action::Do::kUnremind;
     return number(value->valuestring, &out->value);
   }
+  if (strcmp(what->valuestring, "home") == 0) {
+    out->what = Action::Do::kHome;
+    out->text = trimmed(value->valuestring);
+    return plain_line(out->text, kMaxHomeOrder);
+  }
   if (strcmp(what->valuestring, "clock") == 0) {
     out->what = Action::Do::kClock;
     out->value = strcmp(value->valuestring, "on") == 0;
@@ -66,10 +73,6 @@ bool parse_one(const cJSON* item, Action* out) {
 }
 
 }  // namespace
-
-std::vector<std::string> actions_names() {
-  return {"timer", "cancel", "clock", "remember", "forget", "reminder", "unremind"};
-}
 
 bool actions_parse(const cJSON* list, std::vector<Action>* out) {
   out->clear();

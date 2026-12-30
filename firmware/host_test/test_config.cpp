@@ -24,7 +24,7 @@ void check(bool ok, const std::string& what) {
 
 const Config kFactory = {"buddy-a3f2", "claude-haiku-5-5", "", "pin", "", "zero",
                          "elevenlabs", "elevenlabs", "", "voz1", "", "marin", "question", "both",
-                         "", "", "24", "idle", "line"};
+                         "", "", "24", "idle", "line", "", "", "es", ""};
 
 ConfigChange parsed(const std::string& json) {
   ConfigChange change;
@@ -39,7 +39,7 @@ void refused(const std::string& json, const std::string& expected) {
   const bool ok = config_parse(json.data(), json.size(), &change, &field);
   check(!ok && field == expected, expected + " <- " + json.substr(0, 60));
   check(!change.brain_api_key && !change.wifi && !change.auth_mode && !change.auth_password &&
-            !change.elevenlabs_key && !change.openai_key, "and nothing of it is kept");
+            !change.elevenlabs_key && !change.openai_key && !change.home_address && !change.home_key, "and nothing of it is kept");
 }
 
 // What the bus says about it.
@@ -199,6 +199,39 @@ int main() {
     check(applied(std::string(R"({"clock":{"style":")") + style + "\"}}") == "clock" && config_get().clock_style == style, style);
   refused(R"({"clock":{"x":"1"}})", "clock");
   refused(R"({"clock":5})", "clock");
+
+  const std::string home = "http://192.168.1.20:8123";
+  check(applied(R"({"home":{"address":")" + home + R"(","api_key":"ha-1"}})") == "home" &&
+            config_get().home_key == "ha-1" && config_get().home_language == "es", "the house");
+  check(applied(R"({"home":{"address":")" + home + R"(","language":"en"}})") == "home" && config_get().home_key == "ha-1",
+        "the same address keeps the key");
+  check(applied(R"({"home":{"address":"http://192.168.1.66:8123"}})") == "home" && config_get().home_key.empty() &&
+            g_nvs.count("home.key") == 0, "another one does not get it");
+  applied(R"({"home":{"address":")" + home + R"(","api_key":"ha-2"}})");
+  g_nvs_writes_left = 1;
+  check(applied(R"({"home":{"address":"http://192.168.1.66:8123"}})", false) == "home" &&
+            config_get().home_address == home && config_get().home_key.empty(),
+        "flash fails half way: never the old key with a new address");
+  g_nvs_writes_left = 1000;
+  check(applied(R"({"home":{"address":"","api_key":""}})") == "home" && config_get().home_address.empty(), "taken away");
+  for (const char* good : {"http://10.0.0.2", "http://172.16.0.1:80", "http://172.31.9.9", "http://homeassistant.local:8123",
+                           "http://homeassistant:8123", "http://ha.casa.lan", "http://ha.home.arpa:1"})
+    check(parsed(std::string(R"({"home":{"address":")") + good + "\"}}").home_address == good, good);
+  for (const char* bad : {"192.168.1.20", "https://192.168.1.20", "http://", "http://8.8.8.8", "http://172.32.0.1",
+                          "http://127.0.0.1", "http://192.168.1.256", "http://192.168.1", "http://192.168.1.2.3",
+                          "http://010.0.0.1", "http://167772161", "http://0x0a000001", "http://ha.example.com",
+                          "http://192.168.1.20.example.com", "http://192.168.1.20/", "http://192.168.1.20:8123/x",
+                          "http://a@192.168.1.20", "http://192.168.1.20:", "http://192.168.1.20:0", "http://192.168.1.20:65536",
+                          "http://192.168.1.20:80:80", "http://.local", "http://ha.local.", "http://a b", "http://ha.local?x"})
+    refused(std::string(R"({"home":{"address":")") + bad + "\"}}", "home.address");
+  refused(R"({"home":{"api_key":")" + secret + "\\r\\nx: 1\"}}", "home.api_key");
+  refused(R"({"home":{"language":"fr"}})", "home.language");
+  check(parsed(R"({"home":{"names":"Luces: Estudio y Cocina"}})").home_names->size() == 23, "names");
+  refused(R"({"home":{"names":"a\nb"}})", "home.names");
+  refused("{\"home\":{\"names\":\"\xE1\"}}", "home.names");
+  refused(R"({"home":{"names":")" + std::string(401, 'a') + "\"}}", "home.names");
+  refused(R"({"home":{"token":")" + secret + "\"}}", "home");
+  refused(R"({"home":")" + secret + "\"}", "home");
 
   for (const char* host : {"192.168.0.126", "192.168.0.126:80", "buddy-a3f2.local", "PEPE.local:80"})
     check(host_ok(host), std::string("answers to ") + host);

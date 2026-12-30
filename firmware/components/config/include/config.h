@@ -37,6 +37,10 @@ struct Config {
   std::string clock_format;    // 24 or 12
   std::string clock_show;      // idle, asked or never
   std::string clock_style;     // line, stack (the hour over the minutes), or one of lab_clocks.h
+  std::string home_address;    // http://192.168.1.20:8123; empty: no Home Assistant
+  std::string home_key;        // write-only
+  std::string home_language;   // of the orders: es or en
+  std::string home_names;      // what things are called there, in the owner's words, for Claude
 };
 
 struct NetworkChange {
@@ -66,6 +70,10 @@ struct ConfigChange {
   std::optional<std::string> clock_format;
   std::optional<std::string> clock_show;
   std::optional<std::string> clock_style;
+  std::optional<std::string> home_address;   // another one takes the saved key away
+  std::optional<std::string> home_key;
+  std::optional<std::string> home_language;
+  std::optional<std::string> home_names;
   std::optional<NetworkChange> wifi;
 };
 

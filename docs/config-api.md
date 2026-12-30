@@ -1,7 +1,7 @@
 # API de configuración
 
 > **Existen el [portal SoftAP](#portal-softap), `GET /config`, `POST /config` y
-> la página `/settings`**, con `device.name`, `wifi`, `brain`, `voice`, `auth` y `clock`. `pack.active` se puede leer, pero no cambiar con `POST /config`. El
+> la página `/settings`**, con `device.name`, `wifi`, `brain`, `voice`, `auth`, `clock` y `home`. `pack.active` se puede leer, pero no cambiar con `POST /config`. El
 > firmware rechaza los campos que todavía no conoce. El pack se lee y se cambia
 > aparte, con [`/pack`](#leer-y-cambiar-el-pack).
 >
@@ -42,7 +42,7 @@ máximo:
 | 401 `pin` o `password` | falta entrar, y con qué. Ver [cómo se entra](#cómo-se-entra) |
 | 500 `not saved` | falló la memoria. Puede haberse guardado una parte |
 
-Un campo vacío en `device.name`, `brain.model`, `brain.api_key`, `voice`, `auth` o `clock` vuelve
+Un campo vacío en `device.name`, `brain.model`, `brain.api_key`, `voice`, `auth`, `clock` o `home` vuelve
 al valor de fábrica. La excepción: en modo `password` no se puede borrar solo la
 contraseña. En `wifi` van siempre `ssid` y `psk`; vacía significa red abierta.
 
@@ -85,13 +85,15 @@ El comando `/pregunta` de la terminal y la página `/actions` usan estas rutas.
 | `GET /ask?id=…` | 202 mientras piensa, 200 y lo que contestó, o 502 y la razón. 404 si ya no la recuerda: guarda las últimas diez |
 | `GET /timers` | las cuentas atrás, la que termina antes primero: `[{"id": 3, "total": 600, "left": 372}]`, en segundos |
 | `POST /timers` | `{"cancel": 3}` cancela la de ese `id`. 404 si ya no está |
+| `POST /home` | una frase para Home Assistant, tal cual, de 200 bytes como máximo y sin pasar por Claude. **Se ejecuta de verdad.** Responde 200 y `{"state": "said", "text": "Lámpara y Sala"}`. `state` es `done` (lo hizo), `said` (contesta), `partly` (`text` nombra lo que no hizo caso), `refused` (no entendió o no pudo), `silent` (no contestó en 10 s, y pudo haberlo hecho), `key` (no acepta la clave), `unsent` (no se envió: hay otra en camino o falta memoria), `strange` (contesta algo que no es Home Assistant) o `unset` (no hay ninguno). 422 `text` si no es una línea de texto |
 | `GET /reminders` | los recordatorios, el próximo primero: `[{"id": 2, "at": "2026-12-30 08:00", "text": "Llamar a mamá", "told": false}]`. `at` es la hora del reloj del dueño, sin zona. `told`: ya avisó, y nadie lo ha visto. Pide haber entrado |
 | `POST /reminders` | `{"cancel": 2}` cancela el de ese `id`. 404 si ya no está, 500 `not saved` si falló la memoria y sigue puesto |
 
-**Solo estas preguntas, y las que se hacen de viva voz, pueden hacer algo.** Claude contesta con palabras y con una
+**Solo estas preguntas, y las que se hacen de viva voz, pueden hacer algo**, aparte de lo que
+alguien que ya entró escriba en la página, como en `POST /home`. Claude contesta con palabras y con una
 lista de acciones, y el firmware las revisa contra una lista cerrada: hoy, poner o
-cancelar un temporizador o un recordatorio, mostrar o quitar el reloj, y apuntar u olvidar algo de su
-dueño. Lo que un pack pregunta con
+cancelar un temporizador o un recordatorio, mostrar o quitar el reloj, apuntar u olvidar algo de su
+dueño y, si hay uno conectado, mandarle una frase a [Home Assistant](#home-assistant). Lo que un pack pregunta con
 `buddy.ask()` va sin esa lista, porque puede llevar el texto de cualquier tarjeta.
 
 También comparten [una conversación](event-registry.md#brain--el-viaje-de-pensar): el
@@ -103,7 +105,7 @@ dicen a Claude que solo haga lo que pide el dueño, y eso ayuda, no lo garantiza
 Por eso una acción con consecuencias de verdad, como abrir una puerta, necesita una
 confirmación que no pase por el modelo.
 
-Los tres `POST` piden `content-type: application/json` y, como `GET /ask` y
+Los `POST` piden `content-type: application/json` y, como `GET /ask` y
 `GET /reminders`, responden 401 a quien no ha entrado. Los temporizadores no se guardan en flash: un
 reinicio los borra. Caben ocho, de un día como máximo.
 
@@ -125,6 +127,49 @@ no se repiten solos.
   reflejo solo oye que tocaba alguno, pero sí oye lo que el buddy responde, y ahí Claude
   puede nombrarlos. Y como el carácter de un pack puede influir en esa respuesta, conviene
   mirar la página Acciones después de probar uno ajeno.
+
+### Home Assistant
+
+El dueño pone la dirección y la clave en la página Acciones. Desde ahí Claude puede proponer
+la acción `home`, con una frase corta en el idioma de `home.language`. El firmware la manda a
+`POST /api/conversation/process`, la
+[API de conversación](https://developers.home-assistant.io/docs/intent_conversation_api), y
+decide qué dice el buddy:
+
+| Home Assistant responde | el buddy dice |
+|---|---|
+| `action_done` | la frase de Claude. Si no nombra ningún aparato, lo que conteste Home Assistant |
+| `action_done` con algo en `failed` | qué no hizo caso |
+| `query_answer` | lo que conteste, hasta 400 bytes |
+| `error` | lo que conteste, que suele ser que no entendió |
+| nada, o 401 | que no contesta, o que no acepta la clave |
+
+- **Solo toca lo que el dueño le expuso a Assist.** Se usa su asistente propio, no otro que
+  haya instalado. No hay órdenes para cámaras.
+- **`home.names` es texto del dueño para Claude**, de 400 bytes como máximo: cómo se llaman
+  sus cosas y cuál es cuál. Home Assistant no reconoce un nombre aproximado. Se lee sin
+  entrar, como los demás ajustes.
+- **La clave no se puede limitar**: vale lo mismo que la cuenta que la creó. Conviene una
+  cuenta aparte, sin permisos de administrador.
+- **La clave va sin cifrar**, así que solo se aceptan direcciones `http` de una red local:
+  una IP privada, un nombre de una palabra o uno que termine en `.local`, `.lan`, `.home`,
+  `.internal` o `.home.arpa`. No se siguen redirecciones.
+- **Cambiar la dirección borra la clave guardada**, para que nadie la reciba en otro sitio.
+- **Una orden nunca se manda dos veces.** Si no llega la respuesta, pudo haberse hecho.
+- **Puertas, garajes, cerraduras y alarmas**: el firmware no deja pasar lo que Claude
+  proponga para ellos, con una lista de palabras
+  ([home_guard.h](../firmware/components/actions/home_guard.h)), hasta que haya una
+  confirmación tocando al buddy. Se puede escapar uno con otro nombre, como un portón que se
+  llame «Entrada». Lo seguro es no exponerlos a Assist, que sí expone los garajes por su
+  cuenta. `POST /home` no tiene ese filtro: ahí escribe el dueño.
+- **Un pack no puede mandar órdenes por sí mismo.** Su carácter sí puede influir en lo que
+  Claude propone, como en las demás acciones, y oye la respuesta en `brain.reply`.
+- **Lo que contesta la casa queda en la conversación** y viaja a Claude con las siguientes
+  preguntas, para poder decir después «apaga esas». Es texto de fuera donde sí hay
+  acciones, a propósito: solo entra cuando el dueño preguntó.
+- **Si se lleva el buddy a otra red**, quien tenga allí esa dirección recibe la clave con la
+  primera orden. Hay que quitar Home Assistant antes.
+- **Sin protección (`auth.mode` en `none`)**, cualquiera en la red puede mandar órdenes.
 
 ### Lo que sabe de su dueño
 
@@ -209,6 +254,7 @@ imposible de retrofitear después.
   },
   "pack": { "active": "zero" },
   "clock": { "zone": "America/Bogota", "tz": "<-05>5", "format": "24", "show": "idle", "style": "line" },
+  "home": { "address": "http://192.168.1.20:8123", "language": "es", "names": "Luces: Estudio y Cocina", "api_key": "(solo escritura)" },
   "auth": { "mode": "pin", "password": "(solo escritura)" }
 }
 ```
@@ -275,7 +321,9 @@ plano, con una tabla de traducción:
 | `clock.zone` | `clock.zone` | | `clock.tz` | `clock.tz` |
 | `clock.format` | `clock.format` | | `clock.show` | `clock.show` |
 | `clock.style` | `clock.style` | | `voice.follow_up` | `voice.follow` |
-| `voice.answers` | `voice.answers` | | | |
+| `voice.answers` | `voice.answers` | | `home.address` | `home.addr` |
+| `home.api_key` | `home.key` | | `home.language` | `home.lang` |
+| `home.names` | `home.names` | | | |
 
 `wifi.unproven` ya existe y no es configuración: es estado interno, dice que la
 red nueva, puesta en los ajustes, todavía no conectó nunca. `GET /config` no lo devuelve.
@@ -325,6 +373,7 @@ Qué necesita reinicio y qué no, para que la UI pueda decirlo con honestidad:
 | sección | efecto |
 |---|---|
 | `clock` | en caliente: la hora se calcula con la zona guardada cada vez que se pide |
+| `home` | en caliente: se lee con cada pregunta del dueño |
 | `brain`, `voice` | en caliente: el cerebro y la voz leen la configuración en cada pregunta, sin depender del evento, que se puede perder con la cola llena |
 | `pack.active` | en caliente, con `POST /packs` o con `buddy.pack_load()`. El pack nuevo se lee entero y sus reflejos corren en otra VM antes de soltar el anterior: si algo falla, sigue el que estaba. No se cambia por `POST /config` |
 | `wifi` | reinicia. Si la red nueva no conecta en 30 s, el portal se abre |
@@ -519,9 +568,9 @@ Las lecturas no piden nada en ningún modo; el selector cubre las escrituras. La
 excepción son `GET /ask`, `GET /notes` y `GET /reminders`: lo que el buddy le contesta al dueño, lo que
 sabe de él y lo que tiene que recordarle no es para toda la red.
 En el modo `none` sí lo puede leer cualquiera. `GET /timers` solo dice cuánto falta.
-`GET /config` no devuelve secretos, así que no hay nada que proteger ahí. `GET
-/pack`, `GET /packs/file` y `GET /reflex` sí llevan texto del dueño: la página avisa de no poner
-datos privados en el carácter.
+`GET /config` no devuelve secretos, pero sí `home.names`, texto del dueño. También lo llevan `GET
+/pack`, `GET /packs/file` y `GET /reflex`: la página avisa de no poner datos privados en el
+carácter y de que los nombres se ven en toda la red.
 
 **De fábrica, con autenticación. El desarrollo la apaga en su `sdkconfig`.** El
 valor de fábrica es el que le llega a quien nunca abre los ajustes. Durante el
