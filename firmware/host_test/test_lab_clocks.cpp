@@ -109,5 +109,28 @@ int main() {
     CHECK(!differs(t, at(10, 0, 0, 0, false)));
     CHECK(Coast().n == Coast::kMax);   // the road goes all the way around
   }
+  // A minute of the island, frame after frame: what is added to the kept drawing is what is
+  // drawn from nothing. And its clock can go back.
+  for (const int from : {0, 30, 10}) {
+    for (int i = 0; i < 600; i++) {
+      Now t = at(11, 28, 0, i % 10 / 10.f, false);
+      t.second = (from + i / 10) % 60;
+      t.was = "11:27", t.turn = from || i > 5 ? 1.f : i / 6.f;
+      paint(fb.get(), Style::kIsland, t, still);
+      paint(plain.get(), Style::kIsland, t, none);
+      CHECK(std::equal(fb.get(), fb.get() + kPixels, plain.get()));
+    }
+  }
+  // Its letters are only the ones it needs.
+  for (const char* word : {"dom", "lun", "mar", "mié", "jue", "vie", "sáb", "ene", "feb", "mar", "abr", "may", "jun", "jul",
+                           "ago", "sep", "oct", "nov", "dic", "0123456789 ampm"}) {
+    const std::string all = capitals(word);
+    for (const char *p = all.data(), *end = p + all.size(); p != end;) {
+      const facetext::Glyph* g = facetext::glyph(facetext::kSlab, facetext::next_char(p, end));
+      CHECK(g && g->advance > 0);
+    }
+  }
+  for (const char c : std::string("escuchandopensando0123456789:")) CHECK(facetext::glyph(facetext::kSlab, c)->advance > 0);
+  for (const char c : std::string("0123456789:h")) CHECK(facetext::glyph(facetext::kSlabTiny, c)->advance > 0);
   printf("lab clocks: %d frames, %d checks OK\n", frames, checks);
 }

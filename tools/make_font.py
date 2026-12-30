@@ -47,7 +47,7 @@ MONO = [("kMonoTiny", 12, LATIN), ("kMono", 15, LATIN),
         ("kMonoTime", 58, [chr(c) for c in range(0x30, 0x3B)])]
 
 # Only what the island writes: its date, its half of the day and what it is doing.
-WRITTEN = "0123456789: ABCDEFGIJLMNOPRSTUVÁÉacdehnopsu"
+WRITTEN = "0123456789: ABCDEFGIJLMNOPRSTUVYÁÉacdehnopsu"
 SLAB = [("kSlabTiny", 12, [chr(c) for c in range(0x30, 0x69)], "0123456789:h"),
         ("kSlab", 15, [chr(c) for c in range(0x20, 0xCA)], WRITTEN),
         ("kSlabDigits", 30, [chr(c) for c in range(0x30, 0x3A)])]

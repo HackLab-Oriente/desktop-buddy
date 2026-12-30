@@ -154,9 +154,11 @@ inline void rect(uint16_t* fb, float x, float y, float w, float h, uint16_t c) {
 
 inline void disc(uint16_t* fb, float cx, float cy, float r, uint16_t c, float a = 1) {
   const float far2 = (r + 0.5f) * (r + 0.5f), in = greater(r - 0.5f, 0), in2 = in * in;
+  const uint16_t stored = to_store(c);
   each_pixel(cx - r - 1, cy - r - 1, cx + r + 1, cy + r + 1, [&](int x, int y) {
     const float dx = x + 0.5f - cx, dy = y + 0.5f - cy, d2 = dx * dx + dy * dy;
-    if (d2 < far2) blend_at(fb, x, y, c, d2 <= in2 ? a : a * (r + 0.5f - sqrtf(d2)));
+    if (d2 <= in2 && a >= 1) fb[y * W + x] = stored;
+    else if (d2 < far2) blend_at(fb, x, y, c, d2 <= in2 ? a : a * (r + 0.5f - sqrtf(d2)));
   });
 }
 
@@ -318,18 +320,24 @@ class Backdrop {
 
   bool keeps() const { return pixels_; }
 
-  // Leaves in `fb` what `draw()` draws. `key` says what that depends on.
+  // Leaves in `fb` what `draw()` draws. `key` says what that depends on. True if it had to
+  // be drawn.
   template <typename F>
-  void put(uint16_t* fb, const std::string& key, F&& draw) {
+  bool put(uint16_t* fb, const std::string& key, F&& draw) {
     if (pixels_ && key == key_) {
       std::copy(pixels_, pixels_ + W * H, fb);
-      return;
+      return false;
     }
     draw();
-    if (!pixels_) return;
+    if (!pixels_) return true;
     std::copy(fb, fb + W * H, pixels_);
     key_ = key;
+    return true;
   }
+  // To add a piece to what is kept, which costs less than all of it again.
+  uint16_t* pixels() { return pixels_; }
+  void forget() { key_.clear(); }
+  uint32_t has = 0;   // the pieces it has, for whoever adds them
   // A part of it again, over what moves.
   void again(uint16_t* fb, int x0, int y0, int x1, int y1) const {
     if (!pixels_) return;
@@ -870,6 +878,7 @@ inline void land(uint16_t* fb, Land what, float x, float y) {
 
 // A disc as wide as `s` of itself: one that is being turned over.
 inline void coin(uint16_t* fb, float cx, float cy, float r, float s, uint16_t c, float a = 1) {
+  if (s >= 1) return disc(fb, cx, cy, r, c, a);   // asks for a root only at its edge
   const float per = 1 / s;
   each_pixel(cx - r * s - 1, cy - r - 1, cx + r * s + 1, cy + r + 1, [&](int x, int y) {
     const float dx = (x + 0.5f - cx) * per, dy = y + 0.5f - cy, d = r - sqrtf(dx * dx + dy * dy);
@@ -935,7 +944,7 @@ struct Coast {
 inline void surf(uint16_t* fb, const Now& t) {
   constexpr int kSteps = 60;
   constexpr uint16_t deep = rgb(10, 95, 142);
-  float edge[kSteps + 2];
+  float edge[kSteps + 2], low = W, high = 0;
   for (int i = 0; i < kSteps + 2; i++) {
     const float ago = i / 4.f, u = ago - static_cast<int>(ago);
     const float v = level(t, static_cast<int>(ago)) * (1 - u) + level(t, static_cast<int>(ago) + 1) * u;
@@ -943,14 +952,20 @@ inline void surf(uint16_t* fb, const Now& t) {
     // The corners of the island are close at a quarter of the way.
     const float room = clampf((8 - fabsf(i - kSteps / 2.f)) / 3, 0.f, 1.f);
     edge[i] = greater(115.5f + ripple - 14.5f * v, 101 + 6 * room);
+    low = lesser(low, edge[i]), high = greater(high, edge[i]);
   }
-  constexpr float kFrom = 100, kTo = 120.5f;
+  constexpr float kTo = 120.5f;
+  const float from = low - 0.6f, all2 = (high + 5.1f) * (high + 5.1f);
   const uint16_t solid = to_store(deep);
   for (int y = 0; y < H; y++) {
-    const float dy = y + 0.5f - CY, hole2 = kFrom * kFrom - dy * dy;
+    const float dy = y + 0.5f - CY, hole2 = from * from - dy * dy;
     for (int i = hole2 > 0 ? static_cast<int>(sqrtf(hole2)) : 0; i < W / 2; i++) {
       const float dx = i + 0.5f, d2 = dx * dx + dy * dy;
       if (d2 > kTo * kTo) break;
+      if (d2 >= all2) {
+        fb[y * W + CX + i] = fb[y * W + CX - 1 - i] = solid;
+        continue;
+      }
       // The angle from the bottom, within a tenth of a step.
       const float ay = fabsf(dy), z = lesser(dx, ay) / greater(dx, ay);
       float turn = z * (0.9724f - 0.1919f * z * z);
@@ -958,7 +973,8 @@ inline void surf(uint16_t* fb, const Now& t) {
       if (dy < 0) turn = kTurn / 2 - turn;
       const float at = clampf(turn * (kSteps * 2 / kTurn), 0.f, static_cast<float>(kSteps));
       const int j = static_cast<int>(at);
-      const float d = sqrtf(d2) - edge[j] - (edge[j + 1] - edge[j]) * (at - j);
+      const float e = d2 - 110 * 110;   // its root, within a twentieth of a pixel from 100 to 121
+      const float d = 110 + e * (1 / 220.f) - e * e * (1 / 10648000.f) - edge[j] - (edge[j + 1] - edge[j]) * (at - j);
       if (d <= -0.5f) continue;
       for (const int x : {CX + i, CX - 1 - i}) {
         if (d >= 5) {
@@ -976,7 +992,9 @@ inline void die(uint16_t* fb, float cx, float cy, int n, float turn, uint16_t c,
   const float co = cosf(turn), si = sinf(turn);
   each_pixel(cx - 26, cy - 26, cx + 28, cy + 30, [&](int x, int y) {
     const auto far = [&](float sx, float sy) { return round_box(co * sx + si * sy, co * sy - si * sx, 17, 17, 7); };
-    const float sx = x + 0.5f - cx, sy = y + 0.5f - cy, d = far(sx, sy);
+    const float sx = x + 0.5f - cx, sy = y + 0.5f - cy;
+    if (sx * sx + sy * sy > 484 && (sx - 1.5f) * (sx - 1.5f) + (sy - 4) * (sy - 4) > 484) return;
+    const float d = far(sx, sy);
     if (d > -0.5f) blend_at(fb, x, y, 0, 0.35f * clampf(0.5f - far(sx - 1.5f, sy - 4), 0.f, 1.f));
     blend_at(fb, x, y, c, 0.5f - d);
   });
@@ -995,7 +1013,28 @@ inline void island(uint16_t* fb, const Now& t, Backdrop& still) {
     return std::string(4 - out.size(), ' ') + out;
   };
   const std::string now = four(t.time), was = t.turn < 1 ? four(t.was) : now;
-  still.put(fb, "island " + now + was, [&] {
+  static const Coast coast;
+  const float minute = (t.second + t.part) / 60;
+  // What is added to the island during the minute: four coins, but for the ones that are
+  // turning, and then each side of the road.
+  uint32_t pieces = 0;
+  for (int i = 0; i < 4; i++) pieces |= (now[i] != ' ' && now[i] == was[i] ? 1u : 0u) << i;
+  for (int i = 0; i < coast.n && coast.side[i].turn <= minute; i++) pieces |= 1u << (4 + i);
+  const auto add = [&](uint16_t* to, uint32_t which) {
+    for (int i = 0; i < 4; i++)
+      if (which >> i & 1) number_coin(to, hex_at(3 + i).x, hex_at(3 + i).y, now[i], 1);
+    for (int i = 0; i < coast.n; i++) {
+      if (!(which >> (4 + i) & 1)) continue;
+      const Coast::Side& s = coast.side[i];
+      const float dx = (s.x1 - s.x0) * 0.24f, dy = (s.y1 - s.y0) * 0.24f;
+      near_line(s.x0 + dx, s.y0 + dy, s.x1 - dx, s.y1 - dy, 4, [&](int x, int y, float d) {
+        blend_at(to, x, y, rgb(109, 21, 9), 4 - d);
+        blend_at(to, x, y, rgb(239, 74, 43), 2.8f - d);
+      });
+    }
+  };
+  if (still.has & ~pieces) still.forget();   // they cannot be taken away
+  const bool drawn = still.put(fb, "island " + now, [&] {
     fill(fb, rgb(27, 143, 196));
     disc(fb, CX, CY, 108, rgb(47, 169, 218));
     for (int i = 0; i < 14; i++) {   // small waves, where nothing is written
@@ -1018,24 +1057,16 @@ inline void island(uint16_t* fb, const Now& t, Backdrop& still) {
       hexagon(fb, at.x, at.y, 28.1f, kGround[static_cast<int>(what)][1]);
       hexagon(fb, at.x, at.y - 0.8f, 26.3f, kGround[static_cast<int>(what)][0]);
       if (!middle || empty) land(fb, what, at.x, at.y);
-      if (middle && !empty && now[i - 3] == was[i - 3]) number_coin(fb, at.x, at.y, now[i - 3], 1);
     }
     // Between the hour and the minutes, a road of somebody else.
     stroke(fb, CX, 112, CX, 128, 6, rgb(11, 63, 138));
     stroke(fb, CX, 112, CX, 128, 3.6f, rgb(63, 140, 255));
+    add(fb, pieces);
   });
+  if (const uint32_t missing = drawn ? 0 : pieces & ~still.has) add(fb, missing), add(still.pixels(), missing);
+  still.has = pieces;
   if (t.doing == Doing::kHears) surf(fb, t);
 
-  static const Coast coast;
-  const float minute = (t.second + t.part) / 60;
-  for (int i = 0; i < coast.n && coast.side[i].turn <= minute; i++) {
-    const Coast::Side& s = coast.side[i];
-    const float dx = (s.x1 - s.x0) * 0.24f, dy = (s.y1 - s.y0) * 0.24f;
-    near_line(s.x0 + dx, s.y0 + dy, s.x1 - dx, s.y1 - dy, 4, [&](int x, int y, float d) {
-      blend_at(fb, x, y, rgb(109, 21, 9), 4 - d);
-      blend_at(fb, x, y, rgb(239, 74, 43), 2.8f - d);
-    });
-  }
   for (int i = 0; i < 4; i++) {
     if (now[i] == was[i] || now[i] == ' ') continue;
     const HexAt at = hex_at(3 + i);
