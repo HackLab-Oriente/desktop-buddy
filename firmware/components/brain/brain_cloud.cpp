@@ -105,7 +105,7 @@ std::string call_claude(const Ask& ask, const std::string& character, const cJSO
   JsonText body;
   {
     // Gone before anything is sent: with what the buddy knows of its owner it is a few
-    // KB, and in internal RAM.
+    // KB.
     OwnerTurn owner;
     const bool can_act = ask.owner && s_cfg.act;
     if (can_act) owner = {s_cfg.action_names(), s_cfg.action_prompt()};

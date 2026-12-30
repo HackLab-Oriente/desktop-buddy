@@ -115,7 +115,7 @@ std::vector<std::string> actions_names() {
 
 std::string actions_prompt() {
   std::string out;
-  // Once and for all of it: growing by doubling took 12 KB of internal RAM with the
+  // Once and for all of it: growing by doubling took 12 KB with the
   // notes full, measured on the host.
   out.reserve(7 * 1024 + reminders_prompt_size());
   out +=
