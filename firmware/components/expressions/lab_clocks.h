@@ -1,6 +1,6 @@
 #pragma once
-// The six technical clocks of clock.style: a circuit board, an oscilloscope, a terminal,
-// seven segments, binary and a gauge. Each one also shows that the buddy listens or
+// The clocks of clock.style that draw their own screen: a circuit board, an oscilloscope, a
+// terminal, seven segments, binary, a gauge and an island of hexagons. Each one also shows that the buddy listens or
 // thinks, and the countdowns, without losing the hour. www/clocks.js draws the same while
 // nothing happens: change both.
 //
@@ -8,8 +8,10 @@
 // every frame, and Tiles tells which pieces are different and have to go to the panel.
 #include "face_text.h"
 #include "mono_font.h"
+#include "slab_font.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -19,12 +21,12 @@
 namespace buddy {
 namespace labclock {
 
-enum class Style { kBoard, kScope, kTerminal, kSegments, kBinary, kGauge };
-constexpr int kStyles = 6;
+enum class Style { kBoard, kScope, kTerminal, kSegments, kBinary, kGauge, kIsland };
+constexpr int kStyles = 7;
 
 // A word of clock.style. False for the ones that are not drawn here.
 inline bool style_of(const std::string& name, Style* out) {
-  static constexpr const char* kNames[kStyles] = {"board", "scope", "terminal", "segments", "binary", "gauge"};
+  static constexpr const char* kNames[kStyles] = {"board", "scope", "terminal", "segments", "binary", "gauge", "island"};
   for (int i = 0; i < kStyles; i++)
     if (name == kNames[i]) return *out = static_cast<Style>(i), true;
   return false;
@@ -48,6 +50,8 @@ enum class Doing { kNothing, kHears, kThinks };
 
 struct Now {
   std::string time;   // "10:45"
+  std::string was;    // the time before that one, and how far the change is
+  float turn = 1;     // 0..1. Only the island shows it: it turns its coins
   std::string date;   // "MAR 29 DIC"
   std::string half;   // "AM", or "" on a 24-hour clock
   int hour = 0, minute = 0, second = 0;   // the hour from 0 to 23
@@ -241,7 +245,7 @@ inline void text(uint16_t* fb, const facetext::Face& face, const std::string& s,
   facetext::draw(fb, face, s, side == Side::kLeft ? x + w / 2 : side == Side::kRight ? x - w + w / 2 : x, y, c);
 }
 
-// ===== what the six share =====
+// ===== what they share =====
 
 template <typename... Args>
 std::string print(const char* format, Args... args) {
@@ -305,8 +309,8 @@ inline void little_clocks(uint16_t* fb, const Now& t, int y, int room, uint16_t 
   if (!more.empty()) text(fb, face, more, x, y, mix(bg, k, 0.7f), Side::kLeft);
 }
 
-// What only changes with the hour, kept from one frame to the next. Two of the clocks are
-// mostly that, and move twenty times a second: drawing it again was half of a core.
+// What only changes with the hour, kept from one frame to the next. Three of the clocks are
+// mostly that, and move many times a second: drawing it again was half of a core.
 class Backdrop {
  public:
   // Room for a whole frame, or null to draw everything every time.
@@ -741,6 +745,339 @@ inline void gauge(uint16_t* fb, const Now& t) {
   text(fb, facetext::kMonoTiny, hears ? "mic" : thinks ? "pensando" : t.rssi ? print("%d dBm", t.rssi) : "sin red", CX, 168, mix(bg, k, 0.6f));
 }
 
+// ===== the island =====
+
+// A closed outline without dents. Between its edges a row is written at once.
+template <int N>
+void convex(uint16_t* fb, const float (&p)[N][2], uint16_t c) {
+  float area = 0, top = H, end = 0, left = W, right = 0;
+  for (int i = 0; i < N; i++) {
+    const float* a = p[i];
+    const float* b = p[(i + 1) % N];
+    area += a[0] * b[1] - b[0] * a[1];
+    top = lesser(top, a[1]), end = greater(end, a[1]), left = lesser(left, a[0]), right = greater(right, a[0]);
+  }
+  float ex[N], ey[N], at[N];   // how far inside of each edge: ex * x + ey * y + at
+  for (int i = 0; i < N; i++) {
+    const float* a = p[i];
+    const float* b = p[(i + 1) % N];
+    const float dx = b[0] - a[0], dy = b[1] - a[1], per = copysignf(1, area) / greater(sqrtf(dx * dx + dy * dy), 0.001f);
+    ex[i] = -dy * per, ey[i] = dx * per, at[i] = -(ex[i] * a[0] + ey[i] * a[1]);
+  }
+  const uint16_t stored = to_store(c);
+  each_pixel(0, top - 1, 0, end + 1, [&](int, int y) {
+    float x0 = left - 1, x1 = right + 1, in0 = x0, in1 = x1;   // touched, and whole
+    for (int i = 0; i < N; i++) {
+      const float row = ey[i] * (y + 0.5f) + at[i];
+      if (fabsf(ex[i]) < 0.001f) {
+        if (row <= -0.5f) return;
+        if (row < 0.5f) in1 = in0;
+        continue;
+      }
+      const float touch = (-0.5f - row) / ex[i], whole = (0.5f - row) / ex[i];
+      if (ex[i] > 0) x0 = greater(x0, touch), in0 = greater(in0, whole);
+      else x1 = lesser(x1, touch), in1 = lesser(in1, whole);
+    }
+    const int from = static_cast<int>(clampf(x0 - 0.5f, 0, W)), to = static_cast<int>(clampf(x1 + 0.5f, 0, W));
+    for (int x = from; x < to; x++) {
+      if (x + 0.5f >= in0 && x + 0.5f <= in1) {
+        fb[y * W + x] = stored;
+        continue;
+      }
+      float d = 0.5f;
+      for (int i = 0; i < N; i++) d = lesser(d, ex[i] * (x + 0.5f) + ey[i] * (y + 0.5f) + at[i]);
+      blend_at(fb, x, y, c, d + 0.5f);
+    }
+  });
+}
+
+constexpr int kHexes = 10;   // three, four and three
+struct HexAt { float x, y; };
+constexpr HexAt hex_at(int i) {
+  return i < 3 ? HexAt{70.f + i * 50, 76.65f} : i < 7 ? HexAt{45.f + (i - 3) * 50, 120} : HexAt{70.f + (i - 7) * 50, 163.35f};
+}
+inline void hexagon(uint16_t* fb, float x, float y, float r, uint16_t c) {
+  const float w = r * 0.8660254f, h = r / 2;
+  convex(fb, {{x, y - r}, {x + w, y - h}, {x + w, y + h}, {x, y + r}, {x - w, y + h}, {x - w, y - h}}, c);
+}
+
+enum class Land : uint8_t { kWood, kSheep, kWheat, kBrick, kRock, kSand };
+constexpr Land kLands[kHexes] = {Land::kWood, Land::kSheep, Land::kWheat, Land::kBrick, Land::kRock,
+                                 Land::kWheat, Land::kWood, Land::kSheep, Land::kBrick, Land::kRock};
+
+// What grows on a hexagon, or what is taken from it.
+inline void land(uint16_t* fb, Land what, float x, float y) {
+  constexpr uint16_t trunk = rgb(91, 53, 23);
+  switch (what) {
+    case Land::kWood:
+      for (const auto& [a, b, s] : {std::array{-11.f, 2.f, 1.f}, {10, 1, 1}, {0, -6, 1}, {-3, 11, 1.1f}, {12, 12, 0.8f}, {-14, 12, 0.7f}}) {
+        const float cx = x + a, tip = y + b - 9 * s, foot = y + b + 4 * s;
+        rect(fb, cx - 1.2f, foot, 2.4f, 4 * s, trunk);
+        convex(fb, {{cx, tip}, {cx + 6.5f * s, foot}, {cx - 6.5f * s, foot}}, rgb(15, 81, 40));
+        convex(fb, {{cx, tip}, {cx + 1, foot}, {cx - 6.5f * s, foot}}, rgb(54, 163, 90));
+      }
+      break;
+    case Land::kSheep:
+      for (const auto& [a, b] : {std::array{-8.f, -7.f}, {9, 0}, {-7, 11}}) {
+        const float cx = x + a, cy = y + b;
+        for (const float leg : {-4.f, 2.5f}) rect(fb, cx + leg, cy + 3, 1.8f, 5, rgb(51, 38, 28));
+        for (const auto& [p, q] : {std::array{-4.f, 0.f}, {0, -2}, {4, 0}, {0, 2}}) disc(fb, cx + p, cy + q, 4, 0xFFFF);
+        disc(fb, cx + 7.5f, cy - 1.5f, 2.7f, rgb(51, 38, 28));
+      }
+      break;
+    case Land::kWheat:
+      for (int j = 0; j < 3; j++)
+        for (int i = 0; i < 5; i++) {
+          const float a = x - 15 + i * 7 + j % 2 * 2, b = y - 7 + j * 10;
+          stroke(fb, a, b + 6, a, b - 4, 1.5f, rgb(168, 106, 10));
+          for (int k = 0; k < 3; k++) {
+            const float at = b - 1 - k * 2.4f;
+            stroke(fb, a, at, a - 2.6f, at - 3, 1.6f, rgb(255, 240, 168));
+            stroke(fb, a, at, a + 2.6f, at - 3, 1.6f, rgb(168, 106, 10));
+          }
+        }
+      break;
+    case Land::kBrick:
+      for (int j = 0; j < 4; j++)
+        for (int i = 0; i < 3; i++) {
+          const float a = x - 19 + i * 12 + j % 2 * 5, b = y - 13 + j * 7;
+          rect(fb, a, b, 11, 6.4f, rgb(141, 55, 18));
+          rect(fb, a, b, 11, 4.4f, rgb(244, 160, 108));
+        }
+      break;
+    case Land::kRock:
+      for (const auto& [a, b, s] : {std::array{9.f, -2.f, 0.85f}, {-8, 0, 1}, {5, 13, 0.9f}}) {
+        const float cx = x + a, cy = y + b, tip = cy - 15 * s, foot = cy + 6 * s;
+        convex(fb, {{cx, tip}, {cx + 13 * s, foot}, {cx - 12 * s, foot}}, rgb(82, 94, 105));
+        convex(fb, {{cx, tip}, {cx + s, foot}, {cx - 12 * s, foot}}, rgb(188, 199, 208));
+        convex(fb, {{cx, tip}, {cx + 4 * s, cy - 8.5f * s}, {cx, cy - 6 * s}, {cx - 4 * s, cy - 8 * s}}, 0xFFFF);
+      }
+      break;
+    case Land::kSand: {   // and who stands on it
+      for (int i = 0; i < 3; i++) {
+        const float a = x - 15 + i * 10, up = i % 2 ? 0 : 3;
+        stroke(fb, a, y + 11 + up, a + 10, y + 14 - up, 2, rgb(180, 143, 71));
+      }
+      constexpr uint16_t dark = rgb(44, 47, 56);
+      convex(fb, {{x - 4, y - 6}, {x + 4, y - 6}, {x + 9, y + 13}, {x - 9, y + 13}}, dark);
+      convex(fb, {{x - 4, y - 6}, {x - 1, y - 6}, {x - 3, y + 13}, {x - 9, y + 13}}, rgb(90, 96, 112));
+      disc(fb, x, y - 10, 6.5f, dark);
+      disc(fb, x - 2, y - 12, 2.2f, rgb(107, 114, 132));
+      break;
+    }
+  }
+}
+
+// A disc as wide as `s` of itself: one that is being turned over.
+inline void coin(uint16_t* fb, float cx, float cy, float r, float s, uint16_t c, float a = 1) {
+  const float per = 1 / s;
+  each_pixel(cx - r * s - 1, cy - r - 1, cx + r * s + 1, cy + r + 1, [&](int x, int y) {
+    const float dx = (x + 0.5f - cx) * per, dy = y + 0.5f - cy, d = r - sqrtf(dx * dx + dy * dy);
+    // Next to its sides a pixel is `per` of them.
+    blend_at(fb, x, y, c, a * clampf(d * (fabsf(dx) > fabsf(dy) ? s : 1) + 0.5f, 0.f, 1.f));
+  });
+}
+
+constexpr uint16_t kPaper = rgb(255, 243, 212), kInk = rgb(43, 26, 13);
+
+// A digit, with a dot for each of the ways two dice add up to it.
+inline void number_coin(uint16_t* fb, float cx, float cy, char ch, float s) {
+  static constexpr uint8_t kWays[10] = {0, 0, 1, 2, 3, 4, 5, 0, 5, 4};   // of 7 there are six, and no coin has it
+  const facetext::Glyph* g = facetext::glyph(facetext::kSlabDigits, static_cast<unsigned char>(ch));
+  if (!g) return;
+  s = clampf(s, 0.06f, 1.f);
+  const int ways = kWays[ch - '0'];
+  const uint16_t ink = ways == 5 ? rgb(196, 35, 26) : kInk;
+  coin(fb, cx + 1, cy + 3, 21, s, rgb(30, 20, 10), 0.4f);
+  coin(fb, cx, cy, 21, s, rgb(211, 178, 122));
+  coin(fb, cx, cy, 19.4f, s, kPaper);
+  const float left = cx + (g->dx - g->advance / 2.f) * s;
+  const int top = static_cast<int>(cy) + facetext::kSlabDigits.cap / 2 + g->dy - (ways ? 3 : 0);
+  for (int x = static_cast<int>(left); x < left + g->w * s; x++) {
+    const int col = static_cast<int>((x + 0.5f - left) / s);
+    if (col < 0 || col >= g->w) continue;
+    for (int row = 0; row < g->h; row++) {
+      const int i = row * g->w + col;
+      const uint8_t two = facetext::kSlabDigits.alpha[g->at + i / 2];
+      blend_at(fb, x, top + row, ink, (i % 2 ? two & 15 : two >> 4) / 15.f);
+    }
+  }
+  for (int i = 0; i < ways; i++) coin(fb, cx + (i - (ways - 1) / 2.f) * 4.6f * s, cy + 14.2f, 1.6f, s, ink);
+}
+
+// The sides of the hexagons that look at the sea, clockwise from the top.
+struct Coast {
+  static constexpr int kMax = 22;
+  struct Side { float x0, y0, x1, y1, turn; } side[kMax];   // `turn`: where it is, 0..1
+  int n = 0;
+  Coast() {
+    constexpr float r = 28.9f, w = 25, h = r / 2;
+    constexpr HexAt corner[6] = {{0, -r}, {w, -h}, {w, h}, {0, r}, {-w, h}, {-w, -h}};
+    for (int i = 0; i < kHexes; i++)
+      for (int j = 0; j < 6; j++) {
+        const HexAt at = hex_at(i), a = corner[j], b = corner[(j + 1) % 6];
+        const float mx = at.x + (a.x + b.x) / 2, my = at.y + (a.y + b.y) / 2;
+        int next_to = 0;
+        for (int o = 0; o < kHexes; o++) {
+          const float dx = hex_at(o).x - mx, dy = hex_at(o).y - my;
+          next_to += dx * dx + dy * dy < r * r;
+        }
+        if (next_to > 1 || n == kMax) continue;
+        const float turn = atan2f(mx - CX, CY - my) / kTurn;
+        side[n++] = {at.x + a.x, at.y + a.y, at.x + b.x, at.y + b.y, turn < 0 ? turn + 1 : turn};
+      }
+    std::sort(side, side + n, [](const Side& a, const Side& b) { return a.turn < b.turn; });
+  }
+};
+
+// The sea grows from the rim with the voice: the one of now is at the bottom, and it goes
+// up by both sides. Between the island and the rim, and one half is the mirror of the other.
+inline void surf(uint16_t* fb, const Now& t) {
+  constexpr int kSteps = 60;
+  constexpr uint16_t deep = rgb(10, 95, 142);
+  float edge[kSteps + 2];
+  for (int i = 0; i < kSteps + 2; i++) {
+    const float ago = i / 4.f, u = ago - static_cast<int>(ago);
+    const float v = level(t, static_cast<int>(ago)) * (1 - u) + level(t, static_cast<int>(ago) + 1) * u;
+    const float ripple = 1.2f * sinf(i * 1.1f + phase(t.ms, 900) * kTurn);
+    // The corners of the island are close at a quarter of the way.
+    const float room = clampf((8 - fabsf(i - kSteps / 2.f)) / 3, 0.f, 1.f);
+    edge[i] = greater(115.5f + ripple - 14.5f * v, 101 + 6 * room);
+  }
+  constexpr float kFrom = 100, kTo = 120.5f;
+  const uint16_t solid = to_store(deep);
+  for (int y = 0; y < H; y++) {
+    const float dy = y + 0.5f - CY, hole2 = kFrom * kFrom - dy * dy;
+    for (int i = hole2 > 0 ? static_cast<int>(sqrtf(hole2)) : 0; i < W / 2; i++) {
+      const float dx = i + 0.5f, d2 = dx * dx + dy * dy;
+      if (d2 > kTo * kTo) break;
+      // The angle from the bottom, within a tenth of a step.
+      const float ay = fabsf(dy), z = lesser(dx, ay) / greater(dx, ay);
+      float turn = z * (0.9724f - 0.1919f * z * z);
+      if (dx > ay) turn = kTurn / 4 - turn;
+      if (dy < 0) turn = kTurn / 2 - turn;
+      const float at = clampf(turn * (kSteps * 2 / kTurn), 0.f, static_cast<float>(kSteps));
+      const int j = static_cast<int>(at);
+      const float d = sqrtf(d2) - edge[j] - (edge[j + 1] - edge[j]) * (at - j);
+      if (d <= -0.5f) continue;
+      for (const int x : {CX + i, CX - 1 - i}) {
+        if (d >= 5) {
+          fb[y * W + x] = solid;
+        } else {
+          blend_at(fb, x, y, 0xFFFF, d + 0.5f);
+          blend_at(fb, x, y, deep, d - 4);
+        }
+      }
+    }
+  }
+}
+
+inline void die(uint16_t* fb, float cx, float cy, int n, float turn, uint16_t c, uint16_t dots) {
+  const float co = cosf(turn), si = sinf(turn);
+  each_pixel(cx - 26, cy - 26, cx + 28, cy + 30, [&](int x, int y) {
+    const auto far = [&](float sx, float sy) { return round_box(co * sx + si * sy, co * sy - si * sx, 17, 17, 7); };
+    const float sx = x + 0.5f - cx, sy = y + 0.5f - cy, d = far(sx, sy);
+    if (d > -0.5f) blend_at(fb, x, y, 0, 0.35f * clampf(0.5f - far(sx - 1.5f, sy - 4), 0.f, 1.f));
+    blend_at(fb, x, y, c, 0.5f - d);
+  });
+  const auto pip = [&](float x, float y) { disc(fb, cx + co * x - si * y, cy + si * x + co * y, 3.3f, dots); };
+  if (n % 2) pip(0, 0);
+  if (n >= 2) pip(-9, -9), pip(9, 9);
+  if (n >= 4) pip(9, -9), pip(-9, 9);
+  if (n >= 6) pip(-9, 0), pip(9, 0);
+}
+
+inline void island(uint16_t* fb, const Now& t, Backdrop& still) {
+  const auto four = [](const std::string& s) {   // "9:05" is " 905"
+    std::string out;
+    for (const char ch : s)
+      if (ch >= '0' && ch <= '9' && out.size() < 4) out += ch;
+    return std::string(4 - out.size(), ' ') + out;
+  };
+  const std::string now = four(t.time), was = t.turn < 1 ? four(t.was) : now;
+  still.put(fb, "island " + now + was, [&] {
+    fill(fb, rgb(27, 143, 196));
+    disc(fb, CX, CY, 108, rgb(47, 169, 218));
+    for (int i = 0; i < 14; i++) {   // small waves, where nothing is written
+      const float a = i * kTurn / 14 + 0.2f, r = i % 2 ? 113 : 104, x = CX + cosf(a) * r, y = CY + sinf(a) * r;
+      if (i % 2 == 0 && fabsf(cosf(a)) < 0.62f) continue;
+      constexpr uint16_t foam = rgb(127, 208, 239);
+      stroke(fb, x - 5, y, x - 2, y - 2, 1.4f, foam);
+      stroke(fb, x - 2, y - 2, x + 1, y, 1.4f, foam);
+      stroke(fb, x + 1, y, x + 4, y - 2, 1.4f, foam);
+    }
+    for (int i = 0; i < kHexes; i++) hexagon(fb, hex_at(i).x, hex_at(i).y + 3, 32.9f, rgb(15, 111, 158));
+    for (int i = 0; i < kHexes; i++) hexagon(fb, hex_at(i).x, hex_at(i).y, 32.4f, rgb(246, 224, 168));
+    static constexpr uint16_t kGround[6][2] = {
+        {rgb(31, 122, 61), rgb(15, 81, 40)},    {rgb(143, 206, 74), rgb(106, 169, 47)}, {rgb(246, 194, 47), rgb(207, 143, 18)},
+        {rgb(217, 113, 58), rgb(168, 74, 30)}, {rgb(147, 160, 171), rgb(100, 113, 125)}, {rgb(236, 212, 154), rgb(207, 174, 104)}};
+    for (int i = 0; i < kHexes; i++) {
+      const HexAt at = hex_at(i);
+      const bool middle = i >= 3 && i < 7, empty = middle && now[i - 3] == ' ';
+      const Land what = empty ? Land::kSand : kLands[i];
+      hexagon(fb, at.x, at.y, 28.1f, kGround[static_cast<int>(what)][1]);
+      hexagon(fb, at.x, at.y - 0.8f, 26.3f, kGround[static_cast<int>(what)][0]);
+      if (!middle || empty) land(fb, what, at.x, at.y);
+      if (middle && !empty && now[i - 3] == was[i - 3]) number_coin(fb, at.x, at.y, now[i - 3], 1);
+    }
+    // Between the hour and the minutes, a road of somebody else.
+    stroke(fb, CX, 112, CX, 128, 6, rgb(11, 63, 138));
+    stroke(fb, CX, 112, CX, 128, 3.6f, rgb(63, 140, 255));
+  });
+  if (t.doing == Doing::kHears) surf(fb, t);
+
+  static const Coast coast;
+  const float minute = (t.second + t.part) / 60;
+  for (int i = 0; i < coast.n && coast.side[i].turn <= minute; i++) {
+    const Coast::Side& s = coast.side[i];
+    const float dx = (s.x1 - s.x0) * 0.24f, dy = (s.y1 - s.y0) * 0.24f;
+    near_line(s.x0 + dx, s.y0 + dy, s.x1 - dx, s.y1 - dy, 4, [&](int x, int y, float d) {
+      blend_at(fb, x, y, rgb(109, 21, 9), 4 - d);
+      blend_at(fb, x, y, rgb(239, 74, 43), 2.8f - d);
+    });
+  }
+  for (int i = 0; i < 4; i++) {
+    if (now[i] == was[i] || now[i] == ' ') continue;
+    const HexAt at = hex_at(3 + i);
+    number_coin(fb, at.x, at.y, t.turn < 0.5f && was[i] != ' ' ? was[i] : now[i], fabsf(cosf(t.turn * kTurn / 2)));
+  }
+
+  for (int i = 0; i < t.timers; i++) {
+    const HexAt at = hex_at(t.timers == 1 ? 8 : t.timers == 2 ? 7 + i * 2 : 7 + i);
+    const float part = part_left(t.timer[i]), ex = sinf(part * kTurn), ey = -cosf(part * kTurn);
+    coin(fb, at.x + 1, at.y + 3, 22, 1, rgb(30, 20, 10), 0.4f);
+    each_pixel(at.x - 23, at.y - 23, at.x + 23, at.y + 23, [&](int x, int y) {
+      const float dx = x + 0.5f - at.x, dy = y + 0.5f - at.y, d2 = dx * dx + dy * dy;
+      if (d2 >= 22.5f * 22.5f) return;
+      const float d = d2 < 17.7f * 17.7f ? 0 : sqrtf(d2);
+      const bool before = dx * ey - dy * ex < 0;
+      const bool lit = part >= 1 || (part > 0.5f ? dx >= 0 || before : part > 0 && dx >= 0 && before);
+      if (d > 0) blend_at(fb, x, y, lit ? rgb(255, 210, 62) : rgb(90, 42, 20), 22.5f - d);
+      blend_at(fb, x, y, kPaper, 18.7f - d);
+    });
+    const std::string words = left(t.timer[i].left_s);
+    text(fb, words.size() > 4 || in_hours(t.timer[i].left_s) ? facetext::kSlabTiny : facetext::kSlab, words, static_cast<int>(at.x), static_cast<int>(at.y), kInk);
+  }
+
+  if (t.doing == Doing::kThinks) {
+    const uint32_t roll = t.ms / 150;
+    const float up = 9 * fabsf(sinf(phase(t.ms, 600) * kTurn));
+    const auto face = [&](uint32_t which) { return 1 + static_cast<int>(chance(roll, which) * 6); };
+    die(fb, 100, 72 - up, face(1), (chance(roll, 3) - 0.5f) * 0.9f, rgb(224, 58, 36), 0xFFFF);
+    die(fb, 140, 63 + up, face(2), (chance(roll, 4) - 0.5f) * 0.9f, rgb(255, 210, 62), rgb(58, 36, 16));
+  }
+  text(fb, facetext::kSlab, t.half, CX, 36, 0xFFFF);
+  text(fb, facetext::kSlab, t.doing == Doing::kHears ? "escuchando" : t.doing == Doing::kThinks ? "pensando" : t.date, CX, 206, 0xFFFF);
+
+  if (t.doing == Doing::kHears) return;   // the sea is rough
+  const float sx = sinf(minute * kTurn), x = CX + sx * 107, y = CY - cosf(minute * kTurn) * 107, to = y < CY ? 1 : -1;
+  constexpr uint16_t wood = rgb(107, 59, 22);
+  convex(fb, {{x - 8 * to, y + 2}, {x + 8 * to, y + 2}, {x + 5 * to, y + 7}, {x - 6 * to, y + 7}}, wood);
+  rect(fb, x - 0.8f, y - 9, 1.6f, 11, wood);
+  convex(fb, {{x + to, y - 9}, {x + 8 * to, y - 1}, {x + to, y}}, 0xFFFF);
+  convex(fb, {{x - to, y - 7}, {x - 6 * to, y}, {x - to, y}}, rgb(255, 217, 201));
+}
+
 // How long until the next frame. Three of them only change twice a second at rest, at the
 // second and at its half. `ms`: of this second.
 inline int frame_ms(Style style, Doing doing, int ms) {
@@ -748,7 +1085,8 @@ inline int frame_ms(Style style, Doing doing, int ms) {
   switch (style) {
     case Style::kBoard:
     case Style::kScope: return 50;
-    case Style::kGauge: return 100;
+    case Style::kGauge:
+    case Style::kIsland: return 100;
     default: return 500 - ms % 500;
   }
 }
@@ -761,6 +1099,7 @@ inline void paint(uint16_t* fb, Style style, const Now& t, Backdrop& still) {
     case Style::kSegments: return segment_clock(fb, t);
     case Style::kBinary: return binary(fb, t);
     case Style::kGauge: return gauge(fb, t);
+    case Style::kIsland: return island(fb, t, still);
   }
 }
 

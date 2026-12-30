@@ -56,6 +56,7 @@ int main() {
           for (int j = 0; j < timers; j++) t.timer[j] = kSome[(n + j) % 7];
           if (i == 5) t.ms = 4294967295u, t.rssi = 0, t.up_s = 4294967295u;
           if (i == 6) t.time = "", t.date = "";
+          if (i > 6) t.was = i == 7 ? "" : i == 8 ? "9:59" : "123:456:789", t.turn = (i - 6) / 5.f;
           paint(fb.get(), static_cast<Style>(s), t, still);
           // The same as with nothing kept, but for how a pulse goes under the pins.
           paint(plain.get(), static_cast<Style>(s), t, none);
@@ -89,9 +90,24 @@ int main() {
       t.doing = static_cast<Doing>(doing), t.voice = &voice, t.timers = 3;
       for (auto& timer : t.timer) timer = {100, 200};
       paint(fb.get(), static_cast<Style>(s), t, still);
-      t.time = "10:46";
+      t.was = t.time, t.time = "10:46";
       paint(panel.get(), static_cast<Style>(s), t, still);
       CHECK(!std::equal(fb.get(), fb.get() + kPixels, panel.get()));
     }
+  // A coin that is being turned over is the old digit first, and then the new one.
+  {
+    Now t = at(10, 0, 0, 0, false), before = at(9, 59, 0, 0, false);
+    const auto differs = [&](const Now& a, const Now& b) {
+      paint(fb.get(), Style::kIsland, a, still);
+      paint(panel.get(), Style::kIsland, b, none);
+      return !std::equal(fb.get(), fb.get() + kPixels, panel.get());
+    };
+    CHECK(!differs(t, t));
+    t.was = before.time, t.turn = 0.3f;
+    CHECK(differs(t, at(10, 0, 0, 0, false)));
+    t.turn = 1;
+    CHECK(!differs(t, at(10, 0, 0, 0, false)));
+    CHECK(Coast().n == Coast::kMax);   // the road goes all the way around
+  }
   printf("lab clocks: %d frames, %d checks OK\n", frames, checks);
 }

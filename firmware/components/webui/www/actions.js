@@ -289,7 +289,7 @@ if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
     if (!document.hidden && !$('technical').hidden) drawClock();
   }, 60);
 }
-document.fonts.load('15px Mono').then(drawClock, () => {});   // a canvas does not wait for it
+for (const font of ['15px Mono', '15px Slab']) document.fonts.load(font).then(drawClock, () => {});   // a canvas does not wait for them
 
 drawTimers();
 load();
