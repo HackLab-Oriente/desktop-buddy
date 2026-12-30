@@ -77,6 +77,9 @@ jobs:
             ccache -s
 
       - name: Save what was compiled
+        # Only main's: a pull request cannot read another one's, and the 10 GB
+        # there are would fill with copies nobody reads.
+        if: github.ref == 'refs/heads/main'
         uses: actions/cache/save@v6
         with:
           path: .ccache
