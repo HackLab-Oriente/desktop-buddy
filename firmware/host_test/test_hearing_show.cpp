@@ -111,31 +111,31 @@ int main() {
 
   HearingBars bars;
   const float dot = bars.half_height(2);
-  for (float quiet : {-100.f, -66.f, -60.f, -INFINITY}) {
-    bars.step(quiet);
+  for (int n = 0; n < 4; n++) {
+    bars.step(0);
     for (int i = 0; i < 5; i++) CHECK(bars.half_height(i) == dot);
   }
   // From the middle to the sides.
-  bars.step(-35);
+  bars.step(0.8f);
   CHECK(bars.half_height(2) > 3 * dot && bars.half_height(1) == dot && bars.half_height(0) == dot);
-  bars.step(-35);
+  bars.step(0.8f);
   CHECK(bars.half_height(1) > 2 * dot && bars.half_height(1) == bars.half_height(3) && bars.half_height(0) == dot);
-  bars.step(-35);
+  bars.step(0.8f);
   CHECK(bars.half_height(0) > dot && bars.half_height(0) == bars.half_height(4));
   // From across the room it still shows.
   bars.rest();
-  bars.step(-43);
+  bars.step(0.5f);
   CHECK(bars.half_height(2) > 2 * dot);
   // Down slowly, and all the way.
   const float up = bars.half_height(2);
-  bars.step(-70);
+  bars.step(0);
   CHECK(bars.half_height(2) < up && bars.half_height(2) > dot);
-  for (int i = 0; i < 40; i++) bars.step(-70);
+  for (int i = 0; i < 40; i++) bars.step(0);
   CHECK(bars.half_height(2) < dot + 0.1f);
 
   // On a heap frame of the exact size, in both places of the date, and at the edge.
   std::unique_ptr<uint16_t[]> fb(new uint16_t[facepaint::W * facepaint::H]);
-  for (float level : {-100.f, 0.f, INFINITY})
+  for (float level : {0.f, 0.5f, 1.f})
     for (int cy : {clock_y::kLineDate, clock_y::kStackedDate, 0, 239}) {
       std::fill_n(fb.get(), facepaint::W * facepaint::H, 0x1234);
       for (int i = 0; i < 3; i++) bars.step(level);

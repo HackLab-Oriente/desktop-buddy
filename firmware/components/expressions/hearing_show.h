@@ -10,10 +10,6 @@
 
 namespace buddy {
 
-// 0 for the quiet of a room, 1 for a voice next to the buddy. After the wake word a voice
-// peaks at -33 to -43 dBFS, and near the button at -23 to -32. The room is at -60 or less.
-inline float loudness(float dbfs) { return facepaint::clampf((dbfs + 58) / 28, 0.f, 1.f); }
-
 // The rim of the screen, around the eyes. It grows and brightens with the voice, against
 // the loudest of the last words: after the wake word somebody can be 15 dB quieter than next to
 // the button, and it has to move as much.
@@ -116,12 +112,12 @@ class HearingBars {
 
   void rest() { now_ = before_ = older_ = 0; }
 
-  // Once per frame, which here is always 40 ms: the loudest sample since the last one, in dBFS. It goes from the
+  // Once per frame, which here is always 40 ms: VoiceRing::level(). It goes from the
   // middle to the sides, up at once and down slowly.
   void step(float level) {
     older_ = before_;
     before_ = now_;
-    now_ = std::max(loudness(level), now_ * kFall);
+    now_ = std::max(level, now_ * kFall);
   }
 
   // Half the height of one of them, from 0 to 4.

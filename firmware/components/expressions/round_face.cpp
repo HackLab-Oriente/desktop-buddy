@@ -760,7 +760,9 @@ void face_task(void*) {
     }
     if (!drew_clock.empty()) {
       if (hearing) {
-        bars.step(s_level.exchange(kNoSound));
+        s_ring.step(s_level.exchange(kNoSound), static_cast<int>(now - stepped));
+        stepped = now;
+        bars.step(s_ring.level());
         draw_bars(bars, bars_y);
       }
       vTaskDelay(pdMS_TO_TICKS(40));
