@@ -39,6 +39,7 @@ constexpr Stored kStored[] = {
     {"openai.key", "voice", &Config::openai_key, &ConfigChange::openai_key},
     {"openai.voice", "voice", &Config::openai_voice, &ConfigChange::openai_voice},
     {"voice.follow", "voice", &Config::follow_up, &ConfigChange::follow_up},
+    {"voice.answers", "voice", &Config::voice_answers, &ConfigChange::voice_answers},
     {"clock.zone", "clock", &Config::clock_zone, &ConfigChange::clock_zone},
     {"clock.tz", "clock", &Config::clock_tz, &ConfigChange::clock_tz},
     {"clock.format", "clock", &Config::clock_format, &ConfigChange::clock_format},
@@ -74,6 +75,10 @@ bool provider_ok(const std::string& s) {
 
 bool follow_up_ok(const std::string& s) {
   return s.empty() || s == "always" || s == "question" || s == "off";
+}
+
+bool answers_ok(const std::string& s) {
+  return s.empty() || s == "both" || s == "voice" || s == "text";
 }
 
 // It goes into a URL, and back to anyone on the network: not a key pasted in the wrong field.
@@ -122,7 +127,12 @@ bool show_ok(const std::string& s) {
   return s.empty() || s == "idle" || s == "asked" || s == "never";
 }
 
-bool style_ok(const std::string& s) { return s.empty() || s == "line" || s == "stack"; }
+bool style_ok(const std::string& s) {
+  if (s.empty()) return true;
+  for (const char* style : {"line", "stack", "board", "scope", "terminal", "segments", "binary", "gauge"})
+    if (s == style) return true;
+  return false;
+}
 
 struct Reader {
   ConfigChange change;
@@ -224,6 +234,8 @@ struct Reader {
         if (!text(item, "voice.tts", provider_ok, &change.tts)) return false;
       } else if (key == "follow_up") {
         if (!text(item, "voice.follow_up", follow_up_ok, &change.follow_up)) return false;
+      } else if (key == "answers") {
+        if (!text(item, "voice.answers", answers_ok, &change.voice_answers)) return false;
       } else if (key == "elevenlabs") {
         if (!speech_provider(item, "voice.elevenlabs.api_key", "voice.elevenlabs.voice",
                              "voice.elevenlabs", &change.elevenlabs_key, &change.elevenlabs_voice))

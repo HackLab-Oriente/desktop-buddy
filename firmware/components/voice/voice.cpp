@@ -589,7 +589,7 @@ void ready_task(void*) {
       continue;
     }
     const SpeechAccess access = speaking();
-    if (access.voice.empty() || !s_cfg.online()) continue;
+    if (access.voice.empty() || !s_cfg.online() || !s_cfg.aloud()) continue;
     const int64_t start_us = esp_timer_get_time();
     if (speak_soon(access)) ESP_LOGI(TAG, "ready to speak after %d ms", ms_since(start_us));
   }
@@ -687,6 +687,7 @@ bool say(const std::string& text) {
   if (!whole) s_cfg.voice_on(false);   // it can have been silenced as it began
   s_problem = reason;
   if (reason) ESP_LOGE(TAG, "not said: %s", reason);
+  if (whole && (reason || !first_us || s_no_speaker)) s_cfg.unsaid(text);
   // Without a speaker it would be tried for ever.
   return whole || s_sounded || s_no_speaker;
 }
@@ -790,6 +791,7 @@ bool voice_start(const VoiceConfig& cfg) {
     return false;
   }
   bus().subscribe("speech.say", [](const Event& ev) {
+    if (!s_cfg.aloud()) return;   // it is on the screen
     {
       std::lock_guard<std::mutex> lock(s_mu);
       if (!s_recorded) return;   // it is on the screen; the owner is talking

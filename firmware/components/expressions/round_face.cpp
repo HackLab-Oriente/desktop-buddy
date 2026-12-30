@@ -19,6 +19,7 @@
 #include "bus.h"
 #include "clock.h"
 #include "clock_show.h"
+#include "config.h"
 #include "expressions.h"
 #include "face_font.h"
 #include "latin1.h"
@@ -27,6 +28,7 @@
 #include "face_speech.h"
 #include "face_paint.h"
 #include "hearing_show.h"
+#include "lab_clocks.h"
 #include "net.h"
 #include "notices.h"
 #include "timer_rings.h"
@@ -41,6 +43,7 @@
 #include <string>
 #include <vector>
 
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_mac.h"
 #include "esp_random.h"
@@ -97,12 +100,15 @@ inline uint16_t* row_ptr(int y) { return &fb[y * W]; }
 // next ones need a whole frame.
 Box s_eyes = {};
 
+labclock::Tiles s_tiles;   // what the technical clocks left on the panel
+
 // Paint one whole screen and push it.
 template <typename F>
 void render_frame(F&& paint) {
   spr.fillScreen(TFT_BLACK);
   paint();
   s_eyes = {};
+  s_tiles.forget();
   spr.pushSprite(0, 0);
 }
 
@@ -440,11 +446,61 @@ void splash_boot() {
   }
 }
 
+// ===== the technical clocks =====
+constexpr int kGlitchMs = 550;   // when the minute changes
+labclock::Levels s_levels;
+
+void draw_lab(labclock::Style style, const labclock::Now& now, float glitch) {
+  static labclock::Backdrop still;
+  static bool asked = false;
+  if (!asked) {   // the first time somebody wants one of these
+    asked = true;
+    still.use(static_cast<uint16_t*>(heap_caps_malloc(W * H * sizeof(uint16_t), MALLOC_CAP_SPIRAM)));
+  }
+  labclock::paint(fb, style, now, still);
+  if (glitch > 0) glitch_frame(0.8f * glitch * sqrtf(glitch), static_cast<int>((1 - glitch) * H), esp_random() | 1u);
+  s_eyes = {};
+  lcd.startWrite();
+  s_tiles.each_changed(fb, [](int x, int y, int w, int h) {
+    lcd.setClipRect(x, y, w, h);
+    spr.pushSprite(0, 0);
+  });
+  lcd.clearClipRect();
+  lcd.endWrite();
+}
+
+labclock::Now lab_now(const ClockText& text, const std::vector<TimerInfo>& timers, labclock::Doing doing, int64_t now) {
+  static int rssi = 0, free_kb = 0;
+  static int64_t asked = -10000;
+  if (now - asked > 2000) {
+    asked = now;
+    rssi = wifi_rssi();
+    free_kb = static_cast<int>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024);
+  }
+  labclock::Now is;
+  is.time = text.time;
+  is.date = labclock::capitals(text.date);
+  is.half = text.half.empty() ? "" : text.hour < 12 ? "AM" : "PM";
+  is.hour = text.hour, is.minute = text.minute, is.second = text.second;
+  is.part = text.ms / 1000.f;
+  is.ms = static_cast<uint32_t>(now);
+  is.doing = doing;
+  is.voice = &s_levels;
+  is.timers = static_cast<int>(std::min<size_t>(timers.size(), 3));
+  for (int i = 0; i < is.timers; i++) is.timer[i] = {timers[i].left_s, timers[i].total_s};
+  is.rssi = rssi;
+  is.free_kb = free_kb;
+  is.up_s = static_cast<uint32_t>(now / 1000);
+  return is;
+}
+
 // ===== speech / gaze state =====
 std::mutex s_say_mu;
 char s_say_text[256];   // the voice reads all of it, and these are its words
 volatile int64_t s_say_until = 0;
 volatile bool s_say_dirty = false;
+std::string s_aloud;        // the last words that asked for a voice
+bool s_only_voice = false;  // these are for the screen only if they have none
 
 // What must not go by unseen: it stays until somebody touches the buddy, and comes
 // back after anything it says meanwhile.
@@ -516,6 +572,10 @@ void face_task(void*) {
   int bars_y = 0;
   std::string drew_pin;
   int64_t next_timers = 0;
+  std::vector<TimerInfo> timers;
+  std::string drew_lab;   // the style and the minute of the technical clock on the panel, or ""
+  int64_t glitch_from = -kGlitchMs;
+  UnderTime was_under = UnderTime::kDate;
   for (;;) {
     const int64_t now = now_ms();
     follow_face();
@@ -542,13 +602,18 @@ void face_task(void*) {
 
     if (s_say_dirty) {
       char text[sizeof s_say_text];
+      bool only_voice;
       {
         std::lock_guard<std::mutex> lock(s_say_mu);
         s_say_dirty = false;
         memcpy(text, s_say_text, sizeof text);
+        only_voice = s_only_voice;
       }
-      if (now < s_say_until) speech.begin(text, words_width(), now, s_voice_turn);
-      drew_text = false;
+      if (now < s_say_until) speech.begin(text, words_width(), now, s_voice_turn, only_voice);
+      if (drew_text) {   // the new ones can be hidden, and then nothing goes over these
+        drew_text = false;
+        s_dirty = true;
+      }
     }
     const bool saying = speech.step(now, s_say_until, static_cast<int>(std::clamp<int64_t>(now - spoke, 1, 200)),
                                     s_voice_turn, s_voice.exchange(kNoSound));
@@ -559,7 +624,7 @@ void face_task(void*) {
       std::lock_guard<std::mutex> lock(s_clock_mu);
       faceless |= s_clock.visible();
     }
-    if (saying && faceless) {
+    if (saying && faceless && !speech.hidden) {
       notice_now(now, true);
       if (!drew_text) draw_text(speech.text.c_str());
       drew_text = true;
@@ -613,7 +678,8 @@ void face_task(void*) {
     // Asked for and not announced, as the PIN. They count in seconds.
     if (now >= next_timers) {
       next_timers = now + 250;
-      if (s_timers.update(timers_list())) {
+      timers = timers_list();
+      if (s_timers.update(timers)) {
         s_ring.make_room(s_timers.count());
         s_eyes = {};
         s_dirty = true;
@@ -629,18 +695,50 @@ void face_task(void*) {
     {
       std::lock_guard<std::mutex> lock(s_clock_mu);
       clock = s_clock.visible();
-      hearing = s_clock.hearing(now) && !saying;   // the words go where the ring is
+      hearing = s_clock.hearing(now) && (!saying || speech.hidden);   // the words go where the ring is
       under = hearing ? UnderTime::kBars : s_clock.busy(now) ? UnderTime::kDots : UnderTime::kDate;
     }
+    if (under != was_under) next_clock = 0;
+    was_under = under;
     if (hearing != s_hearing) {   // at once: somebody is looking
       s_hearing = hearing;
       s_eyes = {};
       bars.rest();
       s_ring.rest();
+      s_levels.clear();
       stepped = now;
       s_dirty = true;
       s_level = kNoSound;   // what a turn with a sentence over it left there
       next_clock = 0;
+    }
+    labclock::Style style;
+    if (ClockText text; clock && now >= next_clock && clock_face(&text) && labclock::style_of(text.style, &style)) {
+      const labclock::Doing doing = hearing ? labclock::Doing::kHears
+                                    : under == UnderTime::kDots ? labclock::Doing::kThinks : labclock::Doing::kNothing;
+      if (hearing) {
+        s_ring.step(s_level.exchange(kNoSound), static_cast<int>(now - stepped));
+        s_levels.add(s_ring.level());
+        stepped = now;
+      }
+      const std::string minute = text.style + ' ' + text.time;
+      if (drew_lab.empty()) s_tiles.forget();
+      else if (drew_lab != minute) glitch_from = now;
+      s_dirty = false;
+      drew_clock = drew_lab = minute;
+      draw_lab(style, lab_now(text, timers, doing, now), 1 - static_cast<float>(now - glitch_from) / kGlitchMs);
+      const int64_t took = now_ms() - now;
+      const bool moves = now < glitch_from + kGlitchMs;
+      next_clock = now + (moves ? 40 : labclock::frame_ms(style, doing, text.ms));
+      vTaskDelay(pdMS_TO_TICKS(std::max({int64_t{kRestMs}, took / 4, std::min<int64_t>(next_clock - now, 40) - took})));
+      continue;
+    }
+    if (!drew_lab.empty()) {
+      if (clock && now < next_clock) {
+        vTaskDelay(pdMS_TO_TICKS(std::clamp<int64_t>(next_clock - now, 1, 40)));
+        continue;
+      }
+      drew_lab.clear();   // another style, or the face
+      s_dirty = true;
     }
     if (clock ? now >= next_clock || (s_dirty && !drew_clock.empty()) : !drew_clock.empty()) {
       ClockText text;
@@ -662,7 +760,9 @@ void face_task(void*) {
     }
     if (!drew_clock.empty()) {
       if (hearing) {
-        bars.step(s_level.exchange(kNoSound));
+        s_ring.step(s_level.exchange(kNoSound), static_cast<int>(now - stepped));
+        stepped = now;
+        bars.step(s_ring.level());
         draw_bars(bars, bars_y);
       }
       vTaskDelay(pdMS_TO_TICKS(40));
@@ -675,7 +775,7 @@ void face_task(void*) {
     }
     FaceMotion::Now is;
     is.listens = hearing;
-    is.talks = saying;
+    is.talks = saying && !speech.hidden;   // only the words need the room
     is.thinks = under == UnderTime::kDots && !saying;
     is.sounds = saying && speech.sounds;
     is.voice = speech.open;
@@ -691,7 +791,7 @@ void face_task(void*) {
       drawn = now;
       drew = is;
       fast = frame.fast;
-      draw_face(frame, saying && motion.up() ? speech.words.line() : std::string());
+      draw_face(frame, saying && !speech.hidden && motion.up() ? speech.words.line() : std::string());
     } else if (hearing) {
       draw_ring();
     }
@@ -733,6 +833,14 @@ void face_voice_level(float dbfs) {
   if (dbfs > s_voice) s_voice = dbfs;   // as in face_hearing()
 }
 
+void face_unsaid(const std::string& text) {
+  std::lock_guard<std::mutex> lock(s_say_mu);
+  if (!s_only_voice || text != s_aloud) return;   // they are on the screen, or others came after
+  s_only_voice = false;
+  s_say_until = now_ms() + 1500;   // and as long as it takes to read them
+  s_say_dirty = true;
+}
+
 void face_start() {
   lcd.claim_bus();  // before init(); see the comment on the method
   lcd.init();
@@ -760,8 +868,17 @@ void face_start() {
     std::lock_guard<std::mutex> lock(s_wanted_mu);
     s_wanted = ev.payload;
   });
-  bus().subscribe("face.say", [](const Event& ev) {
+  // It comes back as face.say, and that one can also be only for the screen. Of two that
+  // are published together the first one can be taken for one of those: it shows, which is
+  // the side to be wrong on.
+  bus().subscribe("speech.say", [](const Event& ev) {
     std::lock_guard<std::mutex> lock(s_say_mu);
+    s_aloud = ev.payload;
+  });
+  bus().subscribe("face.say", [](const Event& ev) {
+    const bool voice = config_get().voice_answers == "voice";
+    std::lock_guard<std::mutex> lock(s_say_mu);
+    s_only_voice = voice && ev.payload == s_aloud;
     latin1::copy_display_text(s_say_text, sizeof s_say_text, ev.payload.c_str());
     const int64_t hold = 1500 + 60 * static_cast<int64_t>(ev.payload.size());
     s_say_until = now_ms() + (hold > 8000 ? 8000 : hold);

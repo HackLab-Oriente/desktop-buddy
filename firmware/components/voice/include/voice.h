@@ -1,7 +1,8 @@
 #pragma once
 // Voice: the ears and the mouth. Hold the button and talk, say the wake word and go
 // on (BUDDY_WAKE_WORD), or go on after an answer (follow_up.h); what was understood goes to the brain as a question of the
-// owner, and every speech.say comes out of the speaker.
+// owner, and every speech.say comes out of the speaker, unless
+// VoiceConfig::aloud says no.
 //
 // Consumes: speech.say      (the words to say out loud)
 // Emits:    voice.listening (the microphone is open for somebody)
@@ -69,6 +70,10 @@ struct VoiceConfig {
   // button. Only for the answer to the last of those questions, or a reflex that
   // talks would open the microphone too.
   bool (*goes_on)(const std::string& said);
+  // Whether what it says has a sound. A voice_notice() always does.
+  bool (*aloud)();
+  // Not all of this could be said, and nobody cut in: whoever hid the words shows them.
+  void (*unsaid)(const std::string& text);
   // How loud every 32 ms is while it listens, in dBFS. It must return at once,
   // and not write to flash either.
   void (*level)(float dbfs);

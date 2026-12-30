@@ -242,13 +242,48 @@ static int test_speech() {
     run(s, 25, 3, -20);
     CHECK(s.words.line() == first && run(s, 5000, 3, -20) && s.words.line() != first);
   }
+  {   // Only the voice: the words stay hidden while there is one, also between two sentences.
+    Speech s;
+    s.begin(text, 110, now, 1, true);
+    CHECK(run(s, 3000, 1, -20) && s.hidden);   // another one is still talking
+    CHECK(run(s, 100, 2, Speech::kNone) && s.hidden && run(s, 2000, 3, Speech::kNone) && s.hidden);
+    CHECK(run(s, 5000, 3, -20) && s.hidden && s.sounds);
+    CHECK(!run(s, 700, 4, Speech::kNone) && s.hidden);
+  }
+  {   // And it fails, before it is asked for or after: they can be read from the first one.
+    Speech s;
+    s.begin(text, 110, now, 0, true);
+    const std::string first = s.words.line();
+    CHECK(run(s, 300, 0, Speech::kNone) && s.hidden && run(s, 200, 0, Speech::kNone) && !s.hidden);
+    CHECK(s.words.line() == first);
+    CHECK(run(s, s.words.reading_ms() - 300, 0, Speech::kNone) && !run(s, 400, 0, Speech::kNone));
+    s.begin(text, 110, now, 2, true);
+    run(s, 9000, 3, Speech::kNone);
+    CHECK(s.hidden && run(s, 500, 4, Speech::kNone) && !s.hidden && s.words.line() == first);
+    s.begin(text, 110, now, 4);
+    CHECK(!s.hidden);
+  }
+  return 0;
+}
+
+// A voice with no words on the screen: the mouth, and the face as big as ever.
+static int test_only_voice() {
+  FaceMotion motion(dice);
+  motion.face(face("{}"));
+  FaceMotion::Now in;
+  in.sounds = true;
+  in.voice = 0.5f;
+  for (int i = 0; i < 100; i++) {
+    const FaceMotion::Frame f = motion.step(25, in);
+    CHECK(f.look.size == 1 && f.look.voice == 0.5f && !motion.up());
+  }
   return 0;
 }
 
 int main() {
   if (test_it_gets_there() || test_a_slow_face_blinks() || test_it_rests() || test_it_stays_in_its_box() ||
       test_words() || test_lips() || test_it_acts_and_then_thinks() ||
-      test_words_without_a_voice() || test_springs_stay_in_the_box() || test_speech())
+      test_words_without_a_voice() || test_springs_stay_in_the_box() || test_speech() || test_only_voice())
     return 1;
   std::printf("face motion: %d checks OK\n", checks);
   return 0;

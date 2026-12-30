@@ -674,6 +674,11 @@ bool wifi_ready() { return s_ready; }
 
 bool wifi_online() { return s_has_ip; }
 
+int wifi_rssi() {
+  wifi_ap_record_t ap = {};
+  return s_has_ip && esp_wifi_sta_get_ap_info(&ap) == ESP_OK ? ap.rssi : 0;
+}
+
 bool wifi_portal_up() { return s_ap_mode; }
 
 std::string wifi_portal_password() {

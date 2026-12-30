@@ -22,9 +22,9 @@ int main() {
       for (int t = 0; t < 2000; t += ms) ring.step(-65, ms);
       CHECK(ring.level() < 0.01f);
       for (int t = 0; t < 480; t += ms) ring.step(voice, ms);
-      CHECK(ring.level() > 0.95f);
+      CHECK(ring.level() > 0.7f);
       for (int t = 0; t < 240; t += ms) ring.step(voice - 18, ms);   // between two words
-      CHECK(ring.level() < 0.5f);
+      CHECK(ring.level() < 0.3f);
       for (int t = 0; t < 1000; t += ms) ring.step(-65, ms);
       CHECK(ring.level() < 0.01f);
     }
@@ -38,6 +38,38 @@ int main() {
       most = std::max(most, ring.level());
     }
     CHECK(most > 0.6f);
+  }
+  // Two sentences, each piece of 32 ms, as quiet and as loud as on the board and in a room
+  // with noise: it moves with the words, it is not at the top all the time, and the pause
+  // is a pause. Daniel saw it full with any voice.
+  static constexpr int8_t kSaid[] = {
+      -6,-7,-8,-7,-12,-29,-6,-6,-8,-10,-18,-42,-81,-65,-67,-76,-81,-84,-84,-33,-6,-5,-6,-8,-10,-38,-8,-7,-10,-10,-8,-8,-9,-30,-43,-29,
+      -5,-6,-9,-9,-9,-8,-8,-9,-22,-8,-8,-9,-9,-9,-9,-7,-8,-21,-32,-49,-45,-10,-8,-9,-10,-7,-6,-7,-9,-16,-42,-36,-19,-10,-8,-6,-6,-7,
+      -35,-39,-9,-6,-6,-24,-9,-7,-8,-11,-42,-59,-10,-8,-9,-10,-14,-17,-9,-6,-29,-51,-45,-45,-60,-84,-84,-84,-84,-84,-84,-84,-70,-68,
+      -67,-65,-67,-66,-67,-67,-69,-78,-81,-78,-81,-81,-78,-81,-81,-81,-56,-7,-7,-9,-16,-6,-6,-21,-45,-30,-5,-6,-6,-7,-12,-13,-8,-5};
+  for (float loud : {-20.f, -29.f, -36.f})
+    for (float room : {-62.f, -48.f}) {
+      ring.rest();
+      int n = 0, top = 0, moves = 0;
+      float sum = 0, pause = 0, was = 0;
+      for (int8_t db : kSaid) {
+        ring.step(std::max(db + loud, room - n * 7 % 9), 32);
+        const float now = ring.level();
+        if (n >= 105 && n < 125) pause = std::max(pause, now);
+        sum += now, top += now > 0.9f, moves += fabsf(now - was) > 0.1f, was = now;
+        n++;
+      }
+      printf("voice at %.0f, room at %.0f: %.2f on average, %d%% at the top, %.2f in the pause, %d%% moving\n", loud - 5, room, sum / n,
+             top * 100 / n, pause, moves * 100 / n);
+      CHECK(sum / n > 0.2f && sum / n < 0.6f && top * 100 / n < 12 && pause < 0.2f && moves * 100 / n > 15);
+    }
+
+  // Frames that are shorter than a piece of sound: the ones without any do not open it to
+  // the noise of the room.
+  ring.rest();
+  for (int i = 0; i < 400; i++) {
+    ring.step(i % 4 ? -48.f : -100.f, 25);
+    CHECK(i < 200 || ring.level() < 0.02f);
   }
   // A room that is not quiet, with nobody talking.
   ring.rest();
@@ -86,31 +118,31 @@ int main() {
 
   HearingBars bars;
   const float dot = bars.half_height(2);
-  for (float quiet : {-100.f, -66.f, -60.f, -INFINITY}) {
-    bars.step(quiet);
+  for (int n = 0; n < 4; n++) {
+    bars.step(0);
     for (int i = 0; i < 5; i++) CHECK(bars.half_height(i) == dot);
   }
   // From the middle to the sides.
-  bars.step(-35);
+  bars.step(0.8f);
   CHECK(bars.half_height(2) > 3 * dot && bars.half_height(1) == dot && bars.half_height(0) == dot);
-  bars.step(-35);
+  bars.step(0.8f);
   CHECK(bars.half_height(1) > 2 * dot && bars.half_height(1) == bars.half_height(3) && bars.half_height(0) == dot);
-  bars.step(-35);
+  bars.step(0.8f);
   CHECK(bars.half_height(0) > dot && bars.half_height(0) == bars.half_height(4));
   // From across the room it still shows.
   bars.rest();
-  bars.step(-43);
+  bars.step(0.5f);
   CHECK(bars.half_height(2) > 2 * dot);
   // Down slowly, and all the way.
   const float up = bars.half_height(2);
-  bars.step(-70);
+  bars.step(0);
   CHECK(bars.half_height(2) < up && bars.half_height(2) > dot);
-  for (int i = 0; i < 40; i++) bars.step(-70);
+  for (int i = 0; i < 40; i++) bars.step(0);
   CHECK(bars.half_height(2) < dot + 0.1f);
 
   // On a heap frame of the exact size, in both places of the date, and at the edge.
   std::unique_ptr<uint16_t[]> fb(new uint16_t[facepaint::W * facepaint::H]);
-  for (float level : {-100.f, 0.f, INFINITY})
+  for (float level : {0.f, 0.5f, 1.f})
     for (int cy : {clock_y::kLineDate, clock_y::kStackedDate, 0, 239}) {
       std::fill_n(fb.get(), facepaint::W * facepaint::H, 0x1234);
       for (int i = 0; i < 3; i++) bars.step(level);

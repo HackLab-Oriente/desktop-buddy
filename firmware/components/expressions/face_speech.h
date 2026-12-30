@@ -32,6 +32,13 @@ class Speech {
       reads_until_ = now + words.reading_ms();
     }
     awaited_ = mine && !heard_;
+    // The voice was enough, but it did not come: nobody would know what it said.
+    if (voice) silent_since_ = now;
+    if (hidden && !heard_ && now > silent_since_ + kVoiceMs) {
+      hidden = false;
+      words.again();
+      reads_until_ = now + words.reading_ms();
+    }
     // A piece of sound lasts longer than a frame, and between two sentences there is none.
     open = lips_.step(sounds && now - last_at_ < 80 ? last_ : kNone, ms);
     if (!awaited_) words.step(ms, mine);
@@ -39,8 +46,8 @@ class Speech {
     on_ = until != 0 && (more || (ended_ ? now < ended_ + 500 : now < std::max(until, reads_until_)));
     return on_;
   }
-  // `width`: the most that a line can take.
-  void begin(const std::string& what, int width, int64_t now, uint32_t turn) {
+  // `width`: the most that a line can take. `only_voice`: the words are only for when there is none.
+  void begin(const std::string& what, int width, int64_t now, uint32_t turn, bool only_voice = false) {
     text = what;
     words.set(text, width);
     lips_.rest();
@@ -51,6 +58,8 @@ class Speech {
     heard_ = 0;
     ended_ = 0;
     awaited_ = false;
+    hidden = only_voice;
+    silent_since_ = now;
     on_ = true;
   }
 
@@ -59,15 +68,17 @@ class Speech {
   Subtitles words;
   bool sounds = false;   // there is a voice, and it began
   float open = 0;        // the mouth, 0..1
+  bool hidden = false;   // the words are not for the screen
 
  private:
   static constexpr int64_t kLongestMs = 40000;   // without a sound: the end of a voice was lost
+  static constexpr int64_t kVoiceMs = 400;       // from the words to asking for their voice
   Lips lips_;
   bool on_ = false, awaited_ = false;
   // Turns: the last one with a sound, the one that says these words, and one that says others.
   uint32_t sounded_ = 0, heard_ = 0, other_ = 0;
   float last_ = kNone;
-  int64_t last_at_ = -kLongestMs, began_ = 0, reads_until_ = 0, ended_ = 0;
+  int64_t last_at_ = -kLongestMs, began_ = 0, reads_until_ = 0, ended_ = 0, silent_since_ = 0;
 };
 
 }  // namespace buddy

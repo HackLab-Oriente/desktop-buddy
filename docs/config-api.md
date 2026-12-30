@@ -203,6 +203,7 @@ imposible de retrofitear después.
     "stt": "elevenlabs",
     "tts": "elevenlabs",
     "follow_up": "question",
+    "answers": "both",
     "elevenlabs": { "voice": "(voice ID)", "api_key": "(solo escritura)" },
     "openai":     { "voice": "marin",      "api_key": "(solo escritura)" }
   },
@@ -231,6 +232,11 @@ proveedor no pudo usarla y que por diez minutos suena la de aquí.
 «Hey, Buddy»: `question` (de fábrica, solo si la respuesta termina en pregunta), `always` u
 `off`. Solo cuenta la respuesta a algo dicho por voz, no lo que diga un reflejo.
 
+**`voice.answers` dice cómo salen sus respuestas, y todo lo que diga un reflejo**: `both` (de fábrica, voz y texto), `voice` (no
+escribe lo que dice, salvo que la voz falle) o `text` (no suena, no gasta crédito de voz al
+responder, y por eso tampoco sigue escuchando después). Los temporizadores y los
+recordatorios siempre suenan y se ven.
+
 **Los proveedores se validan contra una lista, no son texto libre.** Una errata
 en `"opanai"` no debe descubrirse como un 401 raro tres capas más abajo; se
 rechaza al escribir, con el nombre del campo. Esto es lógica pura
@@ -246,6 +252,9 @@ muestra la hora. `format` es `24` o `12`, y `show` dice cuándo sale el reloj:
 se le pide) o `never`. `style` es `line` (la hora en una línea) o `stack` (la
 hora encima de los minutos). Con dos temporizadores o más se ve siempre en una
 línea, para dejar sitio a sus [anillos](pack-format.md#el-borde-de-la-pantalla).
+Los otros seis son técnicos: `board` (placa), `scope` (osciloscopio), `terminal`,
+`segments` (siete segmentos), `binary` y `gauge` (instrumento). Cada uno tiene sus
+colores, dibuja a su manera los temporizadores, la escucha y la espera, y no usa los del pack.
 
 **El formato de la API y el de almacenamiento no son el mismo**, y la razón es
 concreta: **las claves de NVS no pueden pasar de 15 caracteres.**
@@ -265,6 +274,7 @@ plano, con una tabla de traducción:
 | `clock.zone` | `clock.zone` | | `clock.tz` | `clock.tz` |
 | `clock.format` | `clock.format` | | `clock.show` | `clock.show` |
 | `clock.style` | `clock.style` | | `voice.follow_up` | `voice.follow` |
+| `voice.answers` | `voice.answers` | | | |
 
 `wifi.unproven` ya existe y no es configuración: es estado interno, dice que la
 red nueva, puesta en los ajustes, todavía no conectó nunca. `GET /config` no lo devuelve.

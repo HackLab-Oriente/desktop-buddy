@@ -885,6 +885,16 @@ textarea::selection {
   src: url(/clock.woff2) format("woff2");
 }
 
+@font-face {
+  font-family: Mono;
+  src: url(/mono.woff2) format("woff2");
+}
+
+.actions .preview canvas {
+  width: 240px;
+  border-radius: 50%;
+}
+
 .preview svg {
   width: 240px;
   fill: var(--eyes);

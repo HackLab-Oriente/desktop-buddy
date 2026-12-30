@@ -379,6 +379,12 @@ jobs:
         working-directory: firmware/host_test
         run: node test_zone.mjs
 
+      - name: Technical clocks
+        # Their names are in the settings, the firmware and the page, and two of their
+        # tables in the last two.
+        working-directory: firmware/host_test
+        run: node test_clocks.mjs
+
       - name: Pack check
         # The page and the terminal say what is wrong with a pack before the buddy
         # does. Its limits are compared with the firmware's, and packs/ has to pass.
@@ -412,6 +418,11 @@ jobs:
             -I../components/expressions -I../components/expressions/include -I../components/timers/include \
             test_timer_rings.cpp -o test_timer_rings
           ./test_timer_rings
+          c++ -std=c++17 -Wall -Wextra -O1 \
+            -fsanitize=address,undefined -fno-sanitize-recover=all \
+            -I../components/expressions -I../components/expressions/include \
+            test_lab_clocks.cpp -o test_lab_clocks
+          ./test_lab_clocks
 
       - name: URL Decoder (with sanitizers)
         # Tests the captive portal payload decoder. The interesting cases are 

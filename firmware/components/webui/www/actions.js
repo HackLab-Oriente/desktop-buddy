@@ -2,6 +2,7 @@
 
 import { change, config, el, loadConfig, openUp, request, restarting, saveConfig } from './buddy.js';
 import { browserZone, knowsZone, posixRule, zones } from './zone.js';
+import { drawTechnical, hasFacts, isTechnical } from './clocks.js';
 import './terminal.js';
 
 const $ = (id) => document.getElementById(id);
@@ -39,13 +40,18 @@ function explain() {
   $('zone-hint').textContent = !config.clock.zone && zone === browserZone()
     ? 'Tomada de este navegador. Guárdala para que el buddy sepa la hora.'
     : knowsZone(zone) ? '' : 'El buddy la usa, pero este navegador no la conoce.';
-  $('preview-hint').textContent = $('show').value === 'never' ? 'El reloj no sale nunca' : 'Así se ve en su pantalla';
+  $('preview-hint').textContent = $('show').value === 'never' ? 'El reloj no sale nunca'
+    : hasFacts($('style').value) ? 'Así se ve en su pantalla, con sus propios datos de red y memoria' : 'Así se ve en su pantalla';
   drawClock();
 }
 
 // The same as clock_text() in the firmware.
 function drawClock() {
   if (!config) return;
+  const style = $('style').value;
+  const technical = isTechnical(style) && knowsZone($('zone').value);
+  $('technical').hidden = !technical;
+  document.querySelector('.preview svg').toggleAttribute('hidden', technical);
   if (!knowsZone($('zone').value)) {   // saved from a newer browser
     for (const part of document.querySelectorAll('.preview text')) part.textContent = '';
     return;
@@ -62,7 +68,14 @@ function drawClock() {
   const date = `${DAYS[weekday]} ${now.day} ${MONTHS[now.month - 1]}`;
   const text = { time: `${hour}:${minute}`, date: `${date} ${half}`.trim(), hour, minute, half, day: date };
   for (const [part, value] of Object.entries(text)) $('preview-' + part).textContent = value;
-  for (const style of ['line', 'stack']) $(style).toggleAttribute('hidden', $('style').value !== style);
+  if (technical) {
+    const at = new Date();
+    drawTechnical($('technical'), style, {
+      time: text.time, date: date.toUpperCase(), half: !twelve ? '' : now.hour < 12 ? 'AM' : 'PM',
+      hour: now.hour, minute: now.minute, second: at.getSeconds(), part: at.getMilliseconds() / 1000,
+    });
+  }
+  for (const other of ['line', 'stack']) $(other).toggleAttribute('hidden', style !== other);
 }
 
 $('form').addEventListener('change', (ev) => {
@@ -269,6 +282,14 @@ setInterval(async () => {
   if ($('closed').hidden && ticks % 30 === 0) await readReminders(request);
   reading = false;
 }, 1000);
+
+// The technical ones move. Not for who asked their computer for less of that.
+if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  setInterval(() => {
+    if (!document.hidden && !$('technical').hidden) drawClock();
+  }, 60);
+}
+document.fonts.load('15px Mono').then(drawClock, () => {});   // a canvas does not wait for it
 
 drawTimers();
 load();

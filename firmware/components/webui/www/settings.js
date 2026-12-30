@@ -110,9 +110,17 @@ const PARTS = [
         hint: () => 'Tu grabación se le envía a ese servicio.' },
       { id: 'tts', label: 'Habla con', value: () => config.voice.tts, options: Object.entries(SPEECH),
         hint: () => '' },
+      { id: 'answers', label: 'Te responde con', value: () => config.voice.answers,
+        options: [['both', 'Voz y texto'], ['voice', 'Solo voz'], ['text', 'Solo texto']],
+        hint: ({ answers }) => ({
+          both: 'Lo dice y lo escribe en la pantalla.',
+          voice: 'No escribe lo que dice. Si la voz falla, lo escribe para que no se pierda.',
+          text: 'No gasta crédito de voz al responder.',
+        })[answers] + ' Los temporizadores y los recordatorios siempre suenan y se ven.' },
       { id: 'follow_up', label: 'Después de responderte', value: () => config.voice.follow_up,
         options: [['question', 'Sigue escuchando si te hizo una pregunta'], ['always', 'Sigue escuchando siempre'],
           ['off', 'Deja de escuchar']],
+        when: ({ answers }) => answers !== 'text',
         hint: ({ follow_up }) => (follow_up === 'off' ? 'Para seguir, usa el botón o llámalo otra vez.'
           : 'Tienes cinco segundos para empezar a hablar, sin botón, y hasta quince para decirlo. A otra persona o a un televisor cercano también los oye, y les hace caso como a ti.') },
       ...Object.entries(SPEECH).flatMap(([id, name]) => [
@@ -132,6 +140,7 @@ const PARTS = [
       const voice = {};
       if (typed.stt !== config.voice.stt) voice.stt = typed.stt;
       if (typed.tts !== config.voice.tts) voice.tts = typed.tts;
+      if (typed.answers !== config.voice.answers) voice.answers = typed.answers;
       if (typed.follow_up !== config.voice.follow_up) voice.follow_up = typed.follow_up;
       for (const id of Object.keys(SPEECH)) {
         const provider = {};

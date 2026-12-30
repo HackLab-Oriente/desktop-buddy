@@ -16,6 +16,10 @@ struct ClockText {
   std::string date;   // "lun 28 dic"
   std::string half;   // "a. m." on a 12-hour clock
   bool stacked = false;   // the hour over the minutes
+  int hour = 0, minute = 0, second = 0;   // the hour from 0 to 23, whatever `time` says
+  // Only from clock_face():
+  int ms = 0;             // of this second
+  std::string style;      // clock.style
 };
 ClockText clock_text(const struct tm& now, bool twelve_hours);
 

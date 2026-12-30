@@ -23,7 +23,7 @@ void check(bool ok, const std::string& what) {
 }
 
 const Config kFactory = {"buddy-a3f2", "claude-haiku-5-5", "", "pin", "", "zero",
-                         "elevenlabs", "elevenlabs", "", "voz1", "", "marin", "question",
+                         "elevenlabs", "elevenlabs", "", "voz1", "", "marin", "question", "both",
                          "", "", "24", "idle", "line"};
 
 ConfigChange parsed(const std::string& json) {
@@ -131,6 +131,8 @@ int main() {
         "listening again after an answer");
   check(applied(R"({"voice":{"follow_up":""}})") == "voice" && config_get().follow_up != "always",
         "and back to the factory value");
+  refused(R"({"voice":{"answers":"sound"}})", "voice.answers");
+  check(applied(R"({"voice":{"answers":"text"}})") == "voice" && config_get().voice_answers == "text", "only words");
   refused(R"({"voice":{"api_key":")" + secret + "\"}}", "voice");
   refused(R"({"voice":{"openai":")" + secret + "\"}}", "voice.openai");
   refused(R"({"voice":{"openai":{"key":")" + secret + "\"}}}", "voice.openai");
@@ -192,6 +194,8 @@ int main() {
   refused(R"({"clock":{"format":"13"}})", "clock.format");
   refused(R"({"clock":{"show":"si"}})", "clock.show");
   refused(R"({"clock":{"style":"b"}})", "clock.style");
+  for (const char* style : {"board", "scope", "terminal", "segments", "binary", "gauge", "line"})
+    check(applied(std::string(R"({"clock":{"style":")") + style + "\"}}") == "clock" && config_get().clock_style == style, style);
   refused(R"({"clock":{"x":"1"}})", "clock");
   refused(R"({"clock":5})", "clock");
 

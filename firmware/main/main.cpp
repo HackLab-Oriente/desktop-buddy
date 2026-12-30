@@ -252,6 +252,7 @@ void load_config() {
       .openai_key = CONFIG_BUDDY_OPENAI_API_KEY,
       .openai_voice = "marin",
       .follow_up = "question",
+      .voice_answers = "both",
       .clock_zone = "",   // unknown: the page takes it from the browser
       .clock_tz = "",
       .clock_format = "24",
@@ -494,7 +495,7 @@ extern "C" void app_main() {
   });
 
   // speech.say is "these exact words come out", through every channel the
-  // buddy has: the screen here, and the speaker in voice. face.say stays what
+  // buddy has, or the ones of voice.answers: the screen here, and the speaker in voice. face.say stays what
   // it always was — screen only, which is what buddy.hint() publishes.
   buddy::bus().subscribe("speech.say", [](const buddy::Event &ev) {
     buddy::bus().publish("face.say", ev.payload);
@@ -568,6 +569,8 @@ extern "C" void app_main() {
         buddy::brain_ask_owner(text, &s_voice_asked);   // it publishes its own errors
       },
       .goes_on = goes_on,
+      .aloud = [] { return buddy::config_get().voice_answers != "text"; },
+      .unsaid = buddy::face_unsaid,
       .level = buddy::face_hearing,
       .voice_on = buddy::face_voice,
       .voice_level = buddy::face_voice_level,
