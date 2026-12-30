@@ -96,8 +96,8 @@ end)
 buddy.on("brain.thinking", def (ev)
   # El cerebro empezó a pensar. El firmware ya no fija el mood: lo decide este
   # archivo, así el pack elige con qué se ve "pensando".
+  # Mirar arriba sí lo hace solo, mientras dure.
   buddy.led.mood("thinking")
-  buddy.face.look(40, -80)        # mira arriba, como quien busca la palabra
 end)
 
 buddy.on("brain.idle", def (ev)

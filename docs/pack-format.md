@@ -163,6 +163,7 @@ deja el valor de fábrica.
 | `mouth` | `none`, `smile`, `sad`, `flat`, `open`, `cat`, `teeth` | la boca |
 | `cheeks` | `true` o `false` | mejillas |
 | `pupil`, `pupil_size` | `none`, `round`, `slit`, `shine`; 10 a 90 | la pupila y cuánto del ojo ocupa, en % |
+| `gesture` | `none`, `hop`, `shake`, `sink`, `jump`, `lean`, `doze`, `sweep`, `away`, `roll`, `stare`, `beat`, `drop`, `waddle` | lo que hace al llegar: abajo están todos |
 | `eye.shape` | `round`, `heart`, `star`, `cross`, `arc` | la forma |
 | `eye.count` | 1 o 2 | uno es un cíclope |
 | `eye.width`, `eye.height` | 1 a 120 | ancho y alto. Cada unidad son 2,6 píxeles: 26 es un ojo de 68 |
@@ -177,6 +178,28 @@ deja el valor de fábrica.
 De fábrica: dos ojos `round` de 26 × 30 con `corner` 42 y `gap` 42, abiertos del
 todo, color `#00beff`, un parpadeo cada 3800 ms, y sin boca, mejillas ni pupila.
 `color2` es negro si falta.
+
+De fábrica no hay gesto: lo pide cada cara, con `"gesture": "roll"`. Los que hay:
+
+| gesto | qué hace | en `packs/zero` |
+|---|---|---|
+| `hop` | da dos saltos | `happy` |
+| `shake` | tiembla de rabia | `angry` |
+| `sink` | se hunde despacio y mira abajo | `sad` |
+| `jump` | crece de golpe, del susto | `surprised` |
+| `lean` | ladea la cabeza | `curious` |
+| `doze` | cabecea y se despierta | `sleepy` |
+| `sweep` | mira a un lado y al otro | `suspicious` |
+| `away` | mira a otra parte | `huraño` |
+| `roll` | pone los ojos en blanco | |
+| `stare` | entrecierra los ojos | |
+| `beat` | late como un corazón | |
+| `drop` | se cae y queda torcida | |
+| `waddle` | se balancea | |
+
+Mientras escucha no hay gestos, y si se pone a pensar el gesto tiene un segundo para
+acabar. Al hablar en voz alta la boca sigue la voz, y una cara sin boca saca una
+mientras tanto.
 
 La pupila sigue la mirada. `cross` y `arc` son trazos: no llevan párpados ni
 pupila.
@@ -217,6 +240,9 @@ expresiones del pack usar ([#74](https://github.com/HackLab-Oriente/desktop-budd
 - La cara de la respuesta la reemplaza. Si no llega ninguna, el buddy vuelve a la
   que tenía antes.
 - **Un reflejo manda más**: el que escuche el mismo evento y cambie la cara, gana.
+
+Mientras piensa, sea de quien sea la pregunta, mira arriba y a los lados; un
+`face.look` manda sobre eso el rato que dura.
 
 `listening` y `thinking` valen solo para lo que se le dice al buddy de viva voz. Cuando la pregunta sale de
 un reflejo, la cara la pone el reflejo, como hasta ahora. Hace falta un
@@ -973,9 +999,9 @@ pack, sin escapes de ruta (`..` rechazado).
 - **Audio**: `sound.play` publica una acción al bus; la tarea de audio
 (core 1) abre el archivo, decodifica (WAV/MP3 vía helix) y streamea a I2S
 en trozos de ~8 KB bajo el mutex del bus SPI compartido (los flushes de
-pantalla se intercalan). Emite `sound.done` / `sound.error`. Alimenta el
-RMS de cada trozo al módulo de lip-sync — la narración cacheada y el TTS
-en vivo animan la boca exactamente igual.
+pantalla se intercalan). Emite `sound.done` / `sound.error`. Falta que
+mueva la boca, como ya hace el TTS en vivo con el volumen de cada trozo
+(`face_voice_level()`).
 - **Imágenes**: `screen.show` decodifica PNG al canvas; las imágenes grandes
 se encajan con bandas negras en el canvas lógico de 240×240.
 - **Higiene de SD**: montada solo-lectura en operación normal; se remonta rw

@@ -286,7 +286,8 @@ inline bool write_face(cJSON* o, const Emotion& e) {
          word(o, "mouth", kMouths, static_cast<int>(e.mouth)) &&
          set_or_drop(o, "cheeks", e.cheeks, cJSON_CreateTrue()) &&
          word(o, "pupil", kPupils, static_cast<int>(e.pupil)) &&
-         number(o, "pupil_size", e.pupil_size, base.pupil_size);
+         number(o, "pupil_size", e.pupil_size, base.pupil_size) &&
+         word(o, "gesture", kGestures, static_cast<int>(e.gesture));
 }
 
 inline std::string with_face(const std::string& map, const std::string& expression,

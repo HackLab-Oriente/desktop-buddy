@@ -569,6 +569,8 @@ extern "C" void app_main() {
       },
       .goes_on = goes_on,
       .level = buddy::face_hearing,
+      .voice_on = buddy::face_voice,
+      .voice_level = buddy::face_voice_level,
   });
 #endif
 

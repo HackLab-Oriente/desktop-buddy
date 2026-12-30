@@ -72,6 +72,10 @@ struct VoiceConfig {
   // How loud every 32 ms is while it listens, in dBFS. It must return at once,
   // and not write to flash either.
   void (*level)(float dbfs);
+  // The voice of the buddy: on from before the first sound comes until the last of it,
+  // however it ends. And how loud each piece is. As quick as the one above.
+  void (*voice_on)(bool on);
+  void (*voice_level)(float dbfs);
 };
 
 // False when there is no audio: bad pins, no PSRAM, no memory. Optional

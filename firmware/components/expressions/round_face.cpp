@@ -7,11 +7,9 @@
 //   * the LETTERS are ours too (face_text.h), because none of its fonts has an á;
 //   * everything ELSE is LovyanGFX — panel driver, sprites, blitting.
 //
-// The eyes are CACHED. The SDF costs 40-100 ms per frame, but the eye image
-// only changes on a blink or an emotion change; a saccade is a *translation*
-// of an unchanged image. Rendering once per (emotion, openness) and blitting
-// at a gaze offset took the spike from 13 fps to ~30, with identical pixels.
-// See spikes/lovyangfx-gc9a01/README.md for the measurements.
+// The eyes are drawn again in every frame, at any opening and at fractions of a pixel,
+// and only their box goes to the panel: sending the whole screen takes 23 ms. They used
+// to be kept ready at three openings in PSRAM, which is why a blink had three steps.
 #include "sdkconfig.h"
 
 #include "lgfx_buddy.h"
@@ -25,6 +23,8 @@
 #include "face_font.h"
 #include "latin1.h"
 #include "face_model.h"
+#include "face_motion.h"
+#include "face_speech.h"
 #include "face_paint.h"
 #include "hearing_show.h"
 #include "net.h"
@@ -41,7 +41,6 @@
 #include <string>
 #include <vector>
 
-#include "esp_memory_utils.h"
 #include "esp_log.h"
 #include "esp_mac.h"
 #include "esp_random.h"
@@ -56,28 +55,21 @@ namespace {
 
 using namespace facepaint;
 
-// Openness levels a blink passes through. Cached, so a blink is three blits.
-constexpr int kLevels[] = {100, 45, 12};
-constexpr int kLevelCount = 3;
-
 // The frame is the whole 240x240 screen at once: 115 KB of internal RAM,
 // which is both the fastest place to draw and the tightest allocation the
-// firmware makes. Three eye levels are cached in PSRAM so a blink is a blit
-// rather than three renders.
+// firmware makes.
 LGFX_Buddy lcd;
 LGFX_Sprite spr(&lcd);                 // the working frame, full screen
-LGFX_Sprite cache[kLevelCount] = {LGFX_Sprite(&lcd), LGFX_Sprite(&lcd), LGFX_Sprite(&lcd)};
 uint16_t* fb = nullptr;                // spr's buffer: fb[y * W + x]
-bool cached = true;                    // false once the PSRAM cache is gone
 
 // What face.emotion asked for last, by name: the table can change under it.
 std::mutex s_wanted_mu;
 std::string s_wanted = "neutral";
 volatile bool s_dirty = true;
 
-// The expression on the screen, and what is in the cache. Both belong to the
-// render task. Holding it is what keeps its table alive.
-std::shared_ptr<const Emotion> s_face, s_cached_face;
+// The expression on the screen. It belongs to the render task. Holding it is what keeps
+// its table alive.
+std::shared_ptr<const Emotion> s_face;
 
 // Once per loop. A new table is a new expression, even with the same name.
 void follow_face() {
@@ -101,36 +93,22 @@ int64_t now_ms() { return esp_timer_get_time() / 1000; }
 
 inline uint16_t* row_ptr(int y) { return &fb[y * W]; }
 
+// Where the eyes are on the panel. Empty when there is anything else on it, and then the
+// next ones need a whole frame.
+Box s_eyes = {};
+
 // Paint one whole screen and push it.
 template <typename F>
 void render_frame(F&& paint) {
   spr.fillScreen(TFT_BLACK);
   paint();
+  s_eyes = {};
   spr.pushSprite(0, 0);
 }
 
 // ===== the eyes =====
-void build_cache() {
-  if (!cached || s_cached_face == s_face) return;
-  const int64_t t0 = esp_timer_get_time();
-  for (int i = 0; i < kLevelCount; i++) {
-    spr.fillScreen(TFT_BLACK);
-    paint_still(fb, *s_face, kLevels[i], 0, 0);
-    memcpy(cache[i].getBuffer(), spr.getBuffer(), static_cast<size_t>(W) * H * 2);
-  }
-  s_cached_face = s_face;
-  ESP_LOGD(TAG, "cache rebuilt for %s in %.0f ms", s_face->name.c_str(),
-           (esp_timer_get_time() - t0) / 1000.0);
-}
-
-// Where a moving rainbow is: once around in 14 s.
-// How long a full eye frame costs, averaged over a window. Cheap enough to
-// leave in (two timer reads per frame) and it is what catches a regression:
-// the budget is ~27.9 ms/frame at 240 MHz, of which 23.1 ms is the SPI push
-// and cannot move, so anything well above that is the CPU half. That 27.9 is
-// derived, not measured: what was recorded is 30.4 ms at 160 MHz, scaled by
-// moving only the 7.3 ms CPU half to 240. Uncached it is far higher -- the
-// blit the cache exists to replace is the whole difference.
+// How long a frame of eyes costs, averaged over a window. Cheap enough to leave in (two
+// timer reads per frame) and it is what catches a regression.
 #if CONFIG_BUDDY_DEBUG
 void report_frame(int64_t us) {
   static int64_t sum = 0;
@@ -138,8 +116,7 @@ void report_frame(int64_t us) {
   sum += us;
   if (++n < 40) return;
   const float ms = sum / 1000.0f / n;
-  ESP_LOGI(TAG, "render %.1f ms/frame (%.1f fps)%s", ms, 1000.0f / ms,
-           cached ? "" : " uncached");
+  ESP_LOGI(TAG, "render %.1f ms/frame", ms);
   sum = 0;
   n = 0;
 }
@@ -162,53 +139,86 @@ void paint_rings() {
   if (s_hearing) s_ring.paint(fb, ink());
 }
 
-// Only its boxes go to the panel, about 7 ms instead of 23: the eyes are there already.
-void draw_ring() {
-  s_ring.paint(fb, ink());
-  lcd.startWrite();
+// Only its boxes go to the panel, about 7 ms instead of 23.
+void send_ring() {
   s_ring.each_box([](int x, int y, int w, int h) {
     lcd.setClipRect(x, y, w, h);
     spr.pushSprite(0, 0);
   });
+}
+
+void draw_ring() {
+  s_ring.paint(fb, ink());
+  lcd.startWrite();
+  send_ring();
   lcd.clearClipRect();
   lcd.endWrite();
 }
 
-void draw_eyes_inner(int open_pct, int gx, int gy) {
-  if (!cached) {
-    // Skips the level lookup, which today is the identity anyway: face_task
-    // only ever passes 100, kLevels[1] or kLevels[2]. It also clips at the
-    // final position rather than inside the cache, so an eye wide enough to
-    // reach the edge stays whole under a gaze offset instead of losing the
-    // column the cache had already cut.
-    render_frame([&] {
-      paint_still(fb, *s_face, open_pct, gx, gy);
-      paint_live(fb, *s_face, open_pct, gx, gy, rainbow_turn(esp_timer_get_time()));
-      paint_rings();
-    });
-    return;
-  }
-  // build_cache uses spr as scratch, so it must run BEFORE the clear —
-  // otherwise its last level survives under the transparent blit and shows
-  // as a stray bar below the eyes.
-  build_cache();
-  int li = 0;
-  for (int i = 1; i < kLevelCount; i++)
-    if (abs(kLevels[i] - open_pct) < abs(kLevels[li] - open_pct)) li = i;
-  render_frame([&] {
-    cache[li].pushSprite(&spr, gx, gy, TFT_BLACK);  // black = transparent
-    paint_live(fb, *s_face, kLevels[li], gx, gy, rainbow_turn(esp_timer_get_time()));
-    paint_rings();
-  });
+// How wide the words under the face can be: inside of the rings, at the lowest row.
+int words_width() {
+  const float in = TimerRings::kOuter - s_timers.count() * TimerRings::kPitch;
+  const float down = Subtitles::kY + Subtitles::kHalfH - CY;
+  return static_cast<int>(2 * sqrtf(in * in - down * down)) - 6;
+}
+// Around these, which can be from before a ring came.
+Box words_box(const std::string& words) {
+  if (words.empty()) return {};
+  const int half = facetext::width(Subtitles::kFace, words) / 2 + 4;
+  return {CX - half, Subtitles::kY - Subtitles::kHalfH, CX + half, Subtitles::kY + Subtitles::kHalfH};
+}
+std::string s_words;   // the ones on the panel, under the eyes of s_eyes
+
+void clear(const Box& b) {
+  for (int y = b.y0; y < b.y1; y++) memset(row_ptr(y) + b.x0, 0, (b.x1 - b.x0) * 2);
+}
+void send(Box b) {
+  b.x0 &= ~1;   // DMA wants four bytes
+  b.x1 = std::min((b.x1 + 1) & ~1, W);
+  lcd.setClipRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0);
+  spr.pushSprite(0, 0);
 }
 
-void draw_eyes(int open_pct, int gx, int gy) {
+void draw_face_inner(const FaceMotion::Frame& f, const std::string& words) {
+  const Box now = face_box(f.look, f.gaze_x, f.gaze_y), under = words_box(s_words).with(words_box(words));
+  const auto paint = [&] {
+    paint_still(fb, f.look, f.open, f.gaze_x, f.gaze_y);
+    paint_live(fb, f.look, f.open, f.gaze_x, f.gaze_y, rainbow_turn(esp_timer_get_time()));
+    if (!words.empty()) facetext::draw(fb, Subtitles::kFace, words, CX, Subtitles::kY, 0xFFFF);
+  };
+  if (s_eyes.empty()) {
+    render_frame([&] {
+      paint();
+      paint_rings();
+    });
+  } else {
+    clear(s_eyes);
+    clear(under);
+    paint();
+    const Box eyes = now.with(s_eyes);
+    const int rim = TimerRings::kOuter - s_timers.count() * TimerRings::kPitch;
+    if (eyes.reaches(rim) || under.reaches(rim)) s_timers.paint(fb);
+    if (s_hearing) s_ring.paint(fb, ink());
+    // With the ring, which is a quarter of the screen, a big box is more than all of it.
+    const bool whole = s_hearing && (eyes.x1 - eyes.x0) * (eyes.y1 - eyes.y0) > W * H * 3 / 4;
+    lcd.startWrite();
+    send(whole ? Box{0, 0, W, H} : eyes);
+    if (words != s_words && !whole) send(under);
+    if (s_hearing && !whole) send_ring();
+    lcd.clearClipRect();
+    lcd.endWrite();
+  }
+  s_eyes = now;
+  s_words = words;
+}
+
+void draw_face(const FaceMotion::Frame& f, const std::string& words) {
 #if CONFIG_BUDDY_DEBUG
   const int64_t t0 = esp_timer_get_time();
-  draw_eyes_inner(open_pct, gx, gy);
+  draw_face_inner(f, words);
   report_frame(esp_timer_get_time() - t0);
 #else
-  draw_eyes_inner(open_pct, gx, gy);
+  draw_face_inner(f, words);
 #endif
 }
 
@@ -432,7 +442,7 @@ void splash_boot() {
 
 // ===== speech / gaze state =====
 std::mutex s_say_mu;
-char s_say_text[128];
+char s_say_text[256];   // the voice reads all of it, and these are its words
 volatile int64_t s_say_until = 0;
 volatile bool s_say_dirty = false;
 
@@ -477,13 +487,27 @@ std::mutex s_qr_mu;
 volatile int s_look_tx = 0, s_look_ty = 0;
 volatile int64_t s_look_until = 0;
 
+// The voice that says the words: whether it is on it, from asking for the sound to the end
+// of it, and how loud it is.
+std::atomic<uint32_t> s_voice_turn{0};   // odd while it is
+std::atomic<float> s_voice{kNoSound};
+
+// While something moves. It never asks for the panel without a pause: see the end of the loop.
+constexpr int kFrameMs = 25, kRestMs = 8;
+constexpr int kBreathMs = 100;   // between two frames of a face that only breathes
+constexpr int kHearMs = 400;     // and of one that listens: the ring goes with the voice, and comes first
+
 void face_task(void*) {
   follow_face();
   splash_boot();
   s_dirty = true;
 
-  int gaze_x = 0, gaze_y = 0;
-  bool was_saying = false, drew_qr = false;
+  FaceMotion motion(esp_random);
+  motion.face(s_face);
+  Speech speech;
+  bool fast = false, drew_text = false, drew_qr = false;
+  int64_t drawn = 0, spoke = 0;   // when the last frame of the face and the last step of speech were
+  FaceMotion::Now drew;
   std::string drew_notice;
   std::string drew_clock;   // "" while the eyes are there
   int64_t next_clock = 0;
@@ -491,10 +515,11 @@ void face_task(void*) {
   int64_t stepped = 0;
   int bars_y = 0;
   std::string drew_pin;
-  int64_t next_blink = 2000, next_saccade = 1500, next_timers = 0;
+  int64_t next_timers = 0;
   for (;;) {
     const int64_t now = now_ms();
     follow_face();
+    motion.face(s_face);
 
     // Before speech: somebody is waiting to type it, and a pack that talks all
     // the time would hide it. After the portal, where there is nothing to unlock.
@@ -515,26 +540,37 @@ void face_task(void*) {
       continue;
     }
 
-    if (now < s_say_until) {
-      notice_now(now, true);
-      if (s_say_dirty) {
-        char text[sizeof s_say_text];
-        {
-          std::lock_guard<std::mutex> lock(s_say_mu);
-          s_say_dirty = false;
-          memcpy(text, s_say_text, sizeof text);
-        }
-        draw_text(text);
+    if (s_say_dirty) {
+      char text[sizeof s_say_text];
+      {
+        std::lock_guard<std::mutex> lock(s_say_mu);
+        s_say_dirty = false;
+        memcpy(text, s_say_text, sizeof text);
       }
-      was_saying = true;
+      if (now < s_say_until) speech.begin(text, words_width(), now, s_voice_turn);
+      drew_text = false;
+    }
+    const bool saying = speech.step(now, s_say_until, static_cast<int>(std::clamp<int64_t>(now - spoke, 1, 200)),
+                                    s_voice_turn, s_voice.exchange(kNoSound));
+    spoke = now;
+    // It talks with its face. With no face there, the words take the screen.
+    bool faceless = s_ap_mode;
+    {
+      std::lock_guard<std::mutex> lock(s_clock_mu);
+      faceless |= s_clock.visible();
+    }
+    if (saying && faceless) {
+      notice_now(now, true);
+      if (!drew_text) draw_text(speech.text.c_str());
+      drew_text = true;
       vTaskDelay(pdMS_TO_TICKS(40));
       continue;
     }
-    if (was_saying) { was_saying = false; s_dirty = true; }
+    if (drew_text) { drew_text = false; s_dirty = true; }
 
     // Not over the QR, nor while somebody talks: there can be another one under the one
     // that they saw.
-    bool covered = s_ap_mode;
+    bool covered = s_ap_mode || saying;
     {
       std::lock_guard<std::mutex> lock(s_clock_mu);
       covered |= s_clock.hearing(now);
@@ -579,6 +615,7 @@ void face_task(void*) {
       next_timers = now + 250;
       if (s_timers.update(timers_list())) {
         s_ring.make_room(s_timers.count());
+        s_eyes = {};
         s_dirty = true;
       }
     }
@@ -592,11 +629,12 @@ void face_task(void*) {
     {
       std::lock_guard<std::mutex> lock(s_clock_mu);
       clock = s_clock.visible();
-      hearing = s_clock.hearing(now);
+      hearing = s_clock.hearing(now) && !saying;   // the words go where the ring is
       under = hearing ? UnderTime::kBars : s_clock.busy(now) ? UnderTime::kDots : UnderTime::kDate;
     }
     if (hearing != s_hearing) {   // at once: somebody is looking
       s_hearing = hearing;
+      s_eyes = {};
       bars.rest();
       s_ring.rest();
       stepped = now;
@@ -631,54 +669,37 @@ void face_task(void*) {
       continue;
     }
 
-    const auto follow_voice = [&] {
-      if (!hearing) return;
-      const int64_t t = now_ms();
-      s_ring.step(s_level.exchange(kNoSound), static_cast<int>(t - stepped));
-      stepped = t;
-    };
-    // Four whole frames: without a step in each one the ring would stand still.
-    const auto blink = [&] {
-      for (int li : {1, 2, 1, 0}) {
-        follow_voice();
-        draw_eyes(kLevels[li], gaze_x, gaze_y);
-      }
-      const int period = s_face->blink_period_ms;
-      next_blink = now + period / 2 + esp_random() % period;
-    };
-    follow_voice();
-    const int sway = hearing ? s_ring.sway() : VoiceRing::kSway;
-    if (now >= s_look_until && abs(gaze_x) > sway) {
-      gaze_x = std::clamp(gaze_x, -sway, sway);
-      s_dirty = true;
+    if (hearing) {
+      s_ring.step(s_level.exchange(kNoSound), static_cast<int>(now - stepped));
+      stepped = now;
     }
-    if (hearing && !s_dirty && !moves(*s_face)) draw_ring();   // else it goes with the eyes
-
-    const bool looking = now < s_look_until;
-    if (looking) {
-      const int nx = gaze_x + (s_look_tx - gaze_x) / 2;
-      const int ny = gaze_y + (s_look_ty - gaze_y) / 2;
-      if (nx != gaze_x || ny != gaze_y || s_dirty || moves(*s_face)) {
-        gaze_x = nx; gaze_y = ny; s_dirty = false;
-        draw_eyes(100, gaze_x, gaze_y);
-      }
-      if (now >= next_blink) blink();
-      vTaskDelay(pdMS_TO_TICKS(30));
-      continue;
+    FaceMotion::Now is;
+    is.listens = hearing;
+    is.talks = saying;
+    is.thinks = under == UnderTime::kDots && !saying;
+    is.sounds = saying && speech.sounds;
+    is.voice = speech.open;
+    is.looks = now < s_look_until;
+    is.look_x = s_look_tx;
+    is.look_y = s_look_ty;
+    is.sway = hearing ? s_ring.sway() : VoiceRing::kSway;
+    const bool other = is.listens != drew.listens || is.talks != drew.talks || is.sounds != drew.sounds || is.thinks != drew.thinks ||
+                       is.looks != drew.looks || is.look_x != drew.look_x || is.look_y != drew.look_y;
+    if (s_dirty || other || fast || now >= drawn + (hearing ? kHearMs : kBreathMs)) {
+      s_dirty = false;
+      const FaceMotion::Frame frame = motion.step(static_cast<int>(std::min<int64_t>(now - drawn, 1000)), is);
+      drawn = now;
+      drew = is;
+      fast = frame.fast;
+      draw_face(frame, saying && motion.up() ? speech.words.line() : std::string());
+    } else if (hearing) {
+      draw_ring();
     }
-
-    if (s_dirty || moves(*s_face)) { s_dirty = false; draw_eyes(100, gaze_x, gaze_y); }
-    if (now >= next_blink) blink();
-    if (now >= next_saccade) {
-      gaze_x = static_cast<int>(esp_random() % (2 * sway + 1)) - sway;
-      gaze_y = 0;
-      draw_eyes(100, gaze_x, gaze_y);
-      next_saccade = now + 800 + esp_random() % 2500;
-    }
-    // Most of a frame is the push to the panel, which leaves nothing for the LED ring:
-    // a face that never stops drawing does it less often. Not while it follows a voice,
-    // which matters more than the lights for those seconds.
-    vTaskDelay(pdMS_TO_TICKS(moves(*s_face) && !hearing ? 100 : 40));
+    // The LED ring is under this task and needs what it leaves. A face that never stops
+    // drawing does it less often, and rests as long as it took: a pack can ask for one that
+    // takes more than a tenth of a second.
+    const int64_t took = now_ms() - now;
+    vTaskDelay(pdMS_TO_TICKS(std::max({int64_t{kRestMs}, took / 4, (fast ? kFrameMs : 40) - took, fast ? 0 : took})));
   }
 }
 
@@ -703,6 +724,15 @@ void face_hearing(float dbfs) {
   if (dbfs > s_level) s_level = dbfs;   // one writer; a frame in between loses 32 ms
 }
 
+void face_voice(bool on) {
+  uint32_t turn = s_voice_turn;
+  while (turn % 2 != on && !s_voice_turn.compare_exchange_weak(turn, turn + 1)) {}
+}
+
+void face_voice_level(float dbfs) {
+  if (dbfs > s_voice) s_voice = dbfs;   // as in face_hearing()
+}
+
 void face_start() {
   lcd.claim_bus();  // before init(); see the comment on the method
   lcd.init();
@@ -721,31 +751,6 @@ void face_start() {
   }
   fb = static_cast<uint16_t*>(spr.getBuffer());
   ESP_LOGI(TAG, "frame %dx%d (%u B)", W, H, static_cast<unsigned>(W) * H * 2);
-  for (int i = 0; i < kLevelCount; i++) {
-    cache[i].setColorDepth(16);
-    cache[i].setPsram(true);  // 3 x 115 KB, only ever blitted
-    // setPsram(true) is a preference, not a requirement: LovyanGFX falls back
-    // to heap_alloc_dma() on failure, which on the S3 is internal RAM. Three
-    // of these would quietly take 345 KB of the ~380 KB the whole firmware
-    // has, and WiFi would fail much later and somewhere else. Ask where the
-    // buffer actually landed.
-    if (!cache[i].createSprite(W, H) || !esp_ptr_external_ram(cache[i].getBuffer()))
-      cached = false;
-  }
-  // All three or none: a partial cache would make every draw ask which levels
-  // survived. Hand back whatever did allocate and render each frame instead
-  // of blitting -- 40-81 ms/frame against 27.9, so 12-25 fps, and the thing
-  // the cache exists to avoid. It still beats the alternative: continuing
-  // with a null buffer means build_cache() memcpy's 115,200 bytes into it on
-  // the first frame.
-  if (!cached) {
-    for (int i = 0; i < kLevelCount; i++) cache[i].deleteSprite();
-    // Says PSRAM and not "cache" on purpose. only the pack's sentences ask
-    // for PSRAM earlier, and they take 1.3 MB at most, so getting here means
-    // there is none at all. The face will be slow, and pack.cpp has already left
-    // Markov out so that there is room for it.
-    ESP_LOGW(TAG, "no PSRAM: eye cache dropped, drawing every frame");
-  }
 
   bus().subscribe("face.emotion", [](const Event& ev) {
     if (emotion_index(ev.payload.c_str()) < 0) {
