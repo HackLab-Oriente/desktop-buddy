@@ -252,9 +252,9 @@ muestra la hora. `format` es `24` o `12`, y `show` dice cuándo sale el reloj:
 se le pide) o `never`. `style` es `line` (la hora en una línea) o `stack` (la
 hora encima de los minutos). Con dos temporizadores o más se ve siempre en una
 línea, para dejar sitio a sus [anillos](pack-format.md#el-borde-de-la-pantalla).
-Los otros seis son técnicos: `board` (placa), `scope` (osciloscopio), `terminal`,
-`segments` (siete segmentos), `binary` y `gauge` (instrumento). Cada uno tiene sus
-colores, dibuja a su manera los temporizadores, la escucha y la espera, y no usa los del pack.
+Los otros siete dibujan toda la pantalla: `board` (placa), `scope` (osciloscopio), `terminal`,
+`segments` (siete segmentos), `binary`, `gauge` (instrumento) e `island` (una isla de
+hexágonos). Cada uno tiene sus colores, dibuja a su manera los temporizadores, la escucha y la espera, y no usa los del pack.
 
 **El formato de la API y el de almacenamiento no son el mismo**, y la razón es
 concreta: **las claves de NVS no pueden pasar de 15 caracteres.**

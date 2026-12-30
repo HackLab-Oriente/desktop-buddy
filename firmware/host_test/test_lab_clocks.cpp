@@ -56,6 +56,7 @@ int main() {
           for (int j = 0; j < timers; j++) t.timer[j] = kSome[(n + j) % 7];
           if (i == 5) t.ms = 4294967295u, t.rssi = 0, t.up_s = 4294967295u;
           if (i == 6) t.time = "", t.date = "";
+          if (i > 6) t.was = i == 7 ? "" : i == 8 ? "9:59" : "123:456:789", t.turn = (i - 6) / 5.f;
           paint(fb.get(), static_cast<Style>(s), t, still);
           // The same as with nothing kept, but for how a pulse goes under the pins.
           paint(plain.get(), static_cast<Style>(s), t, none);
@@ -89,9 +90,47 @@ int main() {
       t.doing = static_cast<Doing>(doing), t.voice = &voice, t.timers = 3;
       for (auto& timer : t.timer) timer = {100, 200};
       paint(fb.get(), static_cast<Style>(s), t, still);
-      t.time = "10:46";
+      t.was = t.time, t.time = "10:46";
       paint(panel.get(), static_cast<Style>(s), t, still);
       CHECK(!std::equal(fb.get(), fb.get() + kPixels, panel.get()));
     }
+  // A coin that is being turned over is the old digit first, and then the new one.
+  {
+    Now t = at(10, 0, 0, 0, false), before = at(9, 59, 0, 0, false);
+    const auto differs = [&](const Now& a, const Now& b) {
+      paint(fb.get(), Style::kIsland, a, still);
+      paint(panel.get(), Style::kIsland, b, none);
+      return !std::equal(fb.get(), fb.get() + kPixels, panel.get());
+    };
+    CHECK(!differs(t, t));
+    t.was = before.time, t.turn = 0.3f;
+    CHECK(differs(t, at(10, 0, 0, 0, false)));
+    t.turn = 1;
+    CHECK(!differs(t, at(10, 0, 0, 0, false)));
+    CHECK(Coast().n == Coast::kMax);   // the road goes all the way around
+  }
+  // A minute of the island, frame after frame: what is added to the kept drawing is what is
+  // drawn from nothing. And its clock can go back.
+  for (const int from : {0, 30, 10}) {
+    for (int i = 0; i < 600; i++) {
+      Now t = at(11, 28, 0, i % 10 / 10.f, false);
+      t.second = (from + i / 10) % 60;
+      t.was = "11:27", t.turn = from || i > 5 ? 1.f : i / 6.f;
+      paint(fb.get(), Style::kIsland, t, still);
+      paint(plain.get(), Style::kIsland, t, none);
+      CHECK(std::equal(fb.get(), fb.get() + kPixels, plain.get()));
+    }
+  }
+  // Its letters are only the ones it needs.
+  for (const char* word : {"dom", "lun", "mar", "mié", "jue", "vie", "sáb", "ene", "feb", "mar", "abr", "may", "jun", "jul",
+                           "ago", "sep", "oct", "nov", "dic", "0123456789 ampm"}) {
+    const std::string all = capitals(word);
+    for (const char *p = all.data(), *end = p + all.size(); p != end;) {
+      const facetext::Glyph* g = facetext::glyph(facetext::kSlab, facetext::next_char(p, end));
+      CHECK(g && g->advance > 0);
+    }
+  }
+  for (const char c : std::string("escuchandopensando0123456789:")) CHECK(facetext::glyph(facetext::kSlab, c)->advance > 0);
+  for (const char c : std::string("0123456789:h")) CHECK(facetext::glyph(facetext::kSlabTiny, c)->advance > 0);
   printf("lab clocks: %d frames, %d checks OK\n", frames, checks);
 }

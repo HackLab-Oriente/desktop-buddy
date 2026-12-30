@@ -1,4 +1,4 @@
-// The technical clocks of clock.style, as the buddy draws them while nothing happens.
+// The clocks of clock.style that draw their own screen, as the buddy draws them while nothing happens.
 // lab_clocks.h in the firmware draws the same, and more: change both.
 
 const TURN = Math.PI * 2;
@@ -6,8 +6,8 @@ const GREEN = '#4dff88';
 const two = (n) => String(n).padStart(2, '0');
 const mix = (colour, a) => colour + Math.round(Math.max(0, Math.min(1, a)) * 255).toString(16).padStart(2, '0');
 
-function text(c, words, x, y, size, colour, align = 'center') {
-  c.font = `${size}px Mono, ui-monospace, monospace`;
+function text(c, words, x, y, size, colour, align = 'center', font = 'Mono, ui-monospace, monospace') {
+  c.font = `${size}px ${font}`;
   c.fillStyle = colour;
   c.textAlign = align;
   c.textBaseline = 'alphabetic';
@@ -85,6 +85,78 @@ function along(points, part) {
   const u = pieces[i] ? d / pieces[i] : 0;
   return [0, 1].map((axis) => points[i][axis] + (points[i + 1][axis] - points[i][axis]) * u);
 }
+
+// ===== the island =====
+const SLAB = 'Slab, Rockwell, Georgia, serif';
+const HEXES = [...[0, 1, 2].map((i) => [70 + i * 50, 76.65]), ...[0, 1, 2, 3].map((i) => [45 + i * 50, 120]), ...[0, 1, 2].map((i) => [70 + i * 50, 163.35])];
+const LANDS = ['wood', 'sheep', 'wheat', 'brick', 'rock', 'wheat', 'wood', 'sheep', 'brick', 'rock'];
+const GROUND = { wood: ['#1f7a3d', '#0f5128'], sheep: ['#8fce4a', '#6aa92f'], wheat: ['#f6c22f', '#cf8f12'],
+  brick: ['#d9713a', '#a84a1e'], rock: ['#93a0ab', '#64717d'], sand: ['#ecd49a', '#cfae68'] };
+// How many ways two dice add up to each digit. Of 7 there are six, and no coin has it.
+const WAYS = [0, 0, 1, 2, 3, 4, 5, 0, 5, 4];
+const corners = ([x, y], r) => Array.from({ length: 6 }, (_, i) => [x + Math.sin(i / 6 * TURN) * r, y - Math.cos(i / 6 * TURN) * r]);
+function shape(c, points, colour) {
+  c.fillStyle = colour;
+  c.beginPath();
+  for (const [x, y] of points) c.lineTo(x, y);
+  c.fill();
+}
+// The sides of the hexagons that look at the sea, clockwise from the top.
+const COAST = HEXES.flatMap((at) => corners(at, 28.9).map((a, i, all) => [a, all[(i + 1) % 6]]))
+  .map(([a, b]) => ({ a, b, x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2 }))
+  .filter(({ x, y }) => HEXES.filter(([hx, hy]) => Math.hypot(hx - x, hy - y) < 28.9).length < 2)
+  .map((side) => ({ ...side, turn: (Math.atan2(side.x - 120, 120 - side.y) / TURN + 1) % 1 }))
+  .sort((a, b) => a.turn - b.turn);
+const LAND = {
+  wood(c, x, y) {
+    for (const [a, b, s] of [[-11, 2, 1], [10, 1, 1], [0, -6, 1], [-3, 11, 1.1], [12, 12, 0.8], [-14, 12, 0.7]]) {
+      const cx = x + a, tip = y + b - 9 * s, foot = y + b + 4 * s;
+      rect(c, cx - 1.2, foot, 2.4, 4 * s, '#5b3517');
+      shape(c, [[cx, tip], [cx + 6.5 * s, foot], [cx - 6.5 * s, foot]], '#0f5128');
+      shape(c, [[cx, tip], [cx + 1, foot], [cx - 6.5 * s, foot]], '#36a35a');
+    }
+  },
+  sheep(c, x, y) {
+    for (const [a, b] of [[-8, -7], [9, 0], [-7, 11]]) {
+      for (const leg of [-4, 2.5]) rect(c, x + a + leg, y + b + 3, 1.8, 5, '#33261c');
+      for (const [p, q] of [[-4, 0], [0, -2], [4, 0], [0, 2]]) dot(c, x + a + p, y + b + q, 4, '#fff');
+      dot(c, x + a + 7.5, y + b - 1.5, 2.7, '#33261c');
+    }
+  },
+  wheat(c, x, y) {
+    for (let j = 0; j < 3; j++) for (let i = 0; i < 5; i++) {
+      const a = x - 15 + i * 7 + j % 2 * 2, b = y - 7 + j * 10;
+      line(c, [[a, b + 6], [a, b - 4]], '#a86a0a', 1.5);
+      for (let k = 0; k < 3; k++) {
+        const at = b - 1 - k * 2.4;
+        line(c, [[a, at], [a - 2.6, at - 3]], '#fff0a8', 1.6);
+        line(c, [[a, at], [a + 2.6, at - 3]], '#a86a0a', 1.6);
+      }
+    }
+  },
+  brick(c, x, y) {
+    for (let j = 0; j < 4; j++) for (let i = 0; i < 3; i++) {
+      const a = x - 19 + i * 12 + j % 2 * 5, b = y - 13 + j * 7;
+      rect(c, a, b, 11, 6.4, '#8d3712');
+      rect(c, a, b, 11, 4.4, '#f4a06c');
+    }
+  },
+  rock(c, x, y) {
+    for (const [a, b, s] of [[9, -2, 0.85], [-8, 0, 1], [5, 13, 0.9]]) {
+      const cx = x + a, cy = y + b, tip = cy - 15 * s, foot = cy + 6 * s;
+      shape(c, [[cx, tip], [cx + 13 * s, foot], [cx - 12 * s, foot]], '#525e69');
+      shape(c, [[cx, tip], [cx + s, foot], [cx - 12 * s, foot]], '#bcc7d0');
+      shape(c, [[cx, tip], [cx + 4 * s, cy - 8.5 * s], [cx, cy - 6 * s], [cx - 4 * s, cy - 8 * s]], '#fff');
+    }
+  },
+  sand(c, x, y) {   // and who stands on it
+    line(c, [[x - 15, y + 14], [x - 5, y + 11], [x + 5, y + 14], [x + 15, y + 11]], '#b48f47', 2);
+    shape(c, [[x - 4, y - 6], [x + 4, y - 6], [x + 9, y + 13], [x - 9, y + 13]], '#2c2f38');
+    shape(c, [[x - 4, y - 6], [x - 1, y - 6], [x - 3, y + 13], [x - 9, y + 13]], '#5a6070');
+    dot(c, x, y - 10, 6.5, '#2c2f38');
+    dot(c, x - 2, y - 12, 2.2, '#6b7284');
+  },
+};
 
 const FACES = {
   board(c, t) {
@@ -232,10 +304,49 @@ const FACES = {
     text(c, `${two(t.second)} s ${t.half}`.trim(), 120, 82, 15, mix(k, 0.7));
     text(c, '-58 dBm', 120, 168, 12, mix(k, 0.6));
   },
+  island(c, t) {
+    rect(c, 0, 0, 240, 240, '#1b8fc4');
+    dot(c, 120, 120, 108, '#2fa9da');
+    for (let i = 0; i < 14; i++) {
+      const a = i / 14 * TURN + 0.2, r = i % 2 ? 113 : 104, x = 120 + Math.cos(a) * r, y = 120 + Math.sin(a) * r;
+      if (i % 2 || Math.abs(Math.cos(a)) >= 0.62) line(c, [[x - 5, y], [x - 2, y - 2], [x + 1, y], [x + 4, y - 2]], '#7fd0ef', 1.4);
+    }
+    for (const [x, y] of HEXES) shape(c, corners([x, y + 3], 32.9), '#0f6f9e');
+    for (const at of HEXES) shape(c, corners(at, 32.4), '#f6e0a8');
+    const digits = t.time.replace(':', '').padStart(4, ' ');
+    HEXES.forEach(([x, y], i) => {
+      const digit = digits[i - 3], coin = digit && digit !== ' ', land = digit === ' ' ? 'sand' : LANDS[i];
+      shape(c, corners([x, y], 28.1), GROUND[land][1]);
+      shape(c, corners([x, y - 0.8], 26.3), GROUND[land][0]);
+      if (!coin) return LAND[land](c, x, y);
+      const ways = WAYS[digit], ink = ways === 5 ? '#c4231a' : '#2b1a0d';
+      dot(c, x + 1, y + 3, 21, '#1e140a66');
+      dot(c, x, y, 21, '#d3b27a');
+      dot(c, x, y, 19.4, '#fff3d4');
+      text(c, digit, x, ways ? y - 3 : y, 30, ink, 'center', SLAB);
+      for (let n = 0; n < ways; n++) dot(c, x + (n - (ways - 1) / 2) * 4.6, y + 14.2, 1.6, ink);
+    });
+    line(c, [[120, 112], [120, 128]], '#0b3f8a', 6);
+    line(c, [[120, 112], [120, 128]], '#3f8cff', 3.6);
+    const minute = (t.second + t.part) / 60;
+    for (const { a, b, turn } of COAST) {
+      if (turn > minute) break;
+      const road = [0.24, 0.76].map((u) => [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u]);
+      line(c, road, '#6d1509', 7);
+      line(c, road, '#ef4a2b', 4.6);
+    }
+    text(c, t.half, 120, 36, 15, '#fff', 'center', SLAB);
+    text(c, t.date, 120, 206, 15, '#fff', 'center', SLAB);
+    const [x, y] = around(minute, 1, 107), to = y < 120 ? 1 : -1;
+    shape(c, [[x - 8 * to, y + 2], [x + 8 * to, y + 2], [x + 5 * to, y + 7], [x - 6 * to, y + 7]], '#6b3b16');
+    rect(c, x - 0.8, y - 9, 1.6, 11, '#6b3b16');
+    shape(c, [[x + to, y - 9], [x + 8 * to, y - 1], [x + to, y]], '#fff');
+    shape(c, [[x - to, y - 7], [x - 6 * to, y], [x - to, y]], '#ffd9c9');
+  },
 };
 
 // For host_test/test_clocks.mjs.
-export { DOTS, LIT };
+export { DOTS, LIT, WAYS };
 export const STYLES = Object.keys(FACES);
 // These also show the WiFi and the memory, which this page does not know.
 export const hasFacts = (style) => style === 'terminal' || style === 'gauge';

@@ -574,6 +574,7 @@ void face_task(void*) {
   int64_t next_timers = 0;
   std::vector<TimerInfo> timers;
   std::string drew_lab;   // the style and the minute of the technical clock on the panel, or ""
+  std::string drew_time, time_before;   // on it, and what it said before the last change
   int64_t glitch_from = -kGlitchMs;
   UnderTime was_under = UnderTime::kDate;
   for (;;) {
@@ -722,10 +723,15 @@ void face_task(void*) {
       }
       const std::string minute = text.style + ' ' + text.time;
       if (drew_lab.empty()) s_tiles.forget();
-      else if (drew_lab != minute) glitch_from = now;
+      else if (drew_lab != minute) glitch_from = now, time_before = drew_time;
+      drew_time = text.time;
       s_dirty = false;
       drew_clock = drew_lab = minute;
-      draw_lab(style, lab_now(text, timers, doing, now), 1 - static_cast<float>(now - glitch_from) / kGlitchMs);
+      labclock::Now is = lab_now(text, timers, doing, now);
+      is.was = time_before;
+      is.turn = clampf(static_cast<float>(now - glitch_from) / kGlitchMs, 0.f, 1.f);
+      // The island turns its coins instead.
+      draw_lab(style, is, style == labclock::Style::kIsland ? 0 : 1 - is.turn);
       const int64_t took = now_ms() - now;
       const bool moves = now < glitch_from + kGlitchMs;
       next_clock = now + (moves ? 40 : labclock::frame_ms(style, doing, text.ms));

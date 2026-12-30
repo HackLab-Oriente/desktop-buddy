@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 
 const at = (path) => new URL('../components/' + path, import.meta.url);
 const read = (path) => readFileSync(at(path), 'utf8');
-const { DOTS, LIT, STYLES } = await import(at('webui/www/clocks.js'));
+const { DOTS, LIT, STYLES, WAYS } = await import(at('webui/www/clocks.js'));
 const words = (text) => [...text.matchAll(/"([a-z]+)"/g)].map((m) => m[1]);
 const numbers = (text) => [...text.matchAll(/0x[0-9A-F]+|\d+/g)].map((m) => Number(m[0]));
 const part = (text, from, to) => {
@@ -22,4 +22,5 @@ assert.deepEqual([...options.matchAll(/value="([a-z]+)"/g)].map((m) => m[1]), ['
 
 assert.deepEqual(numbers(part(drawn, 'kDots[10][7] = {', ';')), DOTS.flat());
 assert.deepEqual(numbers(part(drawn, 'kLit[10] = {', '}')), LIT);
+assert.deepEqual(numbers(part(drawn, 'kWays[10] = {', '}')), WAYS);
 console.log(`clocks: ${STYLES.length} styles OK`);

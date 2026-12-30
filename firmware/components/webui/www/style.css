@@ -890,6 +890,11 @@ textarea::selection {
   src: url(/mono.woff2) format("woff2");
 }
 
+@font-face {
+  font-family: Slab;
+  src: url(/slab.woff2) format("woff2");
+}
+
 .actions .preview canvas {
   width: 240px;
   border-radius: 50%;

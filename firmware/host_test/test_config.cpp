@@ -194,7 +194,7 @@ int main() {
   refused(R"({"clock":{"format":"13"}})", "clock.format");
   refused(R"({"clock":{"show":"si"}})", "clock.show");
   refused(R"({"clock":{"style":"b"}})", "clock.style");
-  for (const char* style : {"board", "scope", "terminal", "segments", "binary", "gauge", "line"})
+  for (const char* style : {"board", "scope", "terminal", "segments", "binary", "gauge", "island", "line"})
     check(applied(std::string(R"({"clock":{"style":")") + style + "\"}}") == "clock" && config_get().clock_style == style, style);
   refused(R"({"clock":{"x":"1"}})", "clock");
   refused(R"({"clock":5})", "clock");
