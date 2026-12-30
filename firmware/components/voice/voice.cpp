@@ -594,9 +594,18 @@ void voice_task(void*) {
   for (;;) {
     // Open all the time and not only on a press: see kMicStartMs.
     if (!s_rx) {
-      if (!open(s_rx, kMicRate, true)) {
-        // Or it would listen whenever it opens, to somebody who is not talking to it.
-        if (std::exchange(more, false)) take_it_back();
+      bool opened = open(s_rx, kMicRate, true);
+      for (int tries = 0; !opened && more && tries < 6; tries++) {   // they are about to talk
+        vTaskDelay(pdMS_TO_TICKS(50));
+        opened = open(s_rx, kMicRate, true);
+      }
+      if (!opened) {
+        // Or it would listen whenever it opens, to somebody who is not talking to it. And
+        // it says so now: the sound does not need the microphone.
+        if (std::exchange(more, false)) {
+          take_it_back();
+          if (ended_in_noise()) say_it_stopped();
+        }
         vTaskDelay(pdMS_TO_TICKS(1000));
         continue;
       }
