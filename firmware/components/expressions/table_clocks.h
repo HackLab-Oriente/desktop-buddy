@@ -15,16 +15,17 @@ inline std::string doing_or_date(const Now& t) {
   return t.half.empty() ? t.date : t.date + "  " + t.half;
 }
 
-// The timers in a row: f(i, x) draws the one that empties, in the middle of `icon` pixels.
+// The timers in a row, closer to each other where there is no room: f(i, x) draws the one that empties, in the middle of `icon` pixels.
 template <typename F>
-void timers_in_a_row(uint16_t* fb, const Now& t, const facetext::Face& face, int icon, int gap, int y, uint16_t c, F&& f) {
+void timers_in_a_row(uint16_t* fb, const Now& t, const facetext::Face& face, int icon, int gap, int room, int y, uint16_t c, F&& f) {
   std::string words[3];
-  int all = -gap;
+  int all = 0;
   for (int i = 0; i < t.timers; i++) {
     words[i] = left(t.timer[i].left_s);
-    all += icon + 2 + facetext::width(face, words[i]) + gap;
+    all += icon + 2 + facetext::width(face, words[i]);
   }
-  int x = CX - all / 2;
+  if (t.timers > 1) gap = std::clamp((room - all) / (t.timers - 1), 2, gap);
+  int x = CX - (all + gap * (t.timers - 1)) / 2;
   for (int i = 0; i < t.timers; i++) {
     f(i, x + icon / 2.f);
     text(fb, face, words[i], x + icon + 2, y, c, Side::kLeft);
@@ -280,9 +281,14 @@ inline void county(uint16_t* fb, const Now& t, Backdrop& still) {
     const bool lit = t.doing == Doing::kHears ? fabsf(x - CX) < loud : i <= t.second;
     rect(fb, x - 3.3f, y - 2.6f, 6.6f, 5.2f, lit ? rgb(210, 58, 38) : rgb(211, 185, 129));
   }
+  if (t.doing != Doing::kHears) {   // under what is written, which it would cover
+    float x, y;
+    on_track(std::clamp(t.second, 0, 59), &x, &y);
+    pawn(fb, x, y);
+  }
   text(fb, facetext::kCinzelTime, t.time, CX, 112, kSepia);
   if (t.timers && t.doing == Doing::kNothing)
-    timers_in_a_row(fb, t, facetext::kCinzel, 11, 9, 135, kSepia, [&](int i, float x) {
+    timers_in_a_row(fb, t, facetext::kCinzel, 11, 9, 200, 135, kSepia, [&](int i, float x) {
       constexpr uint16_t colour[3] = {rgb(210, 58, 38), rgb(44, 103, 181), rgb(63, 138, 53)};
       vessel(fb, x, 129, 141, 5, part_left(t.timer[i]), colour[i], rgb(205, 178, 122), kSepia, [](float y) {
         const float down = (y - 134) / 7;
@@ -291,10 +297,6 @@ inline void county(uint16_t* fb, const Now& t, Backdrop& still) {
     });
   else
     text(fb, facetext::kCinzel, doing_or_date(t), CX, 135, rgb(122, 74, 28));
-  if (t.doing == Doing::kHears) return;
-  float x, y;
-  on_track(std::clamp(t.second, 0, 59), &x, &y);
-  pawn(fb, x, y);
 }
 
 // ===== the mosaic =====
@@ -378,34 +380,45 @@ inline void mosaic(uint16_t* fb, const Now& t, Backdrop& still) {
   uint32_t shown = 0;
   for (const char ch : now) shown = shown << 8 | static_cast<uint8_t>(ch);
 
-  if (still.more > placed) still.forget();   // they cannot be taken away
-  const bool drawn = still.put(fb, panel ? "mosaic panel" : "mosaic", [&] {
-    // Of the wall there are only two by two: the rest is the same again.
-    uint16_t wall[28][28];
+  const auto empty_panel = [&](uint16_t* to) {
+    for (int i = 0; panel && i < 60; i++) rect(to, 55.5f + i % 12 * 11, 163.5f + i / 12 * 11, 8, 8, kNoTile);
+  };
+  constexpr uint32_t kPanel = 256;   // in `more`, beside how many are placed
+  const bool drawn = still.put(fb, "mosaic", [&] {
+    // The wall is the same every 28 pixels, across and down. No table of it: the stack is small.
     for (int y = 0; y < 28; y++)
       for (int x = 0; x < 28; x++) {
-        const float dx = (x < 14 ? x : 27 - x) + 0.5f, dy = (y < 14 ? y : 27 - y) + 0.5f;
-        const float d = fabsf(sqrtf((14 - dx) * (14 - dx) + (14 - dy) * (14 - dy)) - 9);
-        const uint16_t c = x % 14 == 0 || y % 14 == 0 ? rgb(213, 222, 230) : rgb(238, 241, 238);
-        wall[y][x] = to_store(mix(c, rgb(188, 208, 230), 1 - d));
+        const int u = (x + 6) % 28, v = (y + 2) % 28;
+        const float dx = 13.5f - (u < 14 ? u : 27 - u), dy = 13.5f - (v < 14 ? v : 27 - v);
+        const uint16_t c = u % 14 == 0 || v % 14 == 0 ? rgb(213, 222, 230) : rgb(238, 241, 238);
+        fb[y * W + x] = to_store(mix(c, rgb(188, 208, 230), 1 - fabsf(sqrtf(dx * dx + dy * dy) - 9)));
       }
-    for (int y = 0; y < H; y++)
-      for (int x = 0; x < W; x++) fb[y * W + x] = wall[(y + 2) % 28][(x + 6) % 28];
+    for (int y = 0; y < H; y++) {
+      uint16_t* row = fb + y * W;
+      if (y >= 28) std::copy(row - 28 * W, row - 27 * W, row);
+      else for (int x = 28; x < W; x++) row[x] = row[x - 28];
+    }
     round_rect(fb, 10, 77, 220, 80, 6, rgb(201, 211, 220));
     round_rect(fb, 10, 75, 220, 80, 6, kPlaster);
     for (int i = 0; i < 4; i++) mosaic_digit(fb, i, now[i]);
     for (const int y : {94, 122}) glaze(fb, 113, y, 14, 1);
-    for (int i = 0; panel && i < 60; i++) rect(fb, 55.5f + i % 12 * 11, 163.5f + i / 12 * 11, 8, 8, kNoTile);
+    empty_panel(fb);
     for (uint32_t i = 0; i < placed; i++) of_a_second(fb, i, 0, 1);
   });
   if (!drawn) {
+    const uint32_t had = still.more % kPanel;
+    const bool clear = had > placed || (still.more >= kPanel) != panel;   // they cannot be taken away
     for (uint16_t* to : {fb, still.pixels()}) {
       for (int i = 0; i < 4; i++)
         if ((still.has ^ shown) >> (24 - i * 8) & 0xFF) mosaic_digit(to, i, now[i]);
-      for (uint32_t i = still.more; i < placed; i++) of_a_second(to, i, 0, 1);
+      if (clear) {   // the wall again, from above, where nothing is kept over it
+        for (int y = 162; y < 218; y++) std::copy_n(to + y % 28 * W + 54, 133, to + y * W + 54);
+        empty_panel(to);
+      }
+      for (uint32_t i = clear ? 0 : had; i < placed; i++) of_a_second(to, i, 0, 1);
     }
   }
-  still.has = shown, still.more = placed;
+  still.has = shown, still.more = placed | (panel ? kPanel : 0);
 
   for (int i = 0; i < 4; i++)
     if (now[i] != was[i]) mosaic_digit(fb, i, now[i], was[i], t.turn);
@@ -590,13 +603,13 @@ inline void outbreak(uint16_t* fb, const Now& t, Backdrop& still) {
   }
   text(fb, facetext::kBarlowTime, t.time, CX, 166, 0xFFFF);
   if (t.timers && rest)
-    timers_in_a_row(fb, t, facetext::kBarlow, 13, 8, 204, 0xFFFF, [&](int i, float x) {
+    timers_in_a_row(fb, t, facetext::kBarlow, 13, 8, 158, 201, 0xFFFF, [&](int i, float x) {
       constexpr uint16_t glass = rgb(232, 244, 255);
       constexpr int kHue[3] = {3, 1, 0};
-      vessel(fb, x, 196, 211, 6, part_left(t.timer[i]), hue[kHue[i]], rgb(18, 48, 79), glass, [](float y) {
-        return y < 201.5f ? 2.2f : lesser(2.2f + (y - 201.5f) * 0.5f, 6);
+      vessel(fb, x, 193, 208, 6, part_left(t.timer[i]), hue[kHue[i]], rgb(18, 48, 79), glass, [](float y) {
+        return y < 198.5f ? 2.2f : lesser(2.2f + (y - 198.5f) * 0.5f, 6);
       });
-      rect(fb, x - 3.5f, 195, 7, 1.6f, glass);
+      rect(fb, x - 3.5f, 192, 7, 1.6f, glass);
     });
   else
     text(fb, facetext::kBarlow, doing_or_date(t), CX, 204, rgb(143, 228, 255));

@@ -135,7 +135,7 @@ using namespace facepaint;
 constexpr float kTurn = 6.2831853f;
 
 // `k` over `under`, already mixed: on a plain background it costs nothing more.
-inline uint16_t mix(uint16_t under, uint16_t k, float a) { return blend565(under, k, clampf(a, 0.f, 1.f)); }
+inline uint16_t mix(uint16_t under, uint16_t k, float a) { return a <= 0 ? under : blend565(under, k, lesser(a, 1)); }
 
 inline void fill(uint16_t* fb, uint16_t c) { std::fill(fb, fb + W * H, to_store(c)); }
 
@@ -144,6 +144,10 @@ inline void run(uint16_t* fb, int y, float x0, float x1, uint16_t c, float cover
   x0 = clampf(x0, 0, W), x1 = clampf(x1, 0, W);
   if (y < 0 || y >= H || x1 <= x0 || cover <= 0) return;
   const uint16_t stored = to_store(c);
+  if (const int from = static_cast<int>(x0), to = static_cast<int>(x1); cover > 0.99f && from == x0 && to == x1) {
+    std::fill(fb + y * W + from, fb + y * W + to, stored);
+    return;
+  }
   for (int x = static_cast<int>(x0); x < x1; x++) {
     const float a = (lesser(x + 1, x1) - greater(x, x0)) * cover;
     if (a > 0.99f) fb[y * W + x] = stored;

@@ -538,13 +538,13 @@ const FACES = {
     rect(c, 0, 91, 240, 58, '#8a5a2b');
     rect(c, 0, 92.5, 240, 55, '#f4e4bc');
     TRACK.forEach(([x, y], i) => rect(c, x - 3.3, y - 2.6, 6.6, 5.2, i <= t.second ? '#d23a26' : '#d3b981'));
-    text(c, t.time, 120, 112, 37, '#33240f', 'center', CINZEL);
-    text(c, dated(t), 120, 135, 13, '#7a4a1c', 'center', CINZEL);
     const [x, y] = TRACK[Math.min(59, t.second)];
     shape(c, [[x - 1.8, y - 5], [x + 1.8, y - 5], [x + 4.4, y + 4], [x - 4.4, y + 4]], '#3a0f08');
     dot(c, x, y - 6.5, 4, '#3a0f08');
     shape(c, [[x - 1.1, y - 5], [x + 1.1, y - 5], [x + 3.2, y + 3], [x - 3.2, y + 3]], '#ff5a3c');
     dot(c, x, y - 6.5, 2.9, '#ff5a3c');
+    text(c, t.time, 120, 112, 37, '#33240f', 'center', CINZEL);
+    text(c, dated(t), 120, 135, 13, '#7a4a1c', 'center', CINZEL);
   },
   mosaic(c, t) {
     rect(c, 0, 0, 240, 240, '#eef1ee');
