@@ -16,7 +16,7 @@ primitives, and every feature must present itself as one of them:
 **The Brain contract** is the single most load-bearing interface: the device
 never talks to a specific AI provider, it talks to "a Brain" —
 `{event, personality_context, sensor_snapshot, user_input?}` in,
-`{utterance?, emotion, actions[]}` out (streamed). Three interchangeable
+`{utterance?, emotion, actions[], waits?}` out (streamed). Three interchangeable
 implementations: on-device cloud adapter (default), optional hub server, none
 (offline reflexes only). Device-first, hub-optional. **Never brick.**
 

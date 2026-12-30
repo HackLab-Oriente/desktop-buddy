@@ -277,7 +277,7 @@ proveedor no pudo usarla y que por diez minutos suena la de aquí.
 
 **`voice.follow_up` dice si sigue escuchando después de responder**, sin botón y sin
 «Hey, Buddy»: `question` (de fábrica, solo si
-espera que le respondas: lo dice Claude, y también cuenta una pregunta al final), `always` u
+espera que le respondas: lo dice Claude, y también cuenta una pregunta al final; el carácter de un pack puede influir en eso), `always` u
 `off`. Solo cuenta la respuesta a algo dicho por voz, no lo que diga un reflejo.
 `voice.cues` elige cómo suena: algo que sube cuando empieza a escuchar así, y algo que baja
 cuando deja de hacerlo porque nadie habló o no había palabras. Es `console` (de fábrica), `marimba`, `bubbles` o

@@ -29,8 +29,11 @@ pequeño:
 
 ```
 device → brain:  { event, personality_context, sensor_snapshot, conversation?, user_input? }
-brain → device:  { utterance?, emotion, actions[] }        (streamed)
+brain → device:  { utterance?, emotion, actions[], waits? }  (streamed)
 ```
+
+`waits` solo va en las respuestas al dueño: dice si el buddy espera que le contesten, y
+entonces el micrófono se vuelve a abrir. Sin él, solo cuenta una pregunta al final.
 
 La conversación es del dispositivo: él la guarda, la manda y decide cuándo se olvida.
 El cerebro no recuerda nada entre una petición y otra.

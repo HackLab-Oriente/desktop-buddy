@@ -495,11 +495,18 @@ void listen() {
 // After an answer, as soon as the microphone gives sound again.
 void listen_for_more() {
   Level all, piece;
-  for (int misses = 0; !mic_awake(piece) && misses < 10;) {
+  for (int misses = 0; !mic_awake(piece) && misses < 10 && ms_since(s_mic_us) < kMicStartMs;) {
     if (ptt_held()) return;
     piece = {};
     if (!hear_room(piece)) misses++;
     all.add(piece);
+  }
+  if (!mic_awake(piece)) {
+    // A loose wire gives zeros for ever: nothing else would sound meanwhile, and once it
+    // touches again it would listen to somebody whom nobody asked.
+    ESP_LOGW(TAG, "the microphone gives nothing after %d ms", ms_since(s_mic_us));
+    s_only_noise = true;   // the sound that says so, if there are no words on their way
+    return;
   }
   // A click here would be louder than the room.
   ESP_LOGI(TAG, "the microphone is back after %d ms: peak %.0f dBFS", ms_since(s_mic_us),

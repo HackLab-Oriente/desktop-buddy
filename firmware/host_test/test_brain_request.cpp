@@ -81,9 +81,9 @@ int main() {
             cJSON_GetArraySize(at(item, {"required"})) == 2, "the owner's actions, and no others");
   check(cJSON_GetArraySize(at(schema, {"required"})) == 4, "and they are required");
   system = at(body, {"system"});
-  check(cJSON_GetArraySize(system) == 2 &&
-            is(at(cJSON_GetArrayItem(system, 1), {"text"}), "\nIt is Monday."), "with what it has to know");
-  const cJSON* rules = at(cJSON_GetArrayItem(system, 0), {"text"});
+  check(cJSON_GetArraySize(system) == 3 &&
+            is(at(cJSON_GetArrayItem(system, 2), {"text"}), "\nIt is Monday."), "with what it has to know");
+  const cJSON* rules = at(cJSON_GetArrayItem(system, 1), {"text"});
   check(is(at(schema, {"properties", "waits", "type"}), "boolean") && rules &&
             strstr(rules->valuestring, "\"waits\""), "and whether it waits for an answer");
   cJSON_Delete(body);
