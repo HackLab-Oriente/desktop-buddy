@@ -108,7 +108,8 @@ en su plan. En ese caso vuelve a intentar con la del pack a los diez minutos. Lo
 cobra a la cuenta del dueño, sea cual sea la voz. Se cambia o se quita en la página
 «Personalidad».
 - `voice.mode`: **propuesto, todavía no se lee**. `"live"` (siempre TTS) o
-`"cached-first"` (reproduce un archivo de media si el reflejo lo nombra, TTS si no).
+`"cached-first"` (reproduce un archivo de media si el reflejo lo nombra, TTS si no). Manda
+el dueño: con `voice.answers` en `text`, en sus [ajustes](config-api.md), no suena nada de esto.
 
 
 
@@ -207,7 +208,8 @@ pupila.
 ### El borde de la pantalla
 
 Cada temporizador es un anillo en el borde que se va consumiendo, con el que
-termina antes por fuera. Se ven los tres que terminan antes, aunque haya más.
+termina antes por fuera. Se ven los tres que terminan antes, aunque haya más. Los relojes
+técnicos (`clock.style` en los [ajustes](config-api.md)) los muestran a su manera.
 Tapan la cara: la pantalla tiene 120 píxeles de radio y quedan libres 113 con un
 temporizador, 108 con dos y 103 con tres. Mientras el buddy escucha, su anillo
 deja 103, 98, 93 y 88, según haya ninguno, uno, dos o tres. Una cara más ancha,
@@ -233,7 +235,7 @@ expresiones del pack usar ([#74](https://github.com/HackLab-Oriente/desktop-budd
   Buddy», es lo que dice que la oyó. Un anillo en el borde de la
   pantalla, con el color de esta expresión, crece con la voz y tapa lo que llegue
   hasta ahí. Si corre algún temporizador, queda por dentro [de los suyos](#el-borde-de-la-pantalla). Con el reloj
-  puesto, en su lugar hay cinco barras.
+  puesto, en su lugar hay cinco barras, o lo que dibuje el reloj técnico que haya.
 - `thinking`: desde que terminas de hablar hasta que responde (`voice.thinking`).
 - Es opcional. Si falta uno, o nombra una expresión que no existe, se usa
   `neutral`, y lo segundo sale en el log.
@@ -278,7 +280,7 @@ personaje, o por las de otro idioma:
   aceptan los dos huecos. En la pantalla caben 127 bytes: si no cabe todo, ahí va solo el texto, y la voz lo dice entero.
 - Todas son opcionales, de 120 bytes como máximo.
 
-Los días y los meses del reloj son texto del sistema y salen en español.
+Los días, los meses y las palabras de los relojes son texto del sistema y salen en español.
 
 ### El registro: por qué se pospone
 
@@ -591,7 +593,7 @@ sin banco no hay nada.
 | `max_words` | `20` | de 1 a 40. Una frase generada más larga se descarta entera, no se corta |
 | `no_repeat_last` | `0` | de 0 a 32. No repetir las últimas N frases dichas. Mucha variedad percibida por muy poca memoria |
 | `pool` | *(ninguno)* | nombre de un grupo declarado en `pools`. Sin él, recombina solo el banco de su propia expresión |
-| `speak` | hereda de `voice.mode` | *(propuesto, llega con la voz)* si la frase generada va también al TTS; se puede apagar por expresión |
+| `speak` | hereda de `voice.mode` | *(propuesto, llega con la voz)* si la frase generada va también al TTS; se puede apagar por expresión. El `voice.answers` del dueño manda |
 
 Cualquiera de ellos puede sobrescribirse por expresión, como el `order: 1` del
 ejemplo.
@@ -878,7 +880,8 @@ buddy.screen.show(rel)            # image from pack, C++ decodes/blits
 buddy.sound.play(rel, done_cb)    # streamed by C++; callback on sound.done
 buddy.led.mood(name)              # ✅ el mood que declare el pack
 buddy.say(text)                   # ✅ publica speech.say: estas palabras exactas
-                                  #    salen por todos los canales que haya
+                                  #    salen por la voz y la pantalla, o por
+                                  #    la que elija el dueño (voice.answers)
 buddy.line(name)                  # ✅ una frase del pack para esa expresión
                                   #    (sin nombre: la de la cara que tenga puesta)
 buddy.ask(prompt)                 # ✅ le preguntas al Brain; ÉL decide qué dice el buddy.

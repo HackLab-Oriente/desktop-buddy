@@ -687,6 +687,7 @@ bool say(const std::string& text) {
   if (!whole) s_cfg.voice_on(false);   // it can have been silenced as it began
   s_problem = reason;
   if (reason) ESP_LOGE(TAG, "not said: %s", reason);
+  if (whole && (reason || !first_us || s_no_speaker)) s_cfg.unsaid(text);
   // Without a speaker it would be tried for ever.
   return whole || s_sounded || s_no_speaker;
 }

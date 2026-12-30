@@ -232,7 +232,7 @@ proveedor no pudo usarla y que por diez minutos suena la de aquí.
 «Hey, Buddy»: `question` (de fábrica, solo si la respuesta termina en pregunta), `always` u
 `off`. Solo cuenta la respuesta a algo dicho por voz, no lo que diga un reflejo.
 
-**`voice.answers` dice cómo responde**: `both` (de fábrica, voz y texto), `voice` (no
+**`voice.answers` dice cómo salen sus respuestas, y todo lo que diga un reflejo**: `both` (de fábrica, voz y texto), `voice` (no
 escribe lo que dice, salvo que la voz falle) o `text` (no suena, no gasta crédito de voz al
 responder, y por eso tampoco sigue escuchando después). Los temporizadores y los
 recordatorios siempre suenan y se ven.

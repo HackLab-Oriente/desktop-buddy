@@ -15,6 +15,8 @@ namespace buddy {
 //                         curious, sleepy, surprised, angry, sad, suspicious)
 //           face.say     (short text shown on screen: under the face, which talks if
 //                         there is a voice, or on all of it over the clock or the QR)
+//           speech.say   (which of those words have a voice: with voice.answers in
+//                         "voice" they are only shown if it fails)
 //           face.look    (where the eyes go for a moment)
 //           face.clock   (the time instead of the eyes: "on", "off", or "idle"
 //                         for one that goes for good as soon as somebody talks)
@@ -52,6 +54,8 @@ void face_hearing(float dbfs);
 // return at once.
 void face_voice(bool on);
 void face_voice_level(float dbfs);   // every few ms, while it sounds
+// The voice of this sentence failed, maybe half way. If its words were hidden, now they show.
+void face_unsaid(const std::string& text);
 
 // Mood indicator — the backend (single PWM LED or WS2812 ring) is chosen in
 // menuconfig.

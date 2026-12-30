@@ -2,7 +2,7 @@
 
 import { change, config, el, loadConfig, openUp, request, restarting, saveConfig } from './buddy.js';
 import { browserZone, knowsZone, posixRule, zones } from './zone.js';
-import { drawTechnical, isTechnical } from './clocks.js';
+import { drawTechnical, hasFacts, isTechnical } from './clocks.js';
 import './terminal.js';
 
 const $ = (id) => document.getElementById(id);
@@ -40,7 +40,8 @@ function explain() {
   $('zone-hint').textContent = !config.clock.zone && zone === browserZone()
     ? 'Tomada de este navegador. Guárdala para que el buddy sepa la hora.'
     : knowsZone(zone) ? '' : 'El buddy la usa, pero este navegador no la conoce.';
-  $('preview-hint').textContent = $('show').value === 'never' ? 'El reloj no sale nunca' : 'Así se ve en su pantalla';
+  $('preview-hint').textContent = $('show').value === 'never' ? 'El reloj no sale nunca'
+    : hasFacts($('style').value) ? 'Así se ve en su pantalla, con sus propios datos de red y memoria' : 'Así se ve en su pantalla';
   drawClock();
 }
 

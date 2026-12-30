@@ -12,9 +12,7 @@ namespace {
 std::mutex s_mu;
 std::string s_zone;   // the one TZ has now
 
-bool local(time_t now, struct tm* out) {
-  // Asked for every time, not on config.changed: a full bus drops events.
-  const std::string zone = config_get().clock_tz;
+bool local(const std::string& zone, time_t now, struct tm* out) {
   constexpr time_t k2024 = 1704067200;   // before it, SNTP has not answered
   if (zone.empty() || now < k2024) return false;
   std::lock_guard<std::mutex> lock(s_mu);
@@ -27,7 +25,8 @@ bool local(time_t now, struct tm* out) {
 }
 }  // namespace
 
-bool clock_local(struct tm* out) { return local(time(nullptr), out); }
+// The zone is asked for every time, not on config.changed: a full bus drops events.
+bool clock_local(struct tm* out) { return local(config_get().clock_tz, time(nullptr), out); }
 
 ClockText clock_text(const struct tm& now, bool twelve_hours) {
   static const char* kDays[] = {"dom", "lun", "mar", "mié", "jue", "vie", "sáb"};
@@ -39,8 +38,12 @@ ClockText clock_text(const struct tm& now, bool twelve_hours) {
   snprintf(time, sizeof time, "%u:%02u", shown, static_cast<unsigned>(now.tm_min) % 60);
   snprintf(date, sizeof date, "%s %u %s", kDays[static_cast<unsigned>(now.tm_wday) % 7],
            static_cast<unsigned>(now.tm_mday) % 32, kMonths[static_cast<unsigned>(now.tm_mon) % 12]);
-  return {time, date, !twelve_hours ? "" : hour < 12 ? "a. m." : "p. m.", false,
-          static_cast<int>(hour), now.tm_min, now.tm_sec};
+  ClockText text;
+  text.time = time;
+  text.date = date;
+  text.half = !twelve_hours ? "" : hour < 12 ? "a. m." : "p. m.";
+  text.hour = static_cast<int>(hour), text.minute = now.tm_min, text.second = now.tm_sec;
+  return text;
 }
 
 std::string clock_words(const struct tm& when, bool today) {
@@ -53,7 +56,7 @@ bool clock_face(ClockText* out) {
   struct tm now = {};
   struct timeval tv = {};
   gettimeofday(&tv, nullptr);   // the second and its part from the same moment
-  if (config.clock_show == "never" || !local(tv.tv_sec, &now)) return false;
+  if (config.clock_show == "never" || !local(config.clock_tz, tv.tv_sec, &now)) return false;
   *out = clock_text(now, config.clock_format == "12");
   out->stacked = config.clock_style == "stack";
   out->ms = static_cast<int>(tv.tv_usec / 1000);

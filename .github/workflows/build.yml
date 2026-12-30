@@ -379,6 +379,12 @@ jobs:
         working-directory: firmware/host_test
         run: node test_zone.mjs
 
+      - name: Technical clocks
+        # Their names are in the settings, the firmware and the page, and two of their
+        # tables in the last two.
+        working-directory: firmware/host_test
+        run: node test_clocks.mjs
+
       - name: Pack check
         # The page and the terminal say what is wrong with a pack before the buddy
         # does. Its limits are compared with the firmware's, and packs/ has to pass.

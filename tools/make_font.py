@@ -89,7 +89,7 @@ def header(path, source, credit, faces):
         f.write("\n".join(lines))
 
 
-def for_web(path, source, letters):
+def for_web(path, source, letters, name=None):
     options = subset.Options()
     options.flavor = "woff2"
     options.name_IDs = [0, 1, 2, 13, 14]
@@ -97,6 +97,8 @@ def for_web(path, source, letters):
     # The buddy serves this one by itself, so it says its licence. npm's does not.
     font["name"].setName("Licensed under the SIL Open Font License, Version 1.1", 13, 3, 1, 0x409)
     font["name"].setName("https://openfontlicense.org", 14, 3, 1, 0x409)
+    if name:   # the licence keeps the original one for the original font
+        font["name"].setName(name, 1, 3, 1, 0x409)
     cut = subset.Subsetter(options)
     cut.populate(text=letters)
     cut.subset(font)
@@ -115,7 +117,7 @@ def main():
 
     # The previews of the clock: digits, and the letters of the days and the months.
     for_web(WEB, sys.argv[1], "0123456789: .abcdefghijlmnopqrstuváé")
-    for_web(MONO_WEB, sys.argv[2], "".join(chr(c) for c in range(0x20, 0x7F)) + "ÁÉ")
+    for_web(MONO_WEB, sys.argv[2], "".join(chr(c) for c in range(0x20, 0x7F)) + "ÁÉ", "Buddy Mono")
 
 
 if __name__ == "__main__":

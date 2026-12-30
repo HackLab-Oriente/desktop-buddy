@@ -569,6 +569,7 @@ void face_task(void*) {
   std::vector<TimerInfo> timers;
   std::string drew_lab;   // the style and the minute of the technical clock on the panel, or ""
   int64_t glitch_from = -kGlitchMs;
+  UnderTime was_under = UnderTime::kDate;
   for (;;) {
     const int64_t now = now_ms();
     follow_face();
@@ -603,7 +604,10 @@ void face_task(void*) {
         only_voice = s_only_voice;
       }
       if (now < s_say_until) speech.begin(text, words_width(), now, s_voice_turn, only_voice);
-      drew_text = false;
+      if (drew_text) {   // the new ones can be hidden, and then nothing goes over these
+        drew_text = false;
+        s_dirty = true;
+      }
     }
     const bool saying = speech.step(now, s_say_until, static_cast<int>(std::clamp<int64_t>(now - spoke, 1, 200)),
                                     s_voice_turn, s_voice.exchange(kNoSound));
@@ -685,9 +689,11 @@ void face_task(void*) {
     {
       std::lock_guard<std::mutex> lock(s_clock_mu);
       clock = s_clock.visible();
-      hearing = s_clock.hearing(now) && !saying;   // the words go where the ring is
+      hearing = s_clock.hearing(now) && (!saying || speech.hidden);   // the words go where the ring is
       under = hearing ? UnderTime::kBars : s_clock.busy(now) ? UnderTime::kDots : UnderTime::kDate;
     }
+    if (under != was_under) next_clock = 0;
+    was_under = under;
     if (hearing != s_hearing) {   // at once: somebody is looking
       s_hearing = hearing;
       s_eyes = {};
@@ -716,7 +722,7 @@ void face_task(void*) {
       draw_lab(style, lab_now(text, timers, doing, now), 1 - static_cast<float>(now - glitch_from) / kGlitchMs);
       const int64_t took = now_ms() - now;
       const bool moves = now < glitch_from + kGlitchMs;
-      next_clock = now + (moves ? 40 : labclock::frame_ms(style, doing));
+      next_clock = now + (moves ? 40 : labclock::frame_ms(style, doing, text.ms));
       vTaskDelay(pdMS_TO_TICKS(std::max({int64_t{kRestMs}, took / 4, std::min<int64_t>(next_clock - now, 40) - took})));
       continue;
     }
@@ -819,6 +825,14 @@ void face_voice_level(float dbfs) {
   if (dbfs > s_voice) s_voice = dbfs;   // as in face_hearing()
 }
 
+void face_unsaid(const std::string& text) {
+  std::lock_guard<std::mutex> lock(s_say_mu);
+  if (!s_only_voice || text != s_aloud) return;   // they are on the screen, or others came after
+  s_only_voice = false;
+  s_say_until = now_ms() + 1500;   // and as long as it takes to read them
+  s_say_dirty = true;
+}
+
 void face_start() {
   lcd.claim_bus();  // before init(); see the comment on the method
   lcd.init();
@@ -846,7 +860,9 @@ void face_start() {
     std::lock_guard<std::mutex> lock(s_wanted_mu);
     s_wanted = ev.payload;
   });
-  // It comes back as face.say, and that one can also be only for the screen.
+  // It comes back as face.say, and that one can also be only for the screen. Of two that
+  // are published together the first one can be taken for one of those: it shows, which is
+  // the side to be wrong on.
   bus().subscribe("speech.say", [](const Event& ev) {
     std::lock_guard<std::mutex> lock(s_say_mu);
     s_aloud = ev.payload;

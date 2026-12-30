@@ -495,7 +495,7 @@ extern "C" void app_main() {
   });
 
   // speech.say is "these exact words come out", through every channel the
-  // buddy has: the screen here, and the speaker in voice. face.say stays what
+  // buddy has, or the ones of voice.answers: the screen here, and the speaker in voice. face.say stays what
   // it always was — screen only, which is what buddy.hint() publishes.
   buddy::bus().subscribe("speech.say", [](const buddy::Event &ev) {
     buddy::bus().publish("face.say", ev.payload);
@@ -570,6 +570,7 @@ extern "C" void app_main() {
       },
       .goes_on = goes_on,
       .aloud = [] { return buddy::config_get().voice_answers != "text"; },
+      .unsaid = buddy::face_unsaid,
       .level = buddy::face_hearing,
       .voice_on = buddy::face_voice,
       .voice_level = buddy::face_voice_level,

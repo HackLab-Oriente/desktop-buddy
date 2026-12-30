@@ -142,7 +142,7 @@ const FACES = {
     if (head < 220) line(c, trace(head + 20, 240), mix(k, 0.3), 1.6);
     beam(c, trace(0, head), k, 2);
     dot(c, head, beat(head), 4, '#fff');
-    text(c, t.date, 120, 205, 15, k);
+    text(c, `${t.date} ${t.half}`.trim(), 120, 205, 15, k);
     text(c, '1 s/div', 120, 222, 12, mix(k, 0.65));
   },
   terminal(c, t) {
@@ -228,6 +228,11 @@ const FACES = {
   },
 };
 
+// For host_test/test_clocks.mjs.
+export { DOTS, LIT };
+export const STYLES = Object.keys(FACES);
+// These also show the WiFi and the memory, which this page does not know.
+export const hasFacts = (style) => style === 'terminal' || style === 'gauge';
 export const isTechnical = (style) => Object.hasOwn(FACES, style);
 
 // `t`: time "10:45", date "MAR 29 DIC", half "AM" or "", hour, minute, second, and `part` of it.

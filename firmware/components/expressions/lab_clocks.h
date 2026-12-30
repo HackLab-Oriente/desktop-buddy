@@ -441,7 +441,7 @@ inline void scope(uint16_t* fb, const Now& t) {
   } else if (t.doing == Doing::kThinks) {
     const float f = 9 + 4 * sinf(phase(t.ms, 5600) * kTurn), go = phase(t.ms, 1000) * kTurn;
     signal(fb, 0, W, 2, k, [&](int i) { return 162 + 20 * sinf((i - CX) / f + go) * sinf(i * kTurn / 2 / W); });
-    foot = "buscando...";
+    foot = "pensando...";
   } else if (t.timers) {
     const int top = t.timers > 1 ? 140 : 160;
     for (int j = 0; j < t.timers; j++) {
@@ -464,8 +464,9 @@ inline void scope(uint16_t* fb, const Now& t) {
     disc(fb, head, beat(head), 4, 0xFFFF);
   }
   const bool rests = t.doing == Doing::kNothing;
-  if (rests && t.timers > 1) return text(fb, facetext::kMono, t.date, CX, 211, k);
-  text(fb, facetext::kMono, rests ? t.date : below(t, t.date), CX, 205, k);
+  const std::string date = t.half.empty() ? t.date : t.date + " " + t.half;
+  if (rests && t.timers > 1) return text(fb, facetext::kMono, date, CX, 211, k);
+  text(fb, facetext::kMono, rests ? date : below(t, date), CX, 205, k);
   text(fb, facetext::kMonoTiny, foot, CX, 222, soft);
 }
 
@@ -681,17 +682,18 @@ inline void gauge(uint16_t* fb, const Now& t) {
   text(fb, t.timers > 1 ? facetext::kMonoHour : facetext::kMonoTime, t.time, CX, 116, rgb(244, 248, 234));
   text(fb, facetext::kMono, below(t, t.date), CX, 150, k);
   text(fb, facetext::kMono, t.half.empty() ? print("%02d s", t.second) : print("%02d s ", t.second) + t.half, CX, 82, mix(bg, k, 0.7f));
-  text(fb, facetext::kMonoTiny, hears ? "mic" : thinks ? "buscando" : t.rssi ? print("%d dBm", t.rssi) : "sin red", CX, 168, mix(bg, k, 0.6f));
+  text(fb, facetext::kMonoTiny, hears ? "mic" : thinks ? "pensando" : t.rssi ? print("%d dBm", t.rssi) : "sin red", CX, 168, mix(bg, k, 0.6f));
 }
 
-// How long until the next frame. Three of them only change twice a second at rest.
-inline int frame_ms(Style style, Doing doing) {
+// How long until the next frame. Three of them only change twice a second at rest, at the
+// second and at its half. `ms`: of this second.
+inline int frame_ms(Style style, Doing doing, int ms) {
   if (doing != Doing::kNothing) return 40;
   switch (style) {
     case Style::kBoard:
     case Style::kScope: return 50;
     case Style::kGauge: return 100;
-    default: return 125;
+    default: return 500 - ms % 500;
   }
 }
 

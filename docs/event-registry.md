@@ -165,7 +165,7 @@ quitarla al final.
 
 El volumen de la voz no sale por el bus: serían treinta eventos por segundo. Va por
 llamada de `voice` a la cara (`VoiceConfig::level`), que mueve con él el anillo de
-la pantalla, o las barras del reloj. La voz del buddy va igual: `VoiceConfig::voice_on`
+la pantalla, o lo que tenga el reloj. La voz del buddy va igual: `VoiceConfig::voice_on`
 dice cuándo hay una y `VoiceConfig::voice_level` lo fuerte que suena, que es lo que abre la
 boca. Las palabras no van con ella: si un `face.say` cae mientras suena otra frase, se lee
 a su ritmo y sigue ahí hasta que esa voz acabe.
@@ -206,7 +206,7 @@ fallaría igual, sin fin.
 
 | evento | payload | lo consume | notas |
 |---|---|---|---|
-| `speech.say` | texto | main → `face.say`, voice | **estas palabras exactas salen**, por todos los canales que tenga el buddy: la pantalla y, si tiene voz con una clave puesta, el parlante. Si llega otra mientras una suena, espera; de las que esperan solo queda la última. Mientras alguien le habla no se pronuncia nada. Con OpenAI las lee un modelo que conversa, al que se le pide que no cambie nada. Es lo que publica `buddy.say()` |
+| `speech.say` | texto | main → `face.say`, voice, round_face | **estas palabras exactas salen**, por todos los canales que tenga el buddy: la pantalla y, si tiene voz con una clave puesta, el parlante. El dueño puede dejar solo uno con `voice.answers`, en los [ajustes](config-api.md), y vale también para lo que digan los reflejos. Si llega otra mientras una suena, espera; de las que esperan solo queda la última. Mientras alguien le habla no se pronuncia nada. Con OpenAI las lee un modelo que conversa, al que se le pide que no cambie nada. Es lo que publica `buddy.say()` |
 | `speech.line` | nombre de expresión, o vacío para la cara que tenga puesta | main → `speech.say` | sale **una frase del pack** para esa expresión, escrita o recombinada con Markov. Funciona sin internet. Si la expresión no tiene frases usa las de `neutral`, o las que haya, y avisa en el log. Es lo que publica `buddy.line()` |
 
 Por qué separado de `face.say`: son cosas distintas. Lo que el buddy *dice* no
