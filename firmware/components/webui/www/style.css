@@ -777,7 +777,7 @@ a.row[href]:hover b,
   text-underline-offset: 3px;
 }
 
-.choice label:has(:checked) {
+.choice .chosen {
   background: var(--ink);
   color: var(--paper);
 }
@@ -832,6 +832,9 @@ a.row[href]:hover b,
   [data-way] :is(#part-brain, #go-brain) { view-transition-name: brain; }
   [data-way] :is(#part-voice, #go-voice) { view-transition-name: voice; }
   [data-way] :is(#part-auth, #go-auth) { view-transition-name: auth; }
+  [data-way] #part-boot { view-transition-name: boot; }
+  [data-way] #part-leds { view-transition-name: leds; }
+  [data-way] #part-reflexes { view-transition-name: reflexes; }
 
   [data-way]::view-transition-group(*) {
     animation-duration: 420ms;
@@ -889,7 +892,7 @@ a.row[href]:hover b,
   from { opacity: 0; transform: translateY(10px); }
 }
 
-/* A phone: the part comes from the right, and goes back there */
+/* A phone: the part comes from the right, and the list from the left */
 @media (max-width: 640px) {
   .settings {
     grid-template-columns: minmax(0, 1fr);
@@ -917,31 +920,18 @@ a.row[href]:hover b,
 
   [data-way] #main { view-transition-name: main; }
 
-  [data-way]::view-transition-old(main),
-  [data-way]::view-transition-new(main) {
-    animation: 240ms cubic-bezier(0.3, 0, 0.1, 1) both;
-  }
-
-  [data-way="in"]::view-transition-old(main) { animation-name: to-left; }
-  [data-way="in"]::view-transition-new(main) { animation-name: from-right; }
-  [data-way="out"]::view-transition-old(main) { animation-name: to-right; }
-  [data-way="out"]::view-transition-new(main) { animation-name: from-left; }
-}
-
-@keyframes to-left {
-  to { opacity: 0; transform: translateX(-24%); }
+  /* One text is gone before the other is there: they have no paper of their own. */
+  [data-way]::view-transition-old(main) { animation: leave 90ms both; }
+  [data-way="in"]::view-transition-new(main) { animation: from-right 220ms 80ms both ease-out; }
+  [data-way="out"]::view-transition-new(main) { animation: from-left 220ms 80ms both ease-out; }
 }
 
 @keyframes from-left {
-  from { opacity: 0; transform: translateX(-24%); }
-}
-
-@keyframes to-right {
-  to { opacity: 0; transform: translateX(100%); }
+  from { opacity: 0; transform: translateX(-48px); }
 }
 
 @keyframes from-right {
-  from { opacity: 0; transform: translateX(100%); }
+  from { opacity: 0; transform: translateX(48px); }
 }
 
 /* Reflexes: the text, and behind it the same text in colour */

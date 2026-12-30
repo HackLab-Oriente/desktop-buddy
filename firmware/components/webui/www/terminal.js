@@ -186,8 +186,12 @@ async function reset(what) {
 }
 
 function go(path) {
-  if (location.pathname === path) closeTerminal();
-  else location.href = path;
+  if (location.pathname !== path) {
+    location.href = path;
+    return;
+  }
+  closeTerminal();
+  if (path === '/settings' && location.hash) location.hash = 'placa';   // from one of its parts
 }
 
 // "Fábrica" is also "fabrica".
@@ -323,7 +327,7 @@ document.addEventListener('keydown', (ev) => {
   if (ev.key === 'Escape' && !terminal.hidden) {
     ev.stopImmediatePropagation();   // not also for what is under it
     closeTerminal();
-  } else if (ev.key === '/' && !ev.ctrlKey && !ev.metaKey && !ev.target.closest('input, textarea')) {
+  } else if (ev.key === '/' && !ev.ctrlKey && !ev.metaKey && !ev.target.closest('input:not([type="radio"]), textarea')) {
     ev.preventDefault();
     openTerminal();
   }

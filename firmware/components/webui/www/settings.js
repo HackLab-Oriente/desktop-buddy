@@ -164,7 +164,7 @@ const LIST = ['device', 'wifi', 'brain', 'voice', 'auth'].map(partOf);   // the 
 const isMissing = (part) => Boolean(config && part.missing && part.missing());
 
 let open = null;      // the part on the page, or null with the board
-let section = null;   // what is built for it: { refresh, tell }
+const sections = {};   // each part as it was built, by id: coming back finds it as it was left
 let saving = false;
 const drafts = Object.fromEntries(LIST.map((part) => [part.id, {}]));   // what is typed and not saved, by field
 
@@ -302,7 +302,10 @@ function buildChoice(f, type) {
   const note = el('p', { className: 'note' });
   const node = el('div', { className: 'field-of' }, top, box, note, ...buildHelp(f, top));
   return { node, refresh: (now) => {
-    for (const input of inputs) input.checked = input.value === now[f.id];
+    for (const input of inputs) {
+      input.checked = input.value === now[f.id];
+      input.parentNode.classList.toggle('chosen', input.checked);
+    }
     note.textContent = f.note ? f.note(now) : '';
   } };
 }
@@ -326,7 +329,7 @@ function buildText(f, type) {
 
 // A key never comes back from the buddy: only that there is one.
 function buildKey(f, type, send) {
-  let changing = f.has() && Boolean(drafts[open.id][f.id]);
+  let changing = false;
   const input = el('input', {
     id: f.id, type: 'password', maxLength: 256, autocomplete: 'off', placeholder: 'Pega la clave',
   });
@@ -337,9 +340,12 @@ function buildKey(f, type, send) {
   change.setAttribute('aria-label', 'Cambiar la ' + f.label.toLowerCase());
   const more = el('div', { className: 'more' },
     link('Dejar la que hay', () => { changing = false; type(f, ''); change.focus(); }),
-    link('Borrarla', async () => {
+    link('Borrarla', async (ev) => {
       if (!confirm(f.confirm)) return;
-      if (await send(f.remove)) { changing = false; type(f, '', true); input.focus(); }
+      const done = await send(f.remove);
+      if (done) { changing = false; type(f, '', true); }
+      // The one put when it was compiled can still be there.
+      (!done ? ev.target : f.has() ? change : input).focus();
     }));
   const where = el('a', { className: 'where', href: 'https://' + f.where, target: '_blank', rel: 'noopener' }, 'Crear una en ' + f.where);
   const node = el('div', { className: 'field-of' },
@@ -349,10 +355,13 @@ function buildKey(f, type, send) {
     saved: () => { changing = false; },
     refresh: (now) => {
       const has = f.has();
+      // Also with something typed: another page can have saved one in the meantime, and what
+      // is about to be sent has to be in sight.
+      const editing = !has || changing || now[f.id] !== '';
       if (input.value.trim() !== now[f.id]) input.value = now[f.id];
-      saved.hidden = change.hidden = !has || changing;
-      input.hidden = has && !changing;
-      more.hidden = !has || !changing;
+      saved.hidden = change.hidden = editing;
+      input.hidden = !editing;
+      more.hidden = !has || !editing;
       where.hidden = has;
     },
   };
@@ -368,8 +377,6 @@ function buildSection(part) {
   const drop = el('button', { type: 'button' }, 'Descartar');
   const bar = el('div', { className: 'save' }, save, drop, message);
   const form = el('form', { noValidate: true });
-  const mine = { refresh, form };
-
   const tell = (text, bad) => {
     message.className = 'message' + (bad ? ' error' : '');
     message.textContent = text;
@@ -389,7 +396,7 @@ function buildSection(part) {
     refresh();
     const result = await saveConfig(change);
     saving = false;
-    if (section && section !== mine) section.refresh();
+    if (open && open !== part) sections[open.id].refresh();
     refresh();
     tell(result.text, !result.ok);
     return result.ok;
@@ -422,12 +429,12 @@ function buildSection(part) {
     bar.classList.toggle('empty', save.hidden && !message.textContent);
   }
 
-  const forget = () => {
-    for (const id of Object.keys(draft)) delete draft[id];
-    for (const [, field] of built) if (field.saved) field.saved();
+  const forget = (ids) => {
+    for (const id of ids) delete draft[id];
+    for (const [f, field] of built) if (field.saved && ids.includes(f.id)) field.saved();
   };
   drop.addEventListener('click', () => {
-    forget();
+    forget(Object.keys(draft));
     tell('');
     renderLabels();
     refresh();
@@ -449,17 +456,24 @@ function buildSection(part) {
       if (open === part && !restarting) save.focus({ preventScroll: true });
       return;
     }
-    forget();
+    forget(Object.keys(changed));   // and not what was typed in a field that is hidden now
     renderLabels();
     refresh();
     if (open === part) $('section-title').focus({ preventScroll: true });
   });
 
-  $('section').replaceChildren(
-    el('a', { className: 'to-list', href: '#placa' }, '‹ Ajustes'),
-    el('h2', { id: 'section-title', tabIndex: -1 }, part.title), problem, lead, form);
-  return mine;
+  return {
+    refresh,
+    // "Saved" is not news when the owner comes back. What went wrong, and a restart, are.
+    leave: () => { if (!saving && !restarting && !message.classList.contains('error')) tell(''); },
+    nodes: [...heading(part), problem, lead, form],
+  };
 }
+
+const heading = (part) => [
+  el('a', { className: 'to-list', href: '#placa' }, '‹ Ajustes'),
+  el('h2', { id: 'section-title', tabIndex: -1 }, part.title),
+];
 
 // ===== from one to the other =====
 
@@ -470,7 +484,8 @@ function wanted() {
 
 function render() {
   const next = wanted();
-  if (next !== open) section = null;
+  if (open && open !== next && sections[open.id]) sections[open.id].leave();
+  const arrived = next !== open;
   open = next;
   // It is the same board: large by itself, and small over the list.
   const place = open ? $('small-board') : $('middle');
@@ -478,10 +493,24 @@ function render() {
   $('sheet').hidden = open !== null;
   $('opened').hidden = open === null;
   renderLabels();
-  if (open && !config) $('section').replaceChildren(el('h2', { id: 'section-title', tabIndex: -1 }, open.title));
-  else if (open && !section) section = buildSection(open);
-  if (section) section.refresh();
+  if (open && !config) $('section').replaceChildren(...heading(open));
+  else if (open) {
+    const built = Boolean(sections[open.id]);
+    if (!built) sections[open.id] = buildSection(open);
+    if (arrived || !built) $('section').replaceChildren(...sections[open.id].nodes);
+    sections[open.id].refresh();
+  }
   rest();
+}
+
+// What came from the buddy can be what the owner had typed: that is no longer a change,
+// and it must not come back as one later.
+function onConfig() {
+  for (const part of LIST) {
+    if (isMissing(part)) continue;
+    for (const f of fieldsOf(part)) if (drafts[part.id][f.id] === savedOf(f)) delete drafts[part.id][f.id];
+  }
+  render();
 }
 
 let swiped = false;   // the browser has already animated it, going back with a gesture
@@ -527,11 +556,25 @@ board.addEventListener('click', (ev) => {
   const part = piece && partOf(piece.dataset.piece);
   if (part && part.row.href) part.row.click();
 });
-$('retry').addEventListener('click', load);
+// The answer is for the part that asked: nobody leaves before it comes. The button of the
+// browser can, and what went wrong is there on coming back.
+$('opened').addEventListener('click', (ev) => {
+  if (saving && ev.target.closest('a[href^="#"]')) ev.preventDefault();
+});
+$('retry').addEventListener('click', async () => {
+  await load();
+  if (config && open) $('section-title').focus({ preventScroll: true });
+});
+// To the board, and not to a new page: that would forget what is typed.
+document.querySelector('nav [aria-current]').addEventListener('click', (ev) => {
+  if (ev.metaKey || ev.ctrlKey || ev.shiftKey) return;
+  ev.preventDefault();
+  if (!saving) location.hash = 'placa';
+});
 
-document.addEventListener('config', render);
+document.addEventListener('config', onConfig);
 document.addEventListener('keydown', (ev) => {
-  if (ev.key === 'Escape' && open && !closeHelp()) location.hash = 'placa';
+  if (ev.key === 'Escape' && open && !saving && !closeHelp()) location.hash = 'placa';
   if ((ev.key !== 'ArrowDown' && ev.key !== 'ArrowUp') || ev.target.closest('input, select')) return;
   // In the order they are seen, which on a phone is not the one in the page.
   const rows = open ? LIST.filter((p) => !isMissing(p)).map((p) => p.link) : PARTS.filter((p) => p.row.href).map((p) => p.row);

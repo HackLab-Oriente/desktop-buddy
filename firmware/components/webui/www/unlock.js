@@ -34,9 +34,17 @@ const message = $('.message');
 // What the page under it does with Escape or the arrows is not for now.
 dialog.addEventListener('keydown', (ev) => ev.stopPropagation());
 
+let asking = null;
+
 // True once this browser is in; false if the owner gave up. `post` sends a body
 // to the buddy, and throws when there is no answer.
+// Two changes at once, a form and the terminal, wait for the same answer.
 export function unlock(mode, post) {
+  asking ||= ask(mode, post).finally(() => { asking = null; });
+  return asking;
+}
+
+function ask(mode, post) {
   const pin = mode === 'pin';
   $('h2').textContent = pin ? 'Escribe el PIN del buddy' : 'Escribe la contraseña del buddy';
   $('#unlock-help').textContent = pin
