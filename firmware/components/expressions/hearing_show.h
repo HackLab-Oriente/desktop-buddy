@@ -27,6 +27,7 @@ class VoiceRing {
   void rest() {
     level_ = 0;
     loudest_ = kFaint;
+    before_ = room_ = kRoom;
   }
 
   // The loudest sample since the last time, in dBFS, and how many ms ago that was. Up at
@@ -34,12 +35,20 @@ class VoiceRing {
   void step(float dbfs, int ms) {
     using facepaint::clampf;
     dbfs = clampf(dbfs, -100.f, 0.f);
-    // A knock is louder than any voice and lasts one piece: it must not decide for long.
-    if (dbfs > loudest_) loudest_ += (dbfs - loudest_) * (1 - expf(ms / -100.f));
-    else loudest_ = std::max(kFaint, loudest_ - 0.01f * ms);
-    const float quiet = std::max(kRoom, loudest_ - 20);
-    const float to = clampf((dbfs - quiet) / (loudest_ - 2 - quiet), 0.f, 1.f);
-    level_ += (to - level_) * (1 - expf(ms / (to > level_ ? -30.f : -110.f)));
+    // A knock is louder than any voice and lasts one piece: it takes two to decide. And the
+    // loudest stays between two words, or each one would reach the top.
+    const float lasts = std::min(dbfs, before_);
+    before_ = dbfs;
+    if (lasts > loudest_) loudest_ += (lasts - loudest_) * (1 - expf(ms / -60.f));
+    else loudest_ = std::max(kFaint, loudest_ - 0.004f * ms);
+    // The noise of the room, down soon and up slowly: a word is over before it follows.
+    if (dbfs < room_) room_ += (dbfs - room_) * (1 - expf(ms / -100.f));
+    else room_ = std::min(kNoisy, room_ + 0.003f * ms);
+    // As the wave itself, not in decibels: half as loud is half as big. With some room over
+    // the loudest, so that it does not live at the top.
+    const float wave = powf(10, (dbfs - loudest_ - 2) / 20), over = clampf((dbfs - room_ - 4) / 6, 0.f, 1.f);
+    const float to = clampf((wave - 0.08f) / 0.92f, 0.f, 1.f) * over;
+    level_ += (to - level_) * (1 - expf(ms / (to > level_ ? -30.f : -90.f)));
   }
   float level() const { return level_; }
 
@@ -81,8 +90,9 @@ class VoiceRing {
 
  private:
   static constexpr int kRows = 8;
-  static constexpr float kFaint = -44;    // the quietest that was ever understood
-  static constexpr float kRoom = -58;     // as in loudness(): below it there is no voice
+  static constexpr float kFaint = -40;    // the peak of a quiet voice: most are at -34 to -36
+  static constexpr float kRoom = -58;     // the noise of most rooms
+  static constexpr float kNoisy = -46;    // and of the worst
 
   static int half_width(int radius, int dy) {
     return dy < radius ? static_cast<int>(sqrtf(static_cast<float>(radius * radius - dy * dy))) : 0;
@@ -95,7 +105,7 @@ class VoiceRing {
     });
   }
 
-  float level_ = 0, loudest_ = kFaint;
+  float level_ = 0, loudest_ = kFaint, before_ = kRoom, room_ = kRoom;
   int outer_ = TimerRings::kOuter;
 };
 

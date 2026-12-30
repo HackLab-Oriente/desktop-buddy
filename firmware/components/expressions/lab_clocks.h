@@ -196,19 +196,24 @@ inline float beam_at(float d, float half) {
 inline void beam(uint16_t* fb, float x0, float y0, float x1, float y1, float w, uint16_t c) {
   near_line(x0, y0, x1, y1, w / 2 + 4, [&](int x, int y, float d) { light(fb, x, y, c, beam_at(d, w / 2)); });
 }
-// y(x) from one column to another, as a beam.
-template <typename F>
-void signal(uint16_t* fb, int x0, int x1, float w, uint16_t c, F&& y_at) {
+// y(x) from one column to another, as a beam. `bright(x)`: 0..1.
+template <typename F, typename B>
+void signal(uint16_t* fb, int x0, int x1, float w, uint16_t c, F&& y_at, B&& bright) {
   float y0 = y_at(x0);
   for (int x = x0; x < x1; x++) {
     const float y1 = y_at(x + 1), lo = lesser(y0, y1), hi = greater(y0, y1), far = w / 2 + 4;
     const int end = static_cast<int>(clampf(hi + far + 1, 0, H));
-    for (int y = static_cast<int>(clampf(lo - far, 0, H)); y < end; y++) {
+    const float lit = bright(x);
+    for (int y = static_cast<int>(clampf(lo - far, 0, H)); y < end && lit > 0; y++) {
       const float at = y + 0.5f, d = at < lo ? lo - at : at > hi ? at - hi : 0;
-      light(fb, x, y, c, beam_at(d, w / 2));
+      light(fb, x, y, c, lit * lesser(beam_at(d, w / 2), 1));
     }
     y0 = y1;
   }
+}
+template <typename F>
+void signal(uint16_t* fb, int x0, int x1, float w, uint16_t c, F&& y_at) {
+  signal(fb, x0, x1, w, c, y_at, [](int) { return 1.f; });
 }
 
 // Part of a ring, clockwise from the top: 0..1.
@@ -300,6 +305,37 @@ inline void little_clocks(uint16_t* fb, const Now& t, int y, int room, uint16_t 
   if (!more.empty()) text(fb, face, more, x, y, mix(bg, k, 0.7f), Side::kLeft);
 }
 
+// What only changes with the hour, kept from one frame to the next. Two of the clocks are
+// mostly that, and move twenty times a second: drawing it again was half of a core.
+class Backdrop {
+ public:
+  // Room for a whole frame, or null to draw everything every time.
+  void use(uint16_t* pixels) { pixels_ = pixels, key_.clear(); }
+
+  // Leaves in `fb` what `draw()` draws. `key` says what that depends on.
+  template <typename F>
+  void put(uint16_t* fb, const std::string& key, F&& draw) {
+    if (pixels_ && key == key_) {
+      std::copy(pixels_, pixels_ + W * H, fb);
+      return;
+    }
+    draw();
+    if (!pixels_) return;
+    std::copy(fb, fb + W * H, pixels_);
+    key_ = key;
+  }
+  // A part of it again, over what moves. False if it is not kept.
+  bool again(uint16_t* fb, int x0, int y0, int x1, int y1) const {
+    if (!pixels_) return false;
+    for (int y = y0; y < y1; y++) std::copy(pixels_ + y * W + x0, pixels_ + y * W + x1, fb + y * W + x0);
+    return true;
+  }
+
+ private:
+  uint16_t* pixels_ = nullptr;
+  std::string key_;
+};
+
 // ===== the board =====
 
 // From the chip to a contact on the rim, always with corners of 45 degrees.
@@ -353,11 +389,36 @@ struct Track {
   }
 };
 
-inline void board(uint16_t* fb, const Now& t) {
+constexpr uint16_t kBoardInk = rgb(255, 207, 90);
+
+// The chip with its pins: it covers where the tracks begin.
+inline void chip(uint16_t* fb, const Now& t) {
+  constexpr uint16_t pin = rgb(185, 195, 189);
+  for (int i = 0; i < 11; i++)
+    for (const int y : {66, 165}) rect(fb, 48 + i * 13.7f, y, 7, 9, pin);
+  for (int i = 0; i < 5; i++)
+    for (const int x : {27, 204}) rect(fb, x, 88 + i * 14, 9, 7, pin);
+  each_pixel(35, 74, 205, 166, [&](int x, int y) {
+    const float d = round_box(x + 0.5f - 120, y + 0.5f - 120, 85, 46, 6);
+    if (d < 0.5f) blend_at(fb, x, y, d > -1.5f ? rgb(52, 60, 57) : rgb(16, 19, 18), 0.5f - d);
+  });
+  disc(fb, 45, 84, 2.6f, rgb(52, 60, 57));
+  text(fb, facetext::kMonoTime, t.time, CX, 111, rgb(238, 244, 239));
+  if (t.timers) little_clocks(fb, t, 149, 158, rgb(16, 19, 18), kBoardInk);
+  else text(fb, facetext::kMono, t.half.empty() ? t.date : t.date + "  " + t.half, CX, 150, kBoardInk);
+}
+
+inline void board(uint16_t* fb, const Now& t, Backdrop& still) {
   constexpr int kTracks = 20;
-  constexpr uint16_t bg = rgb(7, 38, 28), k = rgb(255, 207, 90), copper = rgb(20, 82, 60);
-  fill(fb, bg);
-  for (int i = 0; i < kTracks; i++) Track(i).paint(fb, 0, copper);
+  constexpr uint16_t bg = rgb(7, 38, 28), k = kBoardInk, copper = rgb(20, 82, 60);
+  std::string key = "board " + t.time + t.date + t.half;
+  for (int i = 0; i < t.timers; i++)
+    key += print(" %u/%u", static_cast<unsigned>(t.timer[i].left_s), static_cast<unsigned>(t.timer[i].total_s));
+  still.put(fb, key, [&] {
+    fill(fb, bg);
+    for (int i = 0; i < kTracks; i++) Track(i).paint(fb, 0, copper);
+    chip(fb, t);
+  });
   const bool rests = t.doing == Doing::kNothing;
   for (int i = 0; i < 60; i++) {
     const float x = CX + sinf(i * kTurn / 60) * 111, y = CY - cosf(i * kTurn / 60) * 111;
@@ -376,66 +437,56 @@ inline void board(uint16_t* fb, const Now& t) {
       }
     }
   }
-  constexpr uint16_t pin = rgb(185, 195, 189);
-  for (int i = 0; i < 11; i++)
-    for (const int y : {66, 165}) rect(fb, 48 + i * 13.7f, y, 7, 9, pin);
-  for (int i = 0; i < 5; i++)
-    for (const int x : {27, 204}) rect(fb, x, 88 + i * 14, 9, 7, pin);
-  each_pixel(35, 74, 205, 166, [&](int x, int y) {
-    const float d = round_box(x + 0.5f - 120, y + 0.5f - 120, 85, 46, 6);
-    if (d < 0.5f) blend_at(fb, x, y, d > -1.5f ? rgb(52, 60, 57) : rgb(16, 19, 18), 0.5f - d);
-  });
-  disc(fb, 45, 84, 2.6f, rgb(52, 60, 57));
-  text(fb, facetext::kMonoTime, t.time, CX, 111, rgb(238, 244, 239));
-  if (t.timers) little_clocks(fb, t, 149, 158, rgb(16, 19, 18), k);
-  else text(fb, facetext::kMono, t.half.empty() ? t.date : t.date + "  " + t.half, CX, 150, k);
+  if (!still.again(fb, 27, 66, 213, 174)) chip(fb, t);   // they come out from under it
 }
 
 // ===== the oscilloscope =====
 
-inline void scope(uint16_t* fb, const Now& t) {
+inline void scope(uint16_t* fb, const Now& t, Backdrop& still) {
   constexpr uint16_t bg = rgb(2, 13, 7), k = rgb(77, 255, 136);
   const uint16_t dim = mix(bg, k, 0.12f), axis = mix(bg, k, 0.3f), soft = mix(bg, k, 0.65f);
-  fill(fb, bg);
-  for (int i = 1; i < 10; i++) {
-    rect(fb, i * 24, 0, 1, H, i == 5 ? axis : dim);
-    rect(fb, 0, i * 24, W, 1, i == 5 ? axis : dim);
-  }
-  for (int i = 1; i < 50; i++) rect(fb, i * 4.8f, 118, 1, 5, axis);
-  // Each digit is one line without lifting the beam, on a grid of 10 x 20.
-  struct Point { uint8_t x, y; };
-  struct Stroke { uint8_t n; Point p[7]; };
-  static constexpr Stroke kDigit[10] = {
-      {5, {{0, 0}, {10, 0}, {10, 20}, {0, 20}, {0, 0}}},
-      {3, {{2, 4}, {6, 0}, {6, 20}}},
-      {6, {{0, 0}, {10, 0}, {10, 10}, {0, 10}, {0, 20}, {10, 20}}},
-      {7, {{0, 0}, {10, 0}, {10, 10}, {3, 10}, {10, 10}, {10, 20}, {0, 20}}},
-      {5, {{0, 0}, {0, 10}, {10, 10}, {10, 0}, {10, 20}}},
-      {6, {{10, 0}, {0, 0}, {0, 10}, {10, 10}, {10, 20}, {0, 20}}},
-      {6, {{10, 0}, {0, 0}, {0, 20}, {10, 20}, {10, 10}, {0, 10}}},
-      {3, {{0, 0}, {10, 0}, {4, 20}}},
-      {7, {{0, 10}, {0, 0}, {10, 0}, {10, 20}, {0, 20}, {0, 10}, {10, 10}}},
-      {6, {{10, 10}, {0, 10}, {0, 0}, {10, 0}, {10, 20}, {0, 20}}},
-  };
-  float x = CX - (t.time.size() == 5 ? 95 : 72);
-  for (const char ch : t.time) {
-    if (ch == ':') {
-      disc(fb, x + 6, 72, 2.6f, k);
-      disc(fb, x + 6, 94, 2.6f, k);
-      x += 20;
-    } else if (ch >= '0' && ch <= '9') {
-      const Stroke& s = kDigit[ch - '0'];
-      for (int i = 1; i < s.n; i++)
-        beam(fb, x + s.p[i - 1].x * 3.3f, 53 + s.p[i - 1].y * 2.9f, x + s.p[i].x * 3.3f, 53 + s.p[i].y * 2.9f, 2.6f, k);
-      x += 46;
+  still.put(fb, "scope " + t.time, [&] {
+    fill(fb, bg);
+    for (int i = 1; i < 10; i++) {
+      rect(fb, i * 24, 0, 1, H, i == 5 ? axis : dim);
+      rect(fb, 0, i * 24, W, 1, i == 5 ? axis : dim);
     }
-  }
+    for (int i = 1; i < 50; i++) rect(fb, i * 4.8f, 118, 1, 5, axis);
+    // Each digit is one line without lifting the beam, on a grid of 10 x 20.
+    struct Point { uint8_t x, y; };
+    struct Stroke { uint8_t n; Point p[7]; };
+    static constexpr Stroke kDigit[10] = {
+        {5, {{0, 0}, {10, 0}, {10, 20}, {0, 20}, {0, 0}}},
+        {3, {{2, 4}, {6, 0}, {6, 20}}},
+        {6, {{0, 0}, {10, 0}, {10, 10}, {0, 10}, {0, 20}, {10, 20}}},
+        {7, {{0, 0}, {10, 0}, {10, 10}, {3, 10}, {10, 10}, {10, 20}, {0, 20}}},
+        {5, {{0, 0}, {0, 10}, {10, 10}, {10, 0}, {10, 20}}},
+        {6, {{10, 0}, {0, 0}, {0, 10}, {10, 10}, {10, 20}, {0, 20}}},
+        {6, {{10, 0}, {0, 0}, {0, 20}, {10, 20}, {10, 10}, {0, 10}}},
+        {3, {{0, 0}, {10, 0}, {4, 20}}},
+        {7, {{0, 10}, {0, 0}, {10, 0}, {10, 20}, {0, 20}, {0, 10}, {10, 10}}},
+        {6, {{10, 10}, {0, 10}, {0, 0}, {10, 0}, {10, 20}, {0, 20}}},
+    };
+    float x = CX - (t.time.size() == 5 ? 95 : 72);
+    for (const char ch : t.time) {
+      if (ch == ':') {
+        disc(fb, x + 6, 72, 2.6f, k);
+        disc(fb, x + 6, 94, 2.6f, k);
+        x += 20;
+      } else if (ch >= '0' && ch <= '9') {
+        const Stroke& s = kDigit[ch - '0'];
+        for (int i = 1; i < s.n; i++)
+          beam(fb, x + s.p[i - 1].x * 3.3f, 53 + s.p[i - 1].y * 2.9f, x + s.p[i].x * 3.3f, 53 + s.p[i].y * 2.9f, 2.6f, k);
+        x += 46;
+      }
+    }
+  });
   std::string foot = "1 s/div";
   if (t.doing == Doing::kHears) {
-    // The last three seconds, from the right.
+    // The voice of now is in the middle, and goes away to both sides.
     signal(fb, 0, W, 1.4f, k, [&](int i) {
       if (i % 2) return 162.f;
-      return 162 + 34 * level(t, (W - i) * Levels::kSize / (W + 1)) * (i / 2 % 2 ? 1 : -1);
+      return 162 + 34 * level(t, abs(i - CX) / 4) * (i / 2 % 2 ? 1 : -1);
     });
     foot = "CH1 micrófono";
   } else if (t.doing == Doing::kThinks) {
@@ -452,15 +503,17 @@ inline void scope(uint16_t* fb, const Now& t) {
       text(fb, facetext::kMono, left(t.timer[j].left_s), 180, y, k);
     }
   } else {
-    // A beat for each second. What is ahead of the beam is the one before, fading.
+    // A beat for each second. What the beam drew fades until it comes by again.
     const auto beat = [](int i) {
       const auto bump = [](float u, float narrow) { return expf(-u * u * narrow); };
       const float u = (i - 120) / 12.f;
       return 166 + 6 * bump(u + 3, 1) - 34 * bump(u, 2.4f) + 13 * bump(u - 1.5f, 3) + 7 * bump(u - 4.6f, 0.6f);
     };
     const int head = std::clamp(static_cast<int>(t.part * W), 0, W);
-    signal(fb, std::min(head + 20, W), W, 1, mix(bg, k, 0.3f), beat);
-    signal(fb, 0, head, 2, k, beat);
+    signal(fb, 0, W, 2, k, beat, [head](int x) {
+      const float left = 1 - static_cast<float>(x < head ? head - x : head - x + W) / W;
+      return left * (2 - left);   // slowly at first
+    });
     disc(fb, head, beat(head), 4, 0xFFFF);
   }
   const bool rests = t.doing == Doing::kNothing;
@@ -501,7 +554,7 @@ inline void terminal(uint16_t* fb, const Now& t) {
   text(fb, facetext::kMono, rests ? t.date + print(" %02ds", t.second) + (t.half.empty() ? "" : " " + t.half) : below(t, t.date), CX, 135, k);
   if (t.doing == Doing::kHears) {
     for (int i = 0; i < 19; i++) {
-      const int from = abs(i - 9), lit = static_cast<int>(clampf(level(t, from) * (1 - from / 13.f) * 1.2f, 0.f, 1.f) * 7);
+      const int from = abs(i - 9), lit = static_cast<int>(clampf(level(t, from) * (1 - from / 13.f), 0.f, 1.f) * 7);
       for (int j = 0; j < 8; j++) rect(fb, 54 + i * 7, 196 - j * 6, 5, 4, j <= lit ? k : off);
     }
   } else if (t.doing == Doing::kThinks) {
@@ -570,7 +623,7 @@ inline void segment_clock(uint16_t* fb, const Now& t) {
   const uint16_t off = mix(bg, k, 0.09f);
   const bool rests = t.doing == Doing::kNothing;
   fill(fb, bg);
-  const float loud = level(t, 0) * 1.1f;
+  const float loud = level(t, 0);
   const int head = static_cast<int>(t.ms / 20 % 60);
   for (int i = 0; i < 60; i++) {
     const float lit = t.doing == Doing::kHears ? (abs(i - 30) < loud * 30 ? 1.f : 0.15f)
@@ -617,7 +670,7 @@ inline void binary(uint16_t* fb, const Now& t) {
   const bool rests = t.doing == Doing::kNothing, hears = t.doing == Doing::kHears;
   const float head = phase(t.ms, 1300) * 16;   // around the edge, which has 16 lights
   for (int i = 0; i < 6; i++) {
-    const float x = 48 + i * 27 + i / 2 * 9, v = level(t, abs(2 * i - 5) / 2) * 1.3f;
+    const float x = 48 + i * 27 + i / 2 * 9, v = level(t, abs(2 * i - 5) / 2);
     for (int bit = 0; bit < 4; bit++) {
       if (rests && 1 << bit > kMost[i]) continue;   // it never lights
       const float y = 134 - bit * 26;
@@ -697,10 +750,10 @@ inline int frame_ms(Style style, Doing doing, int ms) {
   }
 }
 
-inline void paint(uint16_t* fb, Style style, const Now& t) {
+inline void paint(uint16_t* fb, Style style, const Now& t, Backdrop& still) {
   switch (style) {
-    case Style::kBoard: return board(fb, t);
-    case Style::kScope: return scope(fb, t);
+    case Style::kBoard: return board(fb, t, still);
+    case Style::kScope: return scope(fb, t, still);
     case Style::kTerminal: return terminal(fb, t);
     case Style::kSegments: return segment_clock(fb, t);
     case Style::kBinary: return binary(fb, t);

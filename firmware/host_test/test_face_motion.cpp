@@ -266,10 +266,24 @@ static int test_speech() {
   return 0;
 }
 
+// A voice with no words on the screen: the mouth, and the face as big as ever.
+static int test_only_voice() {
+  FaceMotion motion(dice);
+  motion.face(face("{}"));
+  FaceMotion::Now in;
+  in.sounds = true;
+  in.voice = 0.5f;
+  for (int i = 0; i < 100; i++) {
+    const FaceMotion::Frame f = motion.step(25, in);
+    CHECK(f.look.size == 1 && f.look.voice == 0.5f && !motion.up());
+  }
+  return 0;
+}
+
 int main() {
   if (test_it_gets_there() || test_a_slow_face_blinks() || test_it_rests() || test_it_stays_in_its_box() ||
       test_words() || test_lips() || test_it_acts_and_then_thinks() ||
-      test_words_without_a_voice() || test_springs_stay_in_the_box() || test_speech())
+      test_words_without_a_voice() || test_springs_stay_in_the_box() || test_speech() || test_only_voice())
     return 1;
   std::printf("face motion: %d checks OK\n", checks);
   return 0;

@@ -38,6 +38,9 @@ int main() {
 
   // Every state, with the numbers that a clock can have and some that it cannot.
   Tiles tiles;
+  std::unique_ptr<uint16_t[]> kept(new uint16_t[kPixels]), plain(new uint16_t[kPixels]);
+  Backdrop still, none;
+  still.use(kept.get());
   int sent = 0, frames = 0;
   uint32_t n = 1;
   for (int s = 0; s < kStyles; s++)
@@ -52,7 +55,12 @@ int main() {
           for (int j = 0; j < timers; j++) t.timer[j] = kSome[(n + j) % 7];
           if (i == 5) t.ms = 4294967295u, t.rssi = 0, t.up_s = 4294967295u;
           if (i == 6) t.time = "", t.date = "";
-          paint(fb.get(), static_cast<Style>(s), t);
+          paint(fb.get(), static_cast<Style>(s), t, still);
+          // The same as with nothing kept, but for how a pulse goes under the pins.
+          paint(plain.get(), static_cast<Style>(s), t, none);
+          int other = 0;
+          for (int p = 0; p < kPixels; p++) other += fb[p] != plain[p];
+          CHECK(s == 0 ? other < 1200 : other == 0);
           tiles.each_changed(fb.get(), [&](int x, int y, int w, int h) {
             for (int row = y; row < y + h; row++) std::copy_n(&fb[row * facepaint::W + x], w, &panel[row * facepaint::W + x]);
             sent += w * h;
@@ -64,12 +72,12 @@ int main() {
   for (int s = 0; s < kStyles; s++) {
     sent = 0;
     for (int i = 0; i < 40; i++) {
-      paint(fb.get(), static_cast<Style>(s), at(10, 45, 20 + i / 20, i % 20 / 20.f, false));
+      paint(fb.get(), static_cast<Style>(s), at(10, 45, 20 + i / 20, i % 20 / 20.f, false), still);
       if (i == 0) tiles.forget();
       tiles.each_changed(fb.get(), [&](int, int, int w, int h) { sent += i ? w * h : 0; });
     }
     printf("style %d sends %.0f%% of the screen in each frame\n", s, 100.f * sent / 39 / kPixels);
-    CHECK(sent / 39 < kPixels / 5);
+    CHECK(sent / 39 < kPixels / 4);
   }
   // The hour is there while it listens, thinks and counts: other minutes are another picture.
   for (int s = 0; s < kStyles; s++)
@@ -77,9 +85,9 @@ int main() {
       Now t = at(10, 45, 20, 0, false);
       t.doing = static_cast<Doing>(doing), t.voice = &voice, t.timers = 3;
       for (auto& timer : t.timer) timer = {100, 200};
-      paint(fb.get(), static_cast<Style>(s), t);
+      paint(fb.get(), static_cast<Style>(s), t, still);
       t.time = "10:46";
-      paint(panel.get(), static_cast<Style>(s), t);
+      paint(panel.get(), static_cast<Style>(s), t, still);
       CHECK(!std::equal(fb.get(), fb.get() + kPixels, panel.get()));
     }
   printf("lab clocks: %d frames, %d checks OK\n", frames, checks);

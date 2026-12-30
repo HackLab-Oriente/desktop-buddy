@@ -137,10 +137,16 @@ const FACES = {
       const bump = (u, narrow) => Math.exp(-u * u * narrow), u = (i - 120) / 12;
       return 166 + 6 * bump(u + 3, 1) - 34 * bump(u, 2.4) + 13 * bump(u - 1.5, 3) + 7 * bump(u - 4.6, 0.6);
     };
-    const trace = (from, to) => Array.from({ length: Math.max(0, to - from) + 1 }, (_, i) => [from + i, beat(from + i)]);
     const head = Math.floor(t.part * 240);
-    if (head < 220) line(c, trace(head + 20, 240), mix(k, 0.3), 1.6);
-    beam(c, trace(0, head), k, 2);
+    for (let x = 0; x < 240; x += 4) {   // what the beam drew fades until it comes by again
+      const left = 1 - (x < head ? head - x : head - x + 240) / 240, lit = left * (2 - left);
+      const piece = Array.from({ length: 5 }, (_, i) => [x + i, beat(x + i)]);
+      c.globalAlpha = lit;
+      line(c, piece, GREEN, 2);
+      c.globalAlpha = lit * 0.25;
+      line(c, piece, GREEN, 5);
+    }
+    c.globalAlpha = 1;
     dot(c, head, beat(head), 4, '#fff');
     text(c, `${t.date} ${t.half}`.trim(), 120, 205, 15, k);
     text(c, '1 s/div', 120, 222, 12, mix(k, 0.65));

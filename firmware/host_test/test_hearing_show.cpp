@@ -22,9 +22,9 @@ int main() {
       for (int t = 0; t < 2000; t += ms) ring.step(-65, ms);
       CHECK(ring.level() < 0.01f);
       for (int t = 0; t < 480; t += ms) ring.step(voice, ms);
-      CHECK(ring.level() > 0.95f);
+      CHECK(ring.level() > 0.7f);
       for (int t = 0; t < 240; t += ms) ring.step(voice - 18, ms);   // between two words
-      CHECK(ring.level() < 0.5f);
+      CHECK(ring.level() < 0.3f);
       for (int t = 0; t < 1000; t += ms) ring.step(-65, ms);
       CHECK(ring.level() < 0.01f);
     }
@@ -39,6 +39,31 @@ int main() {
     }
     CHECK(most > 0.6f);
   }
+  // Two sentences, each piece of 32 ms, as quiet and as loud as on the board and in a room
+  // with noise: it moves with the words, it is not at the top all the time, and the pause
+  // is a pause. Daniel saw it full with any voice.
+  static constexpr int8_t kSaid[] = {
+      -6,-7,-8,-7,-12,-29,-6,-6,-8,-10,-18,-42,-81,-65,-67,-76,-81,-84,-84,-33,-6,-5,-6,-8,-10,-38,-8,-7,-10,-10,-8,-8,-9,-30,-43,-29,
+      -5,-6,-9,-9,-9,-8,-8,-9,-22,-8,-8,-9,-9,-9,-9,-7,-8,-21,-32,-49,-45,-10,-8,-9,-10,-7,-6,-7,-9,-16,-42,-36,-19,-10,-8,-6,-6,-7,
+      -35,-39,-9,-6,-6,-24,-9,-7,-8,-11,-42,-59,-10,-8,-9,-10,-14,-17,-9,-6,-29,-51,-45,-45,-60,-84,-84,-84,-84,-84,-84,-84,-70,-68,
+      -67,-65,-67,-66,-67,-67,-69,-78,-81,-78,-81,-81,-78,-81,-81,-81,-56,-7,-7,-9,-16,-6,-6,-21,-45,-30,-5,-6,-6,-7,-12,-13,-8,-5};
+  for (float loud : {-20.f, -29.f, -36.f})
+    for (float room : {-62.f, -48.f}) {
+      ring.rest();
+      int n = 0, top = 0, moves = 0;
+      float sum = 0, pause = 0, was = 0;
+      for (int8_t db : kSaid) {
+        ring.step(std::max(db + loud, room - n * 7 % 9), 32);
+        const float now = ring.level();
+        if (n >= 105 && n < 125) pause = std::max(pause, now);
+        sum += now, top += now > 0.9f, moves += fabsf(now - was) > 0.1f, was = now;
+        n++;
+      }
+      printf("voice at %.0f, room at %.0f: %.2f on average, %d%% at the top, %.2f in the pause, %d%% moving\n", loud - 5, room, sum / n,
+             top * 100 / n, pause, moves * 100 / n);
+      CHECK(sum / n > 0.2f && sum / n < 0.6f && top * 100 / n < 12 && pause < 0.2f && moves * 100 / n > 15);
+    }
+
   // A room that is not quiet, with nobody talking.
   ring.rest();
   for (int t = 0; t < 5000; t += 40) ring.step(-59, 40);

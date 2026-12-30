@@ -451,7 +451,13 @@ constexpr int kGlitchMs = 550;   // when the minute changes
 labclock::Levels s_levels;
 
 void draw_lab(labclock::Style style, const labclock::Now& now, float glitch) {
-  labclock::paint(fb, style, now);
+  static labclock::Backdrop still;
+  static bool asked = false;
+  if (!asked) {   // the first time somebody wants one of these
+    asked = true;
+    still.use(static_cast<uint16_t*>(heap_caps_malloc(W * H * sizeof(uint16_t), MALLOC_CAP_SPIRAM)));
+  }
+  labclock::paint(fb, style, now, still);
   if (glitch > 0) glitch_frame(0.8f * glitch * sqrtf(glitch), static_cast<int>((1 - glitch) * H), esp_random() | 1u);
   s_eyes = {};
   lcd.startWrite();
@@ -767,7 +773,7 @@ void face_task(void*) {
     }
     FaceMotion::Now is;
     is.listens = hearing;
-    is.talks = saying;
+    is.talks = saying && !speech.hidden;   // only the words need the room
     is.thinks = under == UnderTime::kDots && !saying;
     is.sounds = saying && speech.sounds;
     is.voice = speech.open;
