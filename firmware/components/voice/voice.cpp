@@ -492,20 +492,28 @@ void listen() {
   wait_for_voice(false);
 }
 
+// It said that it would listen and it can not: the falling sound, if nothing is on its
+// way to being said.
+void take_it_back() {
+  std::lock_guard<std::mutex> lock(s_mu);
+  s_only_noise = !s_busy && s_playback == Playback::kSilent;
+}
+
 // After an answer, as soon as the microphone gives sound again.
 void listen_for_more() {
   Level all, piece;
-  for (int misses = 0; !mic_awake(piece) && misses < 10 && ms_since(s_mic_us) < kMicStartMs;) {
+  int misses = 0;
+  do {
     if (ptt_held()) return;
     piece = {};
     if (!hear_room(piece)) misses++;
     all.add(piece);
-  }
+  } while (!mic_awake(piece) && misses < 10 && ms_since(s_mic_us) < kMicStartMs);
   if (!mic_awake(piece)) {
     // A loose wire gives zeros for ever: nothing else would sound meanwhile, and once it
     // touches again it would listen to somebody whom nobody asked.
     ESP_LOGW(TAG, "the microphone gives nothing after %d ms", ms_since(s_mic_us));
-    s_only_noise = true;   // the sound that says so, if there are no words on their way
+    take_it_back();
     return;
   }
   // A click here would be louder than the room.
@@ -587,6 +595,8 @@ void voice_task(void*) {
     // Open all the time and not only on a press: see kMicStartMs.
     if (!s_rx) {
       if (!open(s_rx, kMicRate, true)) {
+        // Or it would listen whenever it opens, to somebody who is not talking to it.
+        if (std::exchange(more, false)) take_it_back();
         vTaskDelay(pdMS_TO_TICKS(1000));
         continue;
       }

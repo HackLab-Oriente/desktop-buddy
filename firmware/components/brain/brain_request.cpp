@@ -87,7 +87,7 @@ JsonText build_request(const std::string& model, const std::string& character,
   // A block of its own below, or this string would be in internal RAM twice as it grows.
   // The microphone opens again for it. The words do not say it: half of the questions are
   // not at the end, and "te escucho" is none.
-  constexpr char kWaits[] = "\n\"waits\" is true when you expect them to answer you now: you ask them"
+  static constexpr char kWaits[] = "\n\"waits\" is true when you expect them to answer you now: you ask them"
               " something, or you invite them to go on, as in \"te escucho\"."
               " It is false when the answer is complete.";
   // In blocks and not joined: the owner's is a few KB, and one string with both would
