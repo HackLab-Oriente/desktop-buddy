@@ -1,7 +1,7 @@
 #pragma once
 // The clocks of clock.style that draw their own screen: a circuit board, an oscilloscope, a
-// terminal, seven segments, binary, a gauge and an island of hexagons. Each one also shows that the buddy listens or
-// thinks, and the countdowns, without losing the hour. www/clocks.js draws the same while
+// terminal, seven segments, binary, a gauge, an island of hexagons, and the three of table_clocks.h. Each one also shows
+// that the buddy listens or thinks, and the countdowns, without losing the hour. www/clocks.js draws the same while
 // nothing happens: change both.
 //
 // Free of ESP dependencies: host_test/test_lab_clocks.cpp. Everything is drawn again in
@@ -21,16 +21,20 @@
 namespace buddy {
 namespace labclock {
 
-enum class Style { kBoard, kScope, kTerminal, kSegments, kBinary, kGauge, kIsland };
-constexpr int kStyles = 7;
+enum class Style { kBoard, kScope, kTerminal, kSegments, kBinary, kGauge, kIsland, kCounty, kMosaic, kOutbreak };
+constexpr int kStyles = 10;
 
 // A word of clock.style. False for the ones that are not drawn here.
 inline bool style_of(const std::string& name, Style* out) {
-  static constexpr const char* kNames[kStyles] = {"board", "scope", "terminal", "segments", "binary", "gauge", "island"};
+  static constexpr const char* kNames[kStyles] = {"board", "scope", "terminal", "segments", "binary", "gauge",
+                                                  "island", "county", "mosaic", "outbreak"};
   for (int i = 0; i < kStyles; i++)
     if (name == kNames[i]) return *out = static_cast<Style>(i), true;
   return false;
 }
+
+// The ones that have their own way to change the minute, instead of the glitch.
+constexpr bool changes_by_itself(Style style) { return style >= Style::kIsland; }
 
 // How loud the voice was, 0..1, one for each frame while it listens.
 class Levels {
@@ -51,7 +55,7 @@ enum class Doing { kNothing, kHears, kThinks };
 struct Now {
   std::string time;   // "10:45"
   std::string was;    // the time before that one, and how far the change is
-  float turn = 1;     // 0..1. Only the island shows it: it turns its coins
+  float turn = 1;     // 0..1, for the ones of changes_by_itself()
   std::string date;   // "MAR 29 DIC"
   std::string half;   // "AM", or "" on a 24-hour clock
   int hour = 0, minute = 0, second = 0;   // the hour from 0 to 23
@@ -131,7 +135,7 @@ using namespace facepaint;
 constexpr float kTurn = 6.2831853f;
 
 // `k` over `under`, already mixed: on a plain background it costs nothing more.
-inline uint16_t mix(uint16_t under, uint16_t k, float a) { return blend565(under, k, clampf(a, 0.f, 1.f)); }
+inline uint16_t mix(uint16_t under, uint16_t k, float a) { return a <= 0 ? under : blend565(under, k, lesser(a, 1)); }
 
 inline void fill(uint16_t* fb, uint16_t c) { std::fill(fb, fb + W * H, to_store(c)); }
 
@@ -140,6 +144,10 @@ inline void run(uint16_t* fb, int y, float x0, float x1, uint16_t c, float cover
   x0 = clampf(x0, 0, W), x1 = clampf(x1, 0, W);
   if (y < 0 || y >= H || x1 <= x0 || cover <= 0) return;
   const uint16_t stored = to_store(c);
+  if (const int from = static_cast<int>(x0), to = static_cast<int>(x1); cover > 0.99f && from == x0 && to == x1) {
+    std::fill(fb + y * W + from, fb + y * W + to, stored);
+    return;
+  }
   for (int x = static_cast<int>(x0); x < x1; x++) {
     const float a = (lesser(x + 1, x1) - greater(x, x0)) * cover;
     if (a > 0.99f) fb[y * W + x] = stored;
@@ -337,7 +345,7 @@ class Backdrop {
   // To add a piece to what is kept, which costs less than all of it again.
   uint16_t* pixels() { return pixels_; }
   void forget() { key_.clear(); }
-  uint32_t has = 0;   // the pieces it has, for whoever adds them
+  uint32_t has = 0, more = 0;   // the pieces it has, for whoever adds them
   // A part of it again, over what moves.
   void again(uint16_t* fb, int x0, int y0, int x1, int y1) const {
     if (!pixels_) return;
@@ -1109,6 +1117,14 @@ inline void island(uint16_t* fb, const Now& t, Backdrop& still) {
   convex(fb, {{x - to, y - 7}, {x - 6 * to, y}, {x - to, y}}, rgb(255, 217, 201));
 }
 
+}  // namespace labclock
+}  // namespace buddy
+
+#include "table_clocks.h"   // which uses what is above
+
+namespace buddy {
+namespace labclock {
+
 // How long until the next frame. Three of them only change twice a second at rest, at the
 // second and at its half. `ms`: of this second.
 inline int frame_ms(Style style, Doing doing, int ms) {
@@ -1117,7 +1133,9 @@ inline int frame_ms(Style style, Doing doing, int ms) {
     case Style::kBoard:
     case Style::kScope: return 50;
     case Style::kGauge:
-    case Style::kIsland: return 100;
+    case Style::kIsland:
+    case Style::kOutbreak: return 100;
+    case Style::kMosaic: return ms < 300 ? 50 : std::min(500, 1000 - ms);   // while one falls
     default: return 500 - ms % 500;
   }
 }
@@ -1131,6 +1149,9 @@ inline void paint(uint16_t* fb, Style style, const Now& t, Backdrop& still) {
     case Style::kBinary: return binary(fb, t);
     case Style::kGauge: return gauge(fb, t);
     case Style::kIsland: return island(fb, t, still);
+    case Style::kCounty: return county(fb, t, still);
+    case Style::kMosaic: return mosaic(fb, t, still);
+    case Style::kOutbreak: return outbreak(fb, t, still);
   }
 }
 

@@ -895,6 +895,21 @@ textarea::selection {
   src: url(/slab.woff2) format("woff2");
 }
 
+@font-face {
+  font-family: Cinzel;
+  src: url(/cinzel.woff2) format("woff2");
+}
+
+@font-face {
+  font-family: Josefin;
+  src: url(/josefin.woff2) format("woff2");
+}
+
+@font-face {
+  font-family: Barlow;
+  src: url(/barlow.woff2) format("woff2");
+}
+
 .actions .preview canvas {
   width: 240px;
   border-radius: 50%;

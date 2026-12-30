@@ -158,6 +158,188 @@ const LAND = {
   },
 };
 
+// ===== the county =====
+const CINZEL = 'Cinzel, Georgia, serif';
+// 0..1, always the same for the same two: the landscape of the page is the one of the buddy.
+function chance(i, j) {
+  let h = (Math.imul(i, 374761393) + Math.imul(j, 668265263)) >>> 0;
+  h = Math.imul(h ^ h >>> 13, 1274126177) >>> 0;
+  return ((h ^ h >>> 16) & 0xffff) / 65536;
+}
+const OPEN = Array.from({ length: 80 }, (_, i) => {
+  const r = Math.floor(i / 10), q = i % 10, y = r < 4 ? r * 23 + 23 : 148 + (r - 4) * 23, x = q < 5 ? q * 24 + 24 : q * 24;
+  return Math.hypot(x - 120, y - 120) < 119;
+});
+let county = { seed: -1, tiles: [] };
+function countyOf(seed) {
+  if (county.seed === seed) return county.tiles;
+  const edge = (r, q, axis) => {
+    const v = chance(seed, r * 32 + q * 2 + axis);
+    return v < 0.3 ? 'city' : v < 0.66 ? 'road' : 'field';
+  };
+  const put = new Set(), tiles = [];
+  for (let at = 34; at !== undefined;) {
+    const r = Math.floor(at / 10), q = at % 10;
+    put.add(at);
+    tiles.push({ x: q * 24, y: r < 4 ? r * 23 : 148 + (r - 4) * 23, any: Math.floor(chance(seed, 2000 + r * 32 + q) * 256),
+      edges: [r === 4 ? 'field' : edge(r, q, 0), edge(r, q + 1, 1), r === 3 ? 'field' : edge(r + 1, q, 0), edge(r, q, 1)] });
+    const could = OPEN.map((_, i) => i).filter((i) => OPEN[i] && !put.has(i)
+      && (put.has(i - 10) || put.has(i + 10) || (i % 10 > 0 && put.has(i - 1)) || (i % 10 < 9 && put.has(i + 1))));
+    at = could[Math.floor(chance(seed, 3000 + tiles.length) * could.length)];
+  }
+  county = { seed, tiles };
+  return tiles;
+}
+const SIDES = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+function house(c, x, y, s) {
+  rect(c, x - 2.2 * s, y, 4.4 * s, 3 * s, '#fff1cf');
+  shape(c, [[x - 3.2 * s, y + 0.3 * s], [x, y - 3.2 * s], [x + 3.2 * s, y + 0.3 * s]], '#c4382a');
+}
+function countyTile(c, { x, y, edges, any }) {
+  const of = (kind) => [0, 1, 2, 3].filter((i) => edges[i] === kind);
+  const roads = of('road'), cities = of('city'), fields = [0, 1, 2, 3].filter((i) => !cities.includes(i));
+  c.save();
+  c.translate(x + 12, y + 11.5);
+  c.scale(1, 23 / 24);
+  c.beginPath();
+  c.rect(-12, -12, 24, 24);
+  c.clip();
+  rect(c, -12, -12, 24, 24, '#86b84c');
+  for (let i = 0; i < 4; i++) rect(c, chance(any, i) * 22 - 12, chance(any, i + 4) * 22 - 12, 2.2, 1, '#6fa03a');
+  for (const [colour, width] of [['#a08a56', 5], ['#f8edc8', 3.2]]) {
+    c.strokeStyle = colour;
+    c.lineWidth = width;
+    c.lineCap = 'round';
+    c.beginPath();
+    if (roads.length === 2 && (roads[0] + roads[1]) % 2) {
+      const [a, b] = roads.map((i) => SIDES[i]);
+      c.arc(12 * (a[0] + b[0]), 12 * (a[1] + b[1]), 12, 0, TURN);
+    } else {
+      for (const i of roads) {
+        c.moveTo(0, 0);
+        c.lineTo(SIDES[i][0] * 14, SIDES[i][1] * 14);
+      }
+    }
+    c.stroke();
+  }
+  // From an arc between the two corners of a side.
+  const side = (i, deep) => {
+    const r = (144 + deep * deep) / (2 * deep);
+    return [SIDES[i][0] * (12 - deep + r), SIDES[i][1] * (12 - deep + r), r];
+  };
+  const walls = (circles) => {
+    for (const [colour, width] of [['#5d3a1c', 3.4], ['#f6e3b4', 1.8]]) {
+      for (const [cx, cy, r] of circles) {
+        c.strokeStyle = colour;
+        c.lineWidth = width;
+        c.beginPath();
+        c.arc(cx, cy, r, 0, TURN);
+        c.stroke();
+      }
+    }
+  };
+  if (cities.length === 1 || (cities.length === 2 && (cities[0] + cities[1]) % 2)) {
+    const [a, b] = cities.map((i) => SIDES[i]);
+    const circle = b ? [14 * (a[0] + b[0]), 14 * (a[1] + b[1]), 26.08] : side(cities[0], 7);
+    dot(c, ...circle, '#cf9250');
+    walls([circle]);
+  } else if (cities.length) {
+    const circles = fields.map((i) => side(i, cities.length === 3 ? 6 : 4.5));
+    c.save();
+    for (const circle of circles) {   // all of it but these
+      c.beginPath();
+      c.rect(-12, -12, 24, 24);
+      c.arc(...circle, 0, TURN);
+      c.clip('evenodd');
+    }
+    rect(c, -12, -12, 24, 24, '#cf9250');
+    c.restore();
+    walls(circles);
+  }
+  for (const i of cities) house(c, SIDES[i][0] * 7.4, SIDES[i][1] * 7.4, 0.95);
+  if (cities.length > 1) house(c, 0, 0, 1.1);
+  if (!cities.length) {
+    if (!roads.length && any < 128) {
+      house(c, 0, 1, 1.7);
+      rect(c, -0.6, -8, 1.2, 4, '#5d3a1c');
+    } else if (!roads.length) {
+      for (const [a, b] of [[-5, -3], [4, -5], [0, 4], [7, 4]]) {
+        dot(c, a, b, 3.2, '#3d7a31');
+        dot(c, a - 0.8, b - 0.9, 1.7, '#5fa04a');
+      }
+    } else if (roads.length !== 2) {
+      house(c, 0, -0.5, 1.25);
+    }
+  }
+  c.strokeStyle = 'rgba(40, 30, 10, 0.45)';
+  c.lineWidth = 0.8;
+  c.strokeRect(-11.6, -11.6, 23.2, 23.2);
+  c.restore();
+}
+// Where the pawn is at each second: clockwise around the strip, from the top.
+const TRACK = Array.from({ length: 60 }, (_, i) => i < 12 ? [120 + i * 109 / 11.5, 96] : i < 18 ? [229, 96 + (i - 11.5) * 8]
+  : i < 42 ? [229 - (i - 17.5) * 218 / 24, 144] : i < 48 ? [11, 144 - (i - 41.5) * 8] : [11 + (i - 48) * 109 / 12, 96]);
+const dated = (t) => [t.date, t.half].filter(Boolean).join('  ');
+
+// ===== the mosaic =====
+const JOSEFIN = 'Josefin, Futura, sans-serif';
+const MOSAIC = [31599, 11415, 29671, 29647, 23497, 31183, 31215, 29330, 31727, 31695];
+const GLAZE = [['#1d5cc0', '#8fc0ff'], ['#f3b324', '#fff0b0'], ['#d63f2c', '#ffc0a4'], ['#1b8f8c', '#a8ecdf'], ['#273349', '#9db2d6']];
+function round(c, x, y, w, h, r, colour) {
+  c.fillStyle = colour;
+  c.beginPath();
+  c.roundRect(x, y, w, h, r);
+  c.fill();
+}
+function glaze(c, x, y, s, kind) {
+  const [base, over] = GLAZE[kind], g = s * 0.06, m = s / 2;
+  c.save();
+  c.translate(x, y);
+  round(c, g, g * 2, s - 2 * g, s - 2 * g, s * 0.12, 'rgba(10, 25, 60, 0.35)');
+  round(c, g, g, s - 2 * g, s - 2 * g, s * 0.12, base);
+  const diamond = (r, colour) => shape(c, [[m, m - r], [m + r, m], [m, m + r], [m - r, m]], colour);
+  if (kind === 0) {
+    diamond(s * 0.3, over);
+    diamond(s * 0.14, base);
+  } else if (kind === 1) {
+    for (const [a, b] of SIDES) dot(c, m + a * s * 0.17, m + b * s * 0.17, s * 0.13, over);
+  } else if (kind === 2) {
+    line(c, [[s * 0.27, s * 0.27], [s * 0.73, s * 0.73]], over, s * 0.12);
+    line(c, [[s * 0.73, s * 0.27], [s * 0.27, s * 0.73]], over, s * 0.12);
+  } else if (kind === 3) {
+    dot(c, m, m, s * 0.27, over);
+    dot(c, m, m, s * 0.14, base);
+  } else {
+    for (const a of [0.3, 0.7]) for (const b of [0.3, 0.7]) dot(c, s * a, s * b, s * 0.1, over);
+  }
+  rect(c, s * 0.15, g * 1.6, s * 0.7, s * 0.07, 'rgba(255, 255, 255, 0.45)');
+  c.restore();
+}
+
+// ===== the outbreak =====
+const BARLOW = 'Barlow, "Arial Narrow", sans-serif';
+// The land: 72 dots across, each one 5 degrees by 4.
+const MAP = [
+  '00127ffc0600000000', '006101fc00041f0000', '789d71f80301ffffc0', '7fff95e60fbfffffff', '7ffe20c01bfffffff8',
+  '21fe1c0009fffffc00', '01fffe00cffffffa40', '00fffa003ffffffe00', '007ff8003f37fffc00', '007ff000eb3ffff000',
+  '007fe000c3f7ffd000', '003fc000707fffc000', '001f4000ffffffc000', '000e0001fff7ffc000', '00040001ffbcff8000',
+  '00072001fff8660000', '00008001ffd0432000', '00001c01fff0400000', '00001e00dff0004000', '00003f000fe000c000',
+  '00003f800fc0028c00', '00003fe00fc0000200', '00003fe007c0000000', '00001fc00fc0000a00', '00000fc00f90003e04',
+  '00000fc00790007f00', '00000f000780007f80', '00000f000700007f80', '00000e000000004300', '00001c000000000304',
+  '000018000000000108'];
+const CITIES = [[-75.6, 6.2, 1], [-99, 19, 1], [-118, 34, 1], [-74, 41, 0], [-4, 40, 0], [2, 49, 0], [37, 56, 2], [31, 30, 2],
+  [77, 28, 2], [100, 14, 3], [140, 36, 3], [151, -33, 3], [28, -26, 1], [3, 7, 1], [-46.6, -23, 1]];
+const LINKS = [[0, 1], [1, 2], [1, 3], [3, 4], [3, 5], [4, 5], [5, 6], [6, 7], [4, 7], [7, 8],
+  [6, 8], [8, 9], [9, 10], [9, 11], [7, 13], [13, 12], [13, 14], [14, 0], [12, 14], [4, 14]];
+const TRIP = [0, 1, 2, 3, 5, 6, 8, 10, 11, 9, 7, 12, 13, 14, 4];
+const HUES = ['#46a6ff', '#ffd23e', '#c9d4e2', '#ff5a4d'];
+const cityAt = (i) => [13.5 + (CITIES[i][0] + 170) * 0.6, 39.5 + (78 - CITIES[i][1]) * 0.75];
+function wayAt(a, b, u) {
+  const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2 - Math.hypot(a[0] - b[0], a[1] - b[1]) * 0.22, v = 1 - u;
+  return [v * v * a[0] + 2 * v * u * mx + u * u * b[0], v * v * a[1] + 2 * v * u * my + u * u * b[1]];
+}
+const way = (c, a, b, to, colour, width) => line(c, Array.from({ length: 13 }, (_, i) => wayAt(a, b, to * i / 12)), colour, width);
+
 const FACES = {
   board(c, t) {
     const k = '#ffcf5a';
@@ -343,10 +525,93 @@ const FACES = {
     shape(c, [[x + to, y - 9], [x + 8 * to, y - 1], [x + to, y]], '#fff');
     shape(c, [[x - to, y - 7], [x - 6 * to, y], [x - to, y]], '#ffd9c9');
   },
+  county(c, t) {
+    rect(c, 0, 0, 240, 240, '#4a2f1d');
+    for (let i = 1; i < 9; i++) rect(c, 0, i * 28, 240, 1, '#3c2516');
+    let seed = 2166136261;
+    for (const byte of new TextEncoder().encode(t.date)) seed = Math.imul(seed ^ byte, 16777619);
+    const tiles = countyOf((seed + t.hour) >>> 0), put = Math.floor((t.minute + 1) * tiles.length / 60);
+    c.lineWidth = 1;
+    c.strokeStyle = '#624832';
+    for (const { x, y } of tiles) c.strokeRect(x + 1.5, y + 1.5, 21, 20);
+    for (const tile of tiles.slice(0, put)) countyTile(c, tile);
+    rect(c, 0, 91, 240, 58, '#8a5a2b');
+    rect(c, 0, 92.5, 240, 55, '#f4e4bc');
+    TRACK.forEach(([x, y], i) => rect(c, x - 3.3, y - 2.6, 6.6, 5.2, i <= t.second ? '#d23a26' : '#d3b981'));
+    const [x, y] = TRACK[Math.min(59, t.second)];
+    shape(c, [[x - 1.8, y - 5], [x + 1.8, y - 5], [x + 4.4, y + 4], [x - 4.4, y + 4]], '#3a0f08');
+    dot(c, x, y - 6.5, 4, '#3a0f08');
+    shape(c, [[x - 1.1, y - 5], [x + 1.1, y - 5], [x + 3.2, y + 3], [x - 3.2, y + 3]], '#ff5a3c');
+    dot(c, x, y - 6.5, 2.9, '#ff5a3c');
+    text(c, t.time, 120, 112, 37, '#33240f', 'center', CINZEL);
+    text(c, dated(t), 120, 135, 13, '#7a4a1c', 'center', CINZEL);
+  },
+  mosaic(c, t) {
+    rect(c, 0, 0, 240, 240, '#eef1ee');
+    for (let i = 0; i < 18; i++) {
+      rect(c, i * 14 - 6, 0, 1, 240, '#d5dee6');
+      rect(c, 0, i * 14 - 2, 240, 1, '#d5dee6');
+    }
+    c.lineWidth = 1;
+    c.strokeStyle = '#bcd0e6';
+    for (let y = 0; y < 10; y++) for (let x = 0; x < 10; x++) {
+      c.beginPath();
+      c.arc(x * 28 - 20 + 28, y * 28 + 12, 9, 0, TURN);
+      c.stroke();
+    }
+    round(c, 10, 77, 220, 80, 6, '#c9d3dc');
+    round(c, 10, 75, 220, 80, 6, '#fbf8ee');
+    [...t.time.replace(':', '').padStart(4, ' ')].forEach((digit, i) => {
+      for (let cell = 0; cell < 15; cell++) {
+        const x = 15 + i * 56 + cell % 3 * 14, y = 80 + Math.floor(cell / 3) * 14;
+        if (digit !== ' ' && MOSAIC[digit] >> (14 - cell) & 1) glaze(c, x, y, 14, i < 2 ? 0 : 2);
+        else rect(c, x + 2, y + 2, 10, 10, '#ece7d6');
+      }
+    });
+    for (const y of [94, 122]) glaze(c, 113, y, 14, 1);
+    c.font = `15px ${JOSEFIN}`;
+    const wide = c.measureText(dated(t)).width + 20;
+    round(c, 120 - wide / 2, 48, wide, 21, 4, '#1d5cc0');
+    text(c, dated(t), 120, 59, 15, '#fff', 'center', JOSEFIN);
+    for (let i = 0; i < 60; i++) {
+      const x = 54 + i % 12 * 11, y = 162 + Math.floor(i / 12) * 11, fallen = i === t.second ? Math.min(1, t.part * 4) : 1;
+      rect(c, x + 1.5, y + 1.5, 8, 8, '#dde3e2');
+      if (i > t.second) continue;
+      c.globalAlpha = fallen;
+      glaze(c, x, y - (1 - fallen) * 9, 11, Math.floor(i / 12));
+      c.globalAlpha = 1;
+    }
+  },
+  outbreak(c, t) {
+    rect(c, 0, 0, 240, 240, '#071a30');
+    MAP.forEach((row, y) => {
+      for (let x = 0; x < 72; x++) if (parseInt(row[x >> 2], 16) >> (3 - x % 4) & 1) rect(c, 13 + x * 3, 39 + y * 3, 2, 2, '#2b5c86');
+    });
+    for (const [a, b] of LINKS) way(c, cityAt(a), cityAt(b), 1, 'rgba(127, 190, 235, 0.28)', 1);
+    const trip = Math.min(14.999, (t.second + t.part) / 4), leg = Math.floor(trip), u = Math.min(1, (trip - leg) / 0.85);
+    for (let i = 0; i < leg; i++) way(c, cityAt(TRIP[i]), cityAt(TRIP[i + 1]), 1, 'rgba(255, 255, 255, 0.55)', 1.3);
+    TRIP.forEach((city, i) => {
+      const [x, y] = cityAt(city), colour = HUES[CITIES[city][2]];
+      if (i > leg) return dot(c, x, y, 2.6, '#5d86aa');
+      dot(c, x, y, 6.5, mix(colour, 0.27));
+      dot(c, x, y, 3.8, colour);
+      dot(c, x - 1, y - 1, 1.2, '#fff');
+    });
+    const a = cityAt(TRIP[leg]), b = cityAt(TRIP[(leg + 1) % 15]);
+    way(c, a, b, u, '#fff', 1.8);
+    const [x0, y0] = wayAt(a, b, Math.max(0, u - 0.02)), [x1, y1] = wayAt(a, b, Math.min(1, u + 0.02));
+    c.save();
+    c.translate(...wayAt(a, b, u));
+    c.rotate(Math.atan2(y1 - y0, x1 - x0));
+    for (const [big, colour] of [[1.35, '#071a30'], [1, '#fff']]) shape(c, [[6.5, 0], [-4.5, -4], [-2, 0], [-4.5, 4]].map((p) => p.map((v) => v * big)), colour);
+    c.restore();
+    text(c, t.time, 120, 166, 62, '#fff', 'center', BARLOW);
+    text(c, dated(t), 120, 204, 18, '#8fe4ff', 'center', BARLOW);
+  },
 };
 
 // For host_test/test_clocks.mjs.
-export { DOTS, LIT, WAYS };
+export { CITIES, DOTS, LINKS, LIT, MAP, MOSAIC, TRIP, WAYS };
 export const STYLES = Object.keys(FACES);
 // These also show the WiFi and the memory, which this page does not know.
 export const hasFacts = (style) => style === 'terminal' || style === 'gauge';

@@ -129,7 +129,8 @@ bool show_ok(const std::string& s) {
 
 bool style_ok(const std::string& s) {
   if (s.empty()) return true;
-  for (const char* style : {"line", "stack", "board", "scope", "terminal", "segments", "binary", "gauge", "island"})
+  for (const char* style : {"line", "stack", "board", "scope", "terminal", "segments", "binary", "gauge", "island",
+                            "county", "mosaic", "outbreak"})
     if (s == style) return true;
   return false;
 }
